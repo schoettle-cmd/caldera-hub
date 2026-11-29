@@ -21,6 +21,7 @@
  *   ... battle-state | battle-run [--force] [YYYY-MM-DD] | battle-dry [YYYY-MM-DD] | battle-restrike [YYYY-MM-DD] [--save] | battle-optin @handle [--backdate] [--waive] | battle-optout @handle | battle-report [--dry] [--force] [@handle] | battle-summary [--dry]
  *   ... battle-mail-test <handle> [--weekly]  that member's battle mail for the newest night, written to files (html, text, png); never sent.
  *                                     --weekly: the weekly summary (WEEKLY.md) with the week picture, whatever the day
+ *   ... connect-card-report [YYYY-MM-DD] [weeks]   the home "Connect a source" card per week of first view: seen, views, connected (GitHub / Obsidian), Not now 1x / 2x (counts only);
  *   ... battle-mail-report [days]     the battle mail per night (default 14 days): sent, opened, open %, clicked, click %, unsub, unsub % (counts only);
  *                                     weekly / weeklyQuiet counts and byFreq (daily, weekly, weekly-quiet apart)
  *   ... leaderboard [day|week|month|all]            the Leaderboard's rows (top 25)
@@ -61,6 +62,7 @@ try {
     const paths = argv.slice(1).filter(x => !x.startsWith("--")), send = argv.includes("--send");
     out(await (hub as any).stuckClaim({ send, paths, skipFrom: "2026-10-28", skipTo: "2026-10-30" })); process.exit(0);
   }
+  if (cmd === "connect-card-report") { out((hub as any).connectReport(argv.find(x => /^\d{4}-\d\d-\d\d$/.test(x)), Number(argv.find(x => /^\d{1,2}$/.test(x))) || 4)); process.exit(0); }   // home card weekly read (counts only)
   if (cmd === "reconnect-stats") { out(hub.reconnect.stats()); process.exit(0); }
   if (cmd === "farm-recount") { out(await a.farmRecount({ days: Number(argv.find(x => /^\d+$/.test(x))) || 42, apply: argv.includes("--apply") })); process.exit(0); }   // spec 11-24 1d: dry run unless --apply; counts only
   if (cmd === "farm-report") { out(a.farmReport(Number(argv[1]) || 42)); process.exit(0); }   // commits voided as farm per member and repo

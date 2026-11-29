@@ -59,4 +59,7 @@ test("live: a no-source member sees it on the home page; signed out sees nothing
   x.prepare("INSERT INTO gh_links (profile_id, login, ts) VALUES (?,?,?)").run(id2, "gus", Date.now());
   assert.doesNotMatch(await home(b, own2), /connect-source/, "verified GitHub: a source");
   x.prepare("UPDATE email_accounts SET key_sealed='' WHERE profile_id=?").run(id2); x.close();
+  const wk = b.h.connectReport(new Date(Date.now() - 86400000).toISOString().slice(0, 10), 1)[0];   // weekly read, rule 13 e: counts only
+  assert.equal(wk.seen, 2); assert.equal(wk.github, 1); assert.equal(wk.connected, 1); assert.equal(wk.notNow2, 1); assert.equal(wk.notNow1, 0); assert.equal(wk.views, 3);
+  assert.doesNotMatch(JSON.stringify(wk), /@|ann|gus/i, "no names or addresses");
 } finally { b.stop(); } });

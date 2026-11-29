@@ -167,6 +167,7 @@ export function emailPages(c: EmailCtx) {
   q("CREATE TABLE IF NOT EXISTS page_claims (code_hash TEXT PRIMARY KEY, profile_id TEXT, expires INTEGER, opened INTEGER)").run();
   // daily feature caldera-connect-source-home (11-29): the home card "Connect a source"; first Not now hides it 3 days, the second for good
   q("CREATE TABLE IF NOT EXISTS connect_card (profile_id TEXT PRIMARY KEY, dismissed INTEGER, until INTEGER)").run();
+  q("CREATE TABLE IF NOT EXISTS connect_seen (profile_id TEXT PRIMARY KEY, first INTEGER, last INTEGER, views INTEGER)").run();   // the weekly read (rule 13 e)
   const acctOf = (id: string | null) => id ? q("SELECT * FROM email_accounts WHERE profile_id=? AND claimed IS NULL").get(id) as any : null;
 
   const handleFor = (name: string, email: string) => {
@@ -469,7 +470,20 @@ ${(o => o ? `${SETTINGS_CSS}<div class="conn" id="connections">${fleetSettingsRo
     const d = q("SELECT dismissed, until FROM connect_card WHERE profile_id=?").get(id) as any;
     if (d && (d.dismissed >= 2 || d.until > now)) return null;
     const pr: Profile = JSON.parse(acct.content || "{}");
+    try { q("INSERT INTO connect_seen VALUES (?,?,?,1) ON CONFLICT(profile_id) DO UPDATE SET last=excluded.last, views=views+1").run(id, now, now); } catch { /* never break the home page */ }
     return { handle: acct.handle, kind: pr.kind || "", ghLogin: pr.ghPublic?.login || "", obsidian: !pr.kind && obsidianOn(null), again: !!d && d.dismissed >= 1 };
+  }
+  /** Weekly read of the home card, counts only: members who first saw it in each 7-day week from `from`, how many of them connected
+   *  (verified GitHub after the first view, or a page moved into a vault) and how many pressed Not now once / twice. */
+  function connectReport(from = "2026-11-29", weeks = 4) {
+    const t0 = Date.parse(from + "T00:00:00-08:00"), rows = q("SELECT s.profile_id id, s.first, s.views, c.dismissed, e.key_sealed ks, (SELECT MIN(ts) FROM gh_links g WHERE g.profile_id=s.profile_id) gh FROM connect_seen s LEFT JOIN connect_card c ON c.profile_id=s.profile_id LEFT JOIN email_accounts e ON e.profile_id=s.profile_id").all() as any[];
+    const out: any[] = [];
+    for (let w = 0; w < weeks; w++) {
+      const a0 = t0 + w * 7 * DAY, a1 = a0 + 7 * DAY; if (a0 > Date.now()) break;
+      const r = rows.filter(x => x.first >= a0 && x.first < a1), gh = r.filter(x => x.gh && x.gh >= x.first).length, vault = r.filter(x => !x.ks).length;
+      out.push({ week: new Date(a0).toISOString().slice(0, 10), seen: r.length, views: r.reduce((n, x) => n + (x.views || 0), 0), github: gh, obsidian: vault, connected: r.filter(x => (x.gh && x.gh >= x.first) || !x.ks).length, notNow1: r.filter(x => x.dismissed === 1).length, notNow2: r.filter(x => x.dismissed >= 2).length });
+    }
+    return out;
   }
   async function route(req: http.IncomingMessage, res: http.ServerResponse, url: URL, p: string): Promise<boolean> {
     if (await googleRoute(req, res, url, p)) return true;
@@ -776,5 +790,5 @@ ${(o => o ? `${SETTINGS_CSS}<div class="conn" id="connections">${fleetSettingsRo
     a.content = JSON.stringify(pr); q("UPDATE email_accounts SET content=? WHERE profile_id=?").run(a.content, id); publish(a); c.flows?.firstValue(id);
     return true;
   }
-  return { googleFirst, googleOn: () => !!googleClient(), verifyPublicCity, connectGitHub, handleOf: (id: string) => (acctOf(id) as any)?.handle || null, republish, stuckClaim, route, publish, daily, schedule, erase, isEmailPage: (id: string) => !!acctOf(id), accountByEmail, signinLinkFor, kindOf, connectCard };
+  return { googleFirst, googleOn: () => !!googleClient(), verifyPublicCity, connectGitHub, handleOf: (id: string) => (acctOf(id) as any)?.handle || null, republish, stuckClaim, route, publish, daily, schedule, erase, isEmailPage: (id: string) => !!acctOf(id), accountByEmail, signinLinkFor, kindOf, connectCard, connectReport };
 }
