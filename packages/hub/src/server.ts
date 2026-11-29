@@ -4,6 +4,7 @@
  * enforces the gravity and credit rules, and serves discovery and leaderboards.
  * Zero framework: node:http + node:sqlite (Node 22+).
  */
+import { connectSourceCard } from "./homeconnect.js";
 import http from "node:http";
 import { TRACK_JS } from "./hookpin.js";
 import { DatabaseSync } from "node:sqlite";
@@ -2438,6 +2439,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
         } catch { /* never break a page */ }
         try {   // "Last night's battle" under the hero (LOOP.md b, homebattle.ts): the same block in every arm of hometest.ts
           const pn = (() => { try { return new URL(req.url || "/", "http://hub").pathname; } catch { return ""; } })();
+          if ((pn === "/" || pn === "/index.html") && out.includes("<!--home-battle-->")) { try { const cc = connectSourceCard(EMP?.connectCard(memberOf(req)) || null); if (cc) out = out.replace("<!--home-battle-->", () => cc + "<!--home-battle-->"); } catch (e: any) { console.error("connect card", e?.message); } }
           if ((pn === "/" || pn === "/index.html") && out.includes("<!--home-battle-->")) out = homeBattle(out, BATTLE ? BATTLE.home() : null, memberOf(req), { promo: () => POINTS ? POINTS.promoCard("home", pointsViewer(req)) || null : null });
         } catch (e: any) { console.error("home battle", e?.message); out = out.replace("<!--home-battle-->", ""); }
         try { const gk = gateKindFor(req); if (gk && res.statusCode < 300 && !(held && held[0] >= 300)) out = out.replace(/<\/body>(?![\s\S]*<\/body>)/i, () => gateScript({ hub: PUB(), kind: gk }) + "</body>"); } catch { /* never break a page */ }
@@ -2625,7 +2627,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
       if (/^\/(join(\/go)?|v1\/gate\/ev)$/.test(p) && await JOIN!.route(req, res, url, p)) return;   // the profile-type selector + touchpoint counts
       // crawlers never start OAuth (they ignore robots.txt's /auth/ rule and opened every member's Message gate, 11-02)
       if (/^\/auth\/(github|google)(\/callback)?$/.test(p) && AUTH_CRAWLER_UA.test(String(req.headers["user-agent"] || ""))) { res.writeHead(403, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" }); return res.end("Sign-in needs a browser."); }
-      if (/^\/(v1\/page\/claim(\/confirm)?|v1\/email\/nudge-off|auth\/google(\/callback)?|start(\/confirm)?|settings(\/page|\/photo|\/typed|\/typed\/img|\/obsidian)?|me|join\/(designer|business|developer))$/.test(p) && await EMP!.route(req, res, url, p)) return;   // email pages (falls through for everyone else)   // email pages (falls through for everyone else)
+      if (/^\/(v1\/page\/claim(\/confirm)?|v1\/home\/connect-dismiss|v1\/email\/nudge-off|auth\/google(\/callback)?|start(\/confirm)?|settings(\/page|\/photo|\/typed|\/typed\/img|\/obsidian)?|me|join\/(designer|business|developer))$/.test(p) && await EMP!.route(req, res, url, p)) return;   // email pages (falls through for everyone else)   // email pages (falls through for everyone else)
       if (/^\/(auth\/github|me$|me\/upload$|settings$|settings\/(status|claim)$|alerts$|v1\/github\/)/.test(p) && await GH.route(req, res, url)) return;
       if (/^\/(feed(\/|$)|v1\/feed$|v1\/posts|v1\/agent\/|settings\/agents$|v1\/comments\/|v1\/me\/notices$)/.test(p) && await FEED!.route(req, res, url, p)) return;
       if (p.startsWith("/v1/gifts") && await GIFTS!.route(req, res, p)) return;

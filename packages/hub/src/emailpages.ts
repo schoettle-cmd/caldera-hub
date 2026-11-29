@@ -165,6 +165,8 @@ export function emailPages(c: EmailCtx) {
     return `${pub}/v1/email/nudge-off?t=${t}`;
   };
   q("CREATE TABLE IF NOT EXISTS page_claims (code_hash TEXT PRIMARY KEY, profile_id TEXT, expires INTEGER, opened INTEGER)").run();
+  // daily feature caldera-connect-source-home (11-29): the home card "Connect a source"; first Not now hides it 3 days, the second for good
+  q("CREATE TABLE IF NOT EXISTS connect_card (profile_id TEXT PRIMARY KEY, dismissed INTEGER, until INTEGER)").run();
   const acctOf = (id: string | null) => id ? q("SELECT * FROM email_accounts WHERE profile_id=? AND claimed IS NULL").get(id) as any : null;
 
   const handleFor = (name: string, email: string) => {
@@ -461,8 +463,23 @@ ${(o => o ? `${SETTINGS_CSS}<div class="conn" id="connections">${fleetSettingsRo
     return false;
   }
 
+  /** The home card for a member with no source: an email or Google page, not moved into a vault, no verified GitHub, not dismissed. */
+  function connectCard(id: string | null, now = Date.now()): { handle: string; kind: string; ghLogin: string; obsidian: boolean; again: boolean } | null {
+    if (!id) return null; const acct = acctOf(id) as any; if (!acct || !acct.key_sealed || c.ghVerified?.(id)) return null;
+    const d = q("SELECT dismissed, until FROM connect_card WHERE profile_id=?").get(id) as any;
+    if (d && (d.dismissed >= 2 || d.until > now)) return null;
+    const pr: Profile = JSON.parse(acct.content || "{}");
+    return { handle: acct.handle, kind: pr.kind || "", ghLogin: pr.ghPublic?.login || "", obsidian: !pr.kind && obsidianOn(null), again: !!d && d.dismissed >= 1 };
+  }
   async function route(req: http.IncomingMessage, res: http.ServerResponse, url: URL, p: string): Promise<boolean> {
     if (await googleRoute(req, res, url, p)) return true;
+    if (p === "/v1/home/connect-dismiss" && req.method === "POST") {
+      const id = c.memberOf(req); if (!id || !c.sameOrigin(req)) { res.writeHead(403, { "content-type": "application/json" }); res.end('{"error":"forbidden"}'); return true; }
+      const d = q("SELECT dismissed FROM connect_card WHERE profile_id=?").get(id) as any, n = (d?.dismissed || 0) + 1;
+      q("INSERT OR REPLACE INTO connect_card VALUES (?,?,?)").run(id, n, n >= 2 ? 0 : Date.now() + 3 * DAY);
+      if (!/json/.test(String(req.headers.accept || ""))) { res.writeHead(303, { location: "/", "cache-control": "no-store" }); res.end(); return true; }   // the no-JS form post
+      res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify({ ok: true, gone: n >= 2 })); return true;
+    }
     if (await pageClaimRoute(req, res, url, p)) return true;
     // the weekly reminder's one-click off link: GET only shows a button (mail scanners prefetch links); POST, incl. the RFC 8058 List-Unsubscribe-Post, turns it off
     if (p === "/v1/email/nudge-off" && (req.method === "GET" || req.method === "POST")) {
@@ -759,5 +776,5 @@ ${(o => o ? `${SETTINGS_CSS}<div class="conn" id="connections">${fleetSettingsRo
     a.content = JSON.stringify(pr); q("UPDATE email_accounts SET content=? WHERE profile_id=?").run(a.content, id); publish(a); c.flows?.firstValue(id);
     return true;
   }
-  return { googleFirst, googleOn: () => !!googleClient(), verifyPublicCity, connectGitHub, handleOf: (id: string) => (acctOf(id) as any)?.handle || null, republish, stuckClaim, route, publish, daily, schedule, erase, isEmailPage: (id: string) => !!acctOf(id), accountByEmail, signinLinkFor, kindOf };
+  return { googleFirst, googleOn: () => !!googleClient(), verifyPublicCity, connectGitHub, handleOf: (id: string) => (acctOf(id) as any)?.handle || null, republish, stuckClaim, route, publish, daily, schedule, erase, isEmailPage: (id: string) => !!acctOf(id), accountByEmail, signinLinkFor, kindOf, connectCard };
 }
