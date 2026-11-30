@@ -587,9 +587,12 @@ ${(o => o ? `${SETTINGS_CSS}<div class="conn" id="connections">${fleetSettingsRo
       else { const co = clean(o.a, 60); pr.companies = co ? [{ id: newId(), name: co, role: o.b || undefined }] : []; pr.looking = {}; }
       const inbox = /@(gmail|googlemail)\.com$/.test(o.email) ? `<p><a class="btn" href="https://mail.google.com/mail/u/0/#search/from%3Acaldera.social" target="_blank" rel="noopener">Open Gmail</a></p>` : "";
       const sent = () => c.page(res, 200, "Check your email", `${STYLE}<main class="ep"><h1>Check your email</h1><p class="lede">We sent a link to <b>${esc(o.email)}</b> from hello@caldera.social. Open it and your page goes live.</p>${inbox}<p class="mut">Nothing there in a minute? Check spam, or <a href="/join/${kind}">try again</a>.</p></main>`);
+      // a failed send shows plain words, never the mail provider's raw reply (11-29: a test address got the provider's JSON and a 502)
+      const sendFail = (e: any) => { const m = String(e?.message || ""); console.error("join mail", kind, m.slice(0, 200)); const bad = /\b(422|400)\b|invalid|validation/i.test(m);
+        page(bad ? 400 : 502, { ...o, msg: bad ? "We couldn't send to that address. Check it for a typo and try again." : "We couldn't send the email just now. Try again in a minute." }); };
       c.asRemember?.(req, o.email); c.flows?.start(req, "email", c.flows.door(req)); if (pr.ghPublic) c.track?.(req, "ghe-sent");
       const ex = q("SELECT handle FROM email_accounts WHERE email_hash=?").get(hash(o.email)) as any, other = ex ? null : c.memberByEmail?.(o.email) || null;
-      if (other) { try { await c.mailExisting?.(other, o.email, "", o.inv); } catch (e: any) { page(502, { ...o, msg: "We couldn't send the email: " + e.message }); return true; } sent(); return true; }
+      if (other) { try { await c.mailExisting?.(other, o.email, "", o.inv); } catch (e: any) { sendFail(e); return true; } sent(); return true; }
       c.track?.(req, "form-submit", kind);
       const tok = crypto.randomBytes(24).toString("base64url");
       q("INSERT INTO email_pending VALUES (?,?,?,?,?)").run(hash(tok), c.seal(o.email), ex ? "{}" : JSON.stringify(pr), Date.now() + 2 * DAY, new Date().toISOString());
@@ -599,7 +602,7 @@ ${(o => o ? `${SETTINGS_CSS}<div class="conn" id="connections">${fleetSettingsRo
         await c.note({ to: o.email, subject: ex ? "Your Caldera sign-in link" : "Confirm your email to publish your Caldera page", title: ex ? "Sign in to Caldera" : "One click and your page is live",
           html: `<p>${ex ? `Open this link to sign in as <b>@${esc(ex.handle)}</b>.` : `Open this link to confirm your email. Your ${kind} page for <b>${esc(o.name)}</b> goes live right away, and you can add your ${kind === "developer" ? "GitHub" : kind === "designer" ? "work" : "companies"} next.`}</p><p><a href="${esc(link)}" style="display:inline-block;padding:11px 18px;border-radius:999px;background:#6E4FE0;color:#fff;text-decoration:none;font-weight:600">${ex ? "Sign in" : "Publish my page"}</a></p><p style="color:#777;font-size:13px">The link works once, for 48 hours. If you didn't ask for this, ignore this email.</p>`,
           text: `${ex ? "Sign in to Caldera" : "Confirm your email and your Caldera page goes live"}: ${link}\n\nThe link works once, for 48 hours. If you didn't ask for this, ignore this email.`, src: ex ? "signin-link" : "publish-confirm" });
-      } catch (e: any) { page(502, { ...o, msg: "We couldn't send the email: " + e.message }); return true; }
+      } catch (e: any) { sendFail(e); return true; }
       c.track?.(req, "typed-sent", kind); sent(); return true;
     }
     // ---- the Designer / Business editor on Settings: fields, projects, companies (forms) and images (JSON upload)
