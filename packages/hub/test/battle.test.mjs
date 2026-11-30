@@ -256,6 +256,10 @@ test("report and email: what my city did last night, in dollars; subject formula
 });
 
 // ---------------------------------------------------------------- 6. the live hub: opt-in, peaceful zones, state, nights, opt-out, email off, unsubscribe, kill switch
+// 11-29: the aim and turn routes lock at 19:45 PT; these two tests ran into the lock when run in the evening. They now run at
+// a fixed noon PT of today's PT date (an offset clock, so time still moves).
+const NOON_PT_OFFSET = (() => { const d = new Date().toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" }); return Date.parse(d + "T20:00:00Z") - Date.now(); })();
+const noonClock = () => Date.now() + NOON_PT_OFFSET;
 async function hubWith(handles, o = {}) {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), "caldera-battle-")); dirs.push(d);
   const sent = [];
@@ -290,7 +294,7 @@ function work(h, ids) {
 
 test("live: Battle is one more view (Now stays the default); every city is in unless it opts out; nights; opt-out rebuilds instantly; report email built but off; unsubscribe", async () => {
   delete process.env.CALDERA_BATTLE_EMAIL;
-  const { h, base, ids, post, as, cookie, sent } = await hubWith(["rae", "sam", "pat"]);
+  const { h, base, ids, post, as, cookie, sent } = await hubWith(["rae", "sam", "pat"], { now: noonClock });
   try {
     const page = await (await fetch(base + "/world")).text();
     for (const v of ["now", "day", "week", "month"]) assert.ok(page.includes(`data-gview="${v}"`), "switcher: " + v);
@@ -314,9 +318,9 @@ test("live: Battle is one more view (Now stays the default); every city is in un
     assert.deepEqual(Object.keys(s.members).sort(), ["@rae", "@sam"], "a city that left is a peaceful zone; everyone else fights");
     // the map's Armory yard: nx is the arsenal that fires at `next` while that is not the work day's (from the lock at 19:45 PT to
     // the battle at 20:00 PT), else absent
-    const ln = B.lastNight(Date.now()), sum = o => Object.values(o || {}).reduce((t, v) => t + v, 0), locked = Date.now() >= B.lockAt(ln + 1);
+    const ln = B.lastNight(noonClock()), sum = o => Object.values(o || {}).reduce((t, v) => t + v, 0), locked = noonClock() >= B.lockAt(ln + 1);
     assert.equal(s.next, B.battleAt(ln + 1));
-    if (B.bdOf(Date.now()) !== ln) assert.ok(sum(s.members["@rae"].nx) > 0, "the arsenal that fires next: " + JSON.stringify(s.members["@rae"]));
+    if (B.bdOf(noonClock()) !== ln) assert.ok(sum(s.members["@rae"].nx) > 0, "the arsenal that fires next: " + JSON.stringify(s.members["@rae"]));
     else assert.ok(!("nx" in s.members["@rae"]), "the work day's arsenal (n) is next");
     assert.ok(sum(s.members["@rae"].n) > 0, "today's arsenal");
     const me = (await as("rae", "/v1/world/battle/opt", {})).body;
@@ -327,7 +331,7 @@ test("live: Battle is one more view (Now stays the default); every city is in un
     assert.equal((await as("rae", "/v1/world/battle/aim", { target: "@sam" })).status, 409, "a 4th aim is refused (3 aimed, or locked)");
 
     // last night's battle (opt-ins backdated so they count for it)
-    const B2 = h.admin.battle, n = B.lastNight(Date.now());
+    const B2 = h.admin.battle, n = B.lastNight(noonClock());
     for (const w of ["rae", "sam"]) B2.optIn(ids[w].id, { since: 0 });
     const meta = B2.resolve(n);
     assert.deepEqual(meta.fighters.map(f => f.h).sort(), ["rae", "sam"]);
@@ -474,7 +478,7 @@ test("fallen: the city that took the most damage in dollars falls at the end of 
 });
 
 test("aim uses the night's rule (Mike 11-22: 'It's letting me choose cities not in the battle'): every rival the picker lists can be aimed at, a city that left can't", async () => {
-  const { h, ids, as } = await hubWith(["kai", "lu", "mo"]);
+  const { h, ids, as } = await hubWith(["kai", "lu", "mo"], { now: noonClock });
   try {
     work(h, ids);   // nobody has touched the battle switch: every city is in by default
     assert.equal((await as("mo", "/v1/world/battle/opt", { war: false })).body.war, 0, "@mo leaves");

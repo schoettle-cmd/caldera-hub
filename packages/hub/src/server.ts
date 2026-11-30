@@ -1739,7 +1739,7 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
   // ---------------------------------------------------------------- the World's battles (battle.ts, battlehub.ts): opt-in, idle, overnight, on the growth tick
   // Kill switch CALDERA_BATTLE=0 (no Battle view, no nights). The battle-report email sends only with CALDERA_BATTLE_EMAIL=1.
   WAR.cap = process.env.CALDERA_BATTLE_CAP === "1";   // spec 11-24 1b/1c, off until Mike's yes
-  const BATTLE = !GROWTH || opts.battle === false || process.env.CALDERA_BATTLE === "0" ? null : battleHub({ q, hub: opts.publicUrl || "https://caldera.social", postal: POSTAL,
+  const BATTLE = !GROWTH || opts.battle === false || process.env.CALDERA_BATTLE === "0" ? null : battleHub({ q, hub: opts.publicUrl || "https://caldera.social", postal: POSTAL, now: opts.now,
     growth: GROWTH, members: growthMembers, memberOf: r => memberOf(r), sameOrigin: r => sameOrigin(r), readBody: r => readBody(r), json: (r, s, b) => json(r, s, b), page: (t, h) => mail.page(t, h),
     emailOf: id => {
       const ok = (e: string | null | undefined) => e && !q("SELECT 1 FROM email_suppress WHERE hash=?").get(mail.hashOf(e)) ? e : null;
