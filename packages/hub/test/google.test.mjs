@@ -151,3 +151,42 @@ test("designer and business doors keep their type; a bad gh or type is ignored",
     assert.equal(kind("eve-odd").kind, undefined); assert.equal(kind("eve-odd").ghPublic, undefined); db.close();
   } finally { b.h.server.closeAllConnections?.(); b.h.server.close(); }
 });
+test("google_start and google_return: one row per person, so a start with no return shows (MB 11-30)", async () => {
+  const b = await boot();
+  const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36";
+  const db = () => new (process.getBuiltinModule("node:sqlite").DatabaseSync)(path.join(b.d, "hub.sqlite"));
+  const rows = () => { const x = db(), r = x.prepare("SELECT step, detail FROM funnel_events WHERE step IN ('google_start','google_return') ORDER BY step, detail").all().map(r => `${r.step}:${r.detail}`); x.close(); return r; };
+  try {
+    // person 1: from the join page, comes back and signs up
+    const s = await fetch(b.base + "/auth/google", { redirect: "manual", headers: { "user-agent": UA, cookie: "cal_jv=1" } });
+    const to = new URL(s.headers.get("location")), state = to.searchParams.get("state"), gs = s.headers.get("set-cookie").split(";")[0];
+    b.st.claims = { iss: "https://accounts.google.com", aud: "cid.apps", nonce: state, exp: Math.floor(Date.now() / 1000) + 600, email_verified: true, email: "g@example.com", name: "Gee" };
+    const r = await fetch(b.base + `/auth/google/callback?state=${state}&code=abc`, { redirect: "manual", headers: { "user-agent": UA, cookie: gs + "; cal_jv=1" } });
+    assert.equal(r.status, 302);
+    assert.deepEqual(rows(), ["google_return:ok", "google_start:join"]);
+    // person 2 (another browser): starts with no join cookie and never comes back
+    await fetch(b.base + "/auth/google", { redirect: "manual", headers: { "user-agent": UA.replace("145", "144") } });
+    // person 3: back from Google with no sign-in cookie
+    await fetch(b.base + "/auth/google/callback?state=x&code=y", { redirect: "manual", headers: { "user-agent": UA.replace("145", "143") } });
+    assert.deepEqual(rows(), ["google_return:nocookie", "google_return:ok", "google_start:direct", "google_start:join"]);
+  } finally { b.h.server.closeAllConnections?.(); b.h.server.close(); }
+});
+test("Google-first /join: an email row sits under Google in each door and fills the typed form (MB 11-30)", async () => {
+  const b = await boot();
+  const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36";
+  try {
+    const h = await (await fetch(b.base + "/join?gf=1&invite=someone", { headers: { "user-agent": UA } })).text();
+    for (const k of ["developer", "designer", "business"]) {
+      const door = h.match(new RegExp(`id="door-${k}"[\\s\\S]*?</div></div>`))[0];
+      assert.match(door, new RegExp(`Continue with Google</a><form class="jn-em" method="get" action="/join/${k}">`), k);
+      assert.match(door, /name="email" required autocomplete="email"/); assert.doesNotMatch(door, />Start with email</);
+    }
+    assert.match(h, /No GitHub\? Use ChatGPT or Claude/);
+    const f = await (await fetch(b.base + "/join/designer?email=ann%40example.com", { headers: { "user-agent": UA, cookie: "cal_jv=1", referer: b.base + "/join" } })).text();
+    assert.match(f, /name="email" required maxlength="200" value="ann@example.com"/); assert.match(f, /autocomplete="name" autofocus>/);
+    const x = new (process.getBuiltinModule("node:sqlite").DatabaseSync)(path.join(b.d, "hub.sqlite"));
+    assert.equal(x.prepare("SELECT detail FROM funnel_events WHERE step='door-designer'").get()?.detail, "field"); x.close();
+    const bad = await (await fetch(b.base + "/join/business?email=%3Cscript%3E", { headers: { "user-agent": UA } })).text();
+    assert.match(bad, /name="email" required maxlength="200" value=""/);
+  } finally { b.h.server.closeAllConnections?.(); b.h.server.close(); }
+});

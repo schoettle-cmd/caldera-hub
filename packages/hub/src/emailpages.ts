@@ -128,7 +128,7 @@ export interface EmailCtx {
   /** remember the confirmed address so message alerts and the daily summary can reach them */
   rememberEmail: (owner: string, email: string) => void;
   /** count a sign-up funnel step (funnel.ts) */
-  track?: (req: http.IncomingMessage, step: "confirm-open" | "form-submit" | "email-created" | "google-signin" | "gh-return" | "ghe-open" | "ghe-sent" | "typed-form" | "typed-sent" | "typed-bot" | "connect_source_card_shown" | "connect_source_card_click", detail?: string) => void;
+  track?: (req: http.IncomingMessage, step: "confirm-open" | "form-submit" | "email-created" | "google-signin" | "gh-return" | "ghe-open" | "ghe-sent" | "typed-form" | "typed-sent" | "typed-bot" | "connect_source_card_shown" | "connect_source_card_click" | "google_start" | "google_return" | "door-email" | "door-designer" | "door-business", detail?: string) => void;
   /** delete the member and everything tied to them (the hub's own erase) */
   eraseProfile: (id: string) => void;
   onPublished?: (id: string, created: boolean) => void;
@@ -386,16 +386,20 @@ ${(o => o ? `${SETTINGS_CSS}<div class="conn" id="connections">${fleetSettingsRo
       if (c.tooMany("google:" + ipKey(req), 30)) { googleFail(res, "Too many tries", "Wait a little while, then try again."); return true; }
       const state = crypto.randomBytes(16).toString("hex");
       c.flows?.start(req, "google", c.flows.door(req, url));
+      // google_start / google_return (MB 11-30): one row per person per day each, so a start with no return shows per person.
+      // detail "join" = came through the join page (cal_jv/cal_tp cookie), "direct" = no join cookie (sign-in page or a robot)
+      c.track?.(req, "google_start", /(?:^|;\s*)cal_(jv|tp)=/.test(String(req.headers.cookie || "")) ? "join" : "direct");
       const q2 = new URLSearchParams({ client_id: client.client_id, redirect_uri: googleRedirect(), response_type: "code", scope: "openid email profile", state, nonce: state, prompt: "select_account" });
       const sealed = c.seal(JSON.stringify({ state, back: okBack(url.searchParams.get("back")), inv: okInv(url.searchParams.get("invite")), gh: /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(String(url.searchParams.get("gh") || "")) ? url.searchParams.get("gh") : "", type: ["designer", "business"].includes(String(url.searchParams.get("type"))) ? url.searchParams.get("type") : "", exp: Date.now() + 10 * 60_000 }));
       res.writeHead(302, { location: "https://accounts.google.com/o/oauth2/v2/auth?" + q2, "set-cookie": googleCookie(sealed, 600), "cache-control": "no-store" }); res.end();
       return true;
     }
-    if (url.searchParams.get("error")) { c.flows?.fail(req, "google"); res.writeHead(302, { location: "/signin", "cache-control": "no-store" }); res.end(); return true; }   // they cancelled
+    const back = (why: string) => c.track?.(req, "google_return", why);
+    if (url.searchParams.get("error")) { back("cancel"); c.flows?.fail(req, "google"); res.writeHead(302, { location: "/signin", "cache-control": "no-store" }); res.end(); return true; }   // they cancelled
     let st: any = null;
     try { const raw = String(req.headers.cookie || "").split(/;\s*/).find(x => x.startsWith(GOOGLE_COOKIE + "="))?.slice(GOOGLE_COOKIE.length + 1) || ""; st = JSON.parse(c.unseal(decodeURIComponent(raw))); } catch { /* missing or forged */ }
     const state = String(url.searchParams.get("state") || ""), code = String(url.searchParams.get("code") || "");
-    if (!st || !state || st.state !== state || st.exp < Date.now() || !code) { c.flows?.fail(req, "google"); googleFail(res, "That sign-in timed out", "Please try again. Nothing was changed."); return true; }
+    if (!st || !state || st.state !== state || st.exp < Date.now() || !code) { back(!st ? "nocookie" : "state"); c.flows?.fail(req, "google"); googleFail(res, "That sign-in timed out", "Please try again. Nothing was changed."); return true; }
     let claims: any = null;
     try {
       const r = await c.googleFetch("https://oauth2.googleapis.com/token", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -406,9 +410,9 @@ ${(o => o ? `${SETTINGS_CSS}<div class="conn" id="connections">${fleetSettingsRo
     } catch (e: any) { console.error("google sign-in", e?.message); }
     const iss = String(claims?.iss || ""), email = String(claims?.email || "").trim().toLowerCase();
     const good = claims && (iss === "https://accounts.google.com" || iss === "accounts.google.com") && claims.aud === client.client_id && claims.nonce === st.state && Number(claims.exp) * 1000 > Date.now();
-    if (!good) { c.flows?.fail(req, "google"); googleFail(res, "Google sign-in didn't finish", "Please try again, or use a code by email."); return true; }
-    if (claims.email_verified !== true || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { c.flows?.fail(req, "google"); googleFail(res, "We need a verified email", "Google hasn't verified that account's email address. Use a code by email instead."); return true; }
-    c.track?.(req, "google-signin");
+    if (!good) { back("token"); c.flows?.fail(req, "google"); googleFail(res, "Google sign-in didn't finish", "Please try again, or use a code by email."); return true; }
+    if (claims.email_verified !== true || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { back("unverified"); c.flows?.fail(req, "google"); googleFail(res, "We need a verified email", "Google hasn't verified that account's email address. Use a code by email instead."); return true; }
+    back("ok"); c.track?.(req, "google-signin");
     const name = String(claims.name || "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 80);
     const pr: any = { via: "google", ...(name ? { name } : {}) };
     if (st.type === "designer") Object.assign(pr, { kind: "designer", disciplines: [], work: [] });
@@ -563,9 +567,12 @@ ${(o => o ? `${SETTINGS_CSS}<div class="conn" id="connections">${fleetSettingsRo
       const ghLogin = (v: unknown) => { const s = String(v ?? ""); return kind === "developer" && /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(s) ? s : ""; };
       if (req.method === "GET") {
         c.track?.(req, "typed-form", kind);
+        // from the email row on /join (it skips /join/go): count the door here, with the address filled in
+        const em = String(url.searchParams.get("email") || "").trim().slice(0, 200), email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em) ? em : "";
+        if (email) c.track?.(req, kind === "developer" ? "door-email" : `door-${kind}`, "field");
         let gh = ghLogin(url.searchParams.get("gh")), name = "";
         if (gh) { if (c.ghMember?.(gh.toLowerCase())) gh = ""; else { const g = await c.ghRead?.(gh, req); if (g?.ok && !g.p.org) { gh = g.p.login; name = g.p.name && g.p.name !== g.p.login ? g.p.name : ""; c.track?.(req, "ghe-open"); } else gh = ""; } }
-        page(200, { inv: okInv(url.searchParams.get("invite")), stamp: c.seal("ts:" + Date.now()), gh, name }); return true;
+        page(200, { inv: okInv(url.searchParams.get("invite")), stamp: c.seal("ts:" + Date.now()), gh, name, email }); return true;
       }
       if (req.method !== "POST") return false;
       const f = await form(req), o = { name: clean(f.get("name"), 80), headline: clean(f.get("headline"), 160), email: String(f.get("email") || "").trim().toLowerCase(), a: String(f.get("a") || "").slice(0, 300), b: clean(f.get("b"), 80), inv: okInv(f.get("invite")), gh: ghLogin(f.get("gh")) };

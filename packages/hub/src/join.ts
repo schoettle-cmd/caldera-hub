@@ -88,12 +88,21 @@ export function joinModule(c: JoinCtx) {
 .jn-door p{margin:0;font-size:14.5px;line-height:1.55}.jn-door ol{margin:0;padding-left:20px;font-size:14px;line-height:1.7}.jn-ic{width:48px;height:48px;border-radius:12px;display:grid;place-items:center}
 .jn-btns{margin-top:auto;display:flex;flex-direction:column;gap:10px}.jn-alt{font-size:13px;color:#B7B2C4;text-align:center}.jn-alt:hover{color:#ECE9F2}.jn-b{display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px;border-radius:12px;font:600 15px 'IBM Plex Sans',Arial,sans-serif;text-decoration:none!important;box-sizing:border-box;padding:0 14px}
 .jn-b:focus-visible{outline:2px solid #fff;outline-offset:2px}.jn-foot{text-align:center;margin:26px 0 0;font-size:14px;color:var(--text-muted,#8F89A0)}.jn-foot a{color:inherit}
+.jn-em{display:flex;min-height:48px;border-radius:12px;overflow:hidden;box-sizing:border-box;background:rgba(0,0,0,.3);border:1px solid rgba(255,255,255,.2)}
+.jn-em:focus-within{border-color:currentColor;outline:2px solid #fff;outline-offset:2px}
+.jn-ei{flex:1;min-width:0;border:0;background:none;color:inherit;padding:0 4px 0 14px;font:500 16px 'IBM Plex Sans',Arial,sans-serif;outline:0;border-radius:0;-webkit-appearance:none;appearance:none}
+.jn-ei::placeholder{color:currentColor;opacity:.6}
+.jn-ei:-webkit-autofill{-webkit-text-fill-color:#F2F2F5;box-shadow:0 0 0 99px #1B1A20 inset;caret-color:#F2F2F5}
+.jn-go{flex:none;border:0;border-left:1px solid rgba(255,255,255,.2);border-radius:0;background:rgba(255,255,255,.1);color:inherit;padding:0 16px;font:600 15px 'IBM Plex Sans',Arial,sans-serif;cursor:pointer}
+.jn-go:hover,.jn-go:focus-visible{background:rgba(255,255,255,.2)}
 .jn-sel{outline:3px solid currentColor;outline-offset:3px}.jn-gf .jn-b:not(:first-child){background:none!important;color:inherit!important;border:1px solid currentColor!important}</style>`;
 
   const doorHref = (door: Door, tp: string, from: string, type = "") => `/join/go?door=${door}${tp ? `&tp=${tp}` : ""}${from ? `&from=${from}` : ""}${type ? `&type=${type}` : ""}`;
   function selectorPage(req: http.IncomingMessage, res: http.ServerResponse, tp: string, from: string, pre: string, url?: URL) {
     // Google-first: Google leads each door, what was there stays beside it (jd1's arms unchanged)
     const gf = !!c.googleFirst?.(url), gBtn = (k: ProfileType, bg: string, ink: string) => gf ? `<a class="jn-b" rel="nofollow" href="${doorHref("google", tp, from, k === "developer" ? "" : k)}" style="background:${bg};color:${ink}">Continue with Google</a>` : "";
+    // email row under Google (MB 11-30, Fable DESIGN join-email): a person who stalls at Google has the email path right there
+    const emRow = (k: ProfileType) => `<form class="jn-em" method="get" action="/join/${k}">${from ? `<input type="hidden" name="invite" value="${esc(from)}">` : ""}<input class="jn-ei" type="email" name="email" required autocomplete="email" inputmode="email" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" placeholder="Your email" aria-label="Your email"><button class="jn-go" type="submit" aria-label="Start with email">Start</button></form>`;
     const who = from ? c.byHandle(from) : null, nm = who?.name || (from ? "@" + from : "");
     const T = TYPE_THEME;
     const arm = c.devArm?.(req) || null, emailFirst = arm === "b"; if (arm) c.track?.(req, "jd-" + arm);
@@ -105,13 +114,14 @@ export function joinModule(c: JoinCtx) {
 <div class="jn-grid">
 ${door("developer", "I write code", "Your repos become a city. Your activity, stack and agents show up on your page.", emailFirst ? ["Start with your email", "Your page goes live when you confirm", "Connect GitHub later and your repos become your city"] : ["Sign in with GitHub (read-only)", "We build your city from public repos", "Add Obsidian later for a living profile"],
       svg(T.developer.accent, '<polyline points="8 6 3 12 8 18"></polyline><polyline points="16 6 21 12 16 18"></polyline>'),
+      gf ? emRow("developer") + `<a class="jn-b" rel="nofollow" href="${doorHref("code", tp, from)}" style="border:1px solid ${T.developer.accent};color:#CFC7FF">Sign up with GitHub</a><a class="jn-b" href="${doorHref("obsidian", tp, from)}" style="border:1px solid ${T.developer.accent};color:#CFC7FF">Install for Obsidian</a><a class="jn-alt" href="/start${from ? `?invite=${from}` : ""}">No GitHub? Use ChatGPT or Claude</a>` :
       (emailFirst ? `<a class="jn-b" href="${doorHref("email", tp, from)}" style="background:${T.developer.ink};color:${T.developer.ground}">Start with email</a><a class="jn-b" rel="nofollow" href="${doorHref("code", tp, from)}" style="border:1px solid ${T.developer.accent};color:#CFC7FF">Sign up with GitHub</a>` : `<a class="jn-b" rel="nofollow" href="${doorHref("code", tp, from)}" style="background:${T.developer.ink};color:${T.developer.ground}">Sign up with GitHub</a>`) + `<a class="jn-b" href="${doorHref("obsidian", tp, from)}" style="border:1px solid ${T.developer.accent};color:#CFC7FF">Install for Obsidian</a><a class="jn-alt" href="/start${from ? `?invite=${from}` : ""}">No GitHub? Start with email and ChatGPT or Claude</a>`)}
 ${door("designer", "I design", "Your portfolio becomes your page. Each project becomes a building in your city.", ["Start with your email", "Add your work: images, case studies, links", "Mark yourself open for work (optional)"],
       svg(T.designer.accent, '<path d="M12 19l7-7 3 3-7 7-3-3z"></path><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"></path><path d="M2 2l7.586 7.586"></path><circle cx="11" cy="11" r="2"></circle>'),
-      `<a class="jn-b" href="${doorHref("designer", tp, from)}" style="background:${T.designer.accent};color:#2A1216">Start with email</a>`)}
+      gf ? emRow("designer") : `<a class="jn-b" href="${doorHref("designer", tp, from)}" style="background:${T.designer.accent};color:#2A1216">Start with email</a>`)}
 ${door("business", "I build companies", "Your companies become your city. Show what you've built and what you're looking for.", ["Start with your email", "Add your companies and roles", "Say what you're looking for: hiring, raising, partners"],
       svg(T.business.accent, '<rect x="2" y="7" width="20" height="14" rx="2"></rect><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"></path>'),
-      `<a class="jn-b" href="${doorHref("business", tp, from)}" style="background:${T.business.accent};color:#1E1607">Start with email</a>`)}
+      gf ? emRow("business") : `<a class="jn-b" href="${doorHref("business", tp, from)}" style="background:${T.business.accent};color:#1E1607">Start with email</a>`)}
 </div>${c.googleOn?.() && !gf ? `<p class="jn-foot"><a rel="nofollow" href="/auth/google${from ? `?invite=${from}` : ""}">Or continue with Google</a></p>` : ""}<p class="jn-foot">Already on Caldera? <a href="/signin">Sign in</a>. Do more than one? Pick the main one; your page can show more later.</p></main>`);
   }
 
