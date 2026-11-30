@@ -225,8 +225,16 @@ test("door clicks and form loads with neither a Referer nor Sec-Fetch navigation
   await get("/join/go?door=business", { "user-agent": OLD });
   await get("/join/business", { "user-agent": OLD + " bare" });
   assert.equal(n("door-business"), d0); assert.equal(n("typed-form"), f0);
-  await get("/join/go?door=business", { "user-agent": OLD + " a", referer: ORIGIN + "/join" });
-  await get("/join/business", { "user-agent": OLD + " b", referer: ORIGIN + "/join" });
+  // 11-30: a Referer alone is not enough (robots send a made-up one); the join page's cookie must be there
+  const nc0 = n("door-nocookie");
+  await get("/join/go?door=business", { "user-agent": OLD + " r", referer: ORIGIN + "/" });
+  assert.equal(n("door-business"), d0); assert.equal(n("door-nocookie"), nc0 + 1, "kept apart, not lost");
+  const jr = await fetch(base + "/join", { headers: { "user-agent": OLD + " a" } }), jc = (jr.headers.getSetCookie?.() || []).map(x => x.split(";")[0]);
+  assert.ok(jc.includes("cal_jv=1"), "the join page sets its session cookie: " + jc);
+  const tc = ((await fetch(base + "/join?tp=header", { headers: { "user-agent": OLD + " t" } })).headers.getSetCookie?.() || []).map(x => x.split(";")[0]);
+  assert.ok(tc.includes("cal_jv=1") && tc.includes("cal_tp=header"), "both cookies with a touchpoint: " + tc);
+  await get("/join/go?door=business", { "user-agent": OLD + " a", referer: ORIGIN + "/join", cookie: "cal_jv=1" });
+  await get("/join/business", { "user-agent": OLD + " b", referer: ORIGIN + "/join", cookie: "cal_tp=header" });
   // (Node fetch always sends Sec-Fetch-Mode: cors, so the navigate path is checked live, not here)
   assert.equal(n("door-business"), d0 + 1); assert.equal(n("typed-form"), f0 + 1);
 });

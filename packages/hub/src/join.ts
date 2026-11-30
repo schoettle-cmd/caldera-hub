@@ -119,8 +119,11 @@ ${door("business", "I build companies", "Your companies become your city. Show w
     if (p === "/join" && req.method === "GET") {
       const tp = okTp(url.searchParams.get("tp")), from = okHandle(url.searchParams.get("from") || url.searchParams.get("invite")), pre = okType(url.searchParams.get("type"));
       if (c.memberOf(req) && !url.searchParams.get("preview")) { res.writeHead(302, { location: from ? `/@${from}/` : "/me", "cache-control": "no-store" }); res.end(); return true; }
-      if (tp) { record(req, tp, "click"); res.setHeader("set-cookie", `${TP_COOKIE}=${tp}; Path=/; Max-Age=${30 * 86400}; SameSite=Lax; Secure`); }
-      else if (!cookieTp(req)) record(req, "direct", "click");
+      // cal_jv (11-30): a session cookie from the join page itself. The funnel counts a door or a form load only with it (or
+      // cal_tp): robots fetch /join/go straight away with a made-up Referer and never load the page (82 clients on 11-29)
+      const jv = `cal_jv=1; Path=/; SameSite=Lax; Secure`;
+      if (tp) { record(req, tp, "click"); res.setHeader("set-cookie", [`${TP_COOKIE}=${tp}; Path=/; Max-Age=${30 * 86400}; SameSite=Lax; Secure`, jv]); }
+      else { res.setHeader("set-cookie", jv); if (!cookieTp(req)) record(req, "direct", "click"); }
       selectorPage(req, res, tp, from, pre, url); return true;
     }
     if (p === "/join/go" && req.method === "GET") {
