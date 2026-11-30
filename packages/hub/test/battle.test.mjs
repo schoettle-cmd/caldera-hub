@@ -245,6 +245,12 @@ test("report and email: what my city did last night, in dollars; subject formula
   const m = B.battleEmail(r, w, { name: "Nadia K", hub: "https://caldera.social", unsub: "https://caldera.social/u/battle?t=x", postal: "mjonesone, LLC, 450 S Melrose Dr, Vista, CA 92081" });
   assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(m.text) && /^[\x20-\x7e]*$/.test(m.subject), "plain ASCII");
   for (const s of ["Hey Nadia,", "YOUR CITY", "Armed by 19:45 PT: 2 missiles bought with a $2M budget (the day's work).", "Salvo at 20:00 PT: 2 fired, 1 landed on @quinn, $5M of damage.", "Hits on your towers: $1.5M of damage from @oscar (1 tower hit, 1 caught fire). Cranes rebuild overnight, whole by noon.", "MVP: build-bot, 38 bricks laid.", "Watch the replay: https://caldera.social/world?view=battle&replay=1", "TODAY IN THE WORLD", "Most ammo stacked: @nadia 2 missiles, @oscar 1 missile", "Built the most: @mike 11 lots", "Towers hit the hardest: @quinn ($5M), @nadia ($1.5M)", "Most hits landed: @nadia 1 hit", "Leaderboard: https://caldera.social/leaderboard", "Season 1, week 1", "Daily, weekly or off: https://caldera.social/world?view=battle#reports", "Unsubscribe: https://caldera.social/u/battle?t=x", "Vista, CA"]) assert.ok(m.text.includes(s), "email has: " + s + "\n" + m.text);
+  // 11-30: a non-Latin name gave "Hey ," (the text is ASCII-only) and the mail guard held it: fall back to the handle, else no greeting
+  for (const [name, h, want] of [["李 小龍", "@li", "Hey li,"], ["José Ruiz", "@x", "Hey Jose,"], ["", "@nadia", "Hey nadia,"], ["李", "@李", null]]) {
+    const g = B.battleEmail({ ...r, h }, w, { name, hub: "https://h", unsub: "u", postal: "P" });
+    assert.ok(!/Hey\s*,/.test(g.text) && !/Hey\s*,/.test(g.html), "no empty greeting for " + JSON.stringify(name));
+    if (want) assert.ok(g.text.includes(want), want + "\n" + g.text.slice(0, 300)); else assert.ok(!/Hey/.test(g.text), "no greeting at all");
+  }
   const peace = B.battleEmail({ ...r, peace: true, raids: [] }, w, { name: "Nadia", hub: "https://caldera.social", unsub: "u", postal: "P" });
   assert.ok(!/attack|raid|hit|damage|salvo/i.test(peace.text.replace(/Hey Nadia[\s\S]*?YOUR CITY/, "")), "a peaceful zone never reads about attacks");
   const sum = B.battleSummary(shots, { night: "2026-11-08", handle, hub: "https://caldera.social/" });

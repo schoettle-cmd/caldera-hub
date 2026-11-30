@@ -56,8 +56,9 @@ export function giftMail(c: GiftCtx) {
   const rowOf = (t: string) => /^[\w-]{8,40}$/.test(t) ? q("SELECT * FROM gift_mail WHERE token=?").get(t) as any : null;
   const unsubOf = (rcpt: string, token: string) => ({ armory: `${hub}/u/armory?t=${token}`, all: c.unsubAll?.(rcpt) || `${hub}/u/armory?t=${token}` });
   const link = (t: string, path: string) => `${hub}/email/go?t=${t}&u=${encodeURIComponent(path)}`;
-  /** "Hey Rae": the first name, else the handle */
-  const greet = (id: string) => (c.nameOf(id) || "").trim().split(/\s+/)[0] || c.handle(id);
+  /** "Hey Rae": the first name in ASCII letters, else the handle (the mail is ASCII-only: a non-Latin name gave "Hey ,") */
+  const greet = (id: string) => { const a = String(c.nameOf(id) || "").trim().split(/\s+/)[0].normalize("NFKD").replace(/[^A-Za-z0-9._'-]/g, "");
+    return /[A-Za-z0-9]/.test(a) ? a : c.handle(id); };
 
   /** Who may get a gift email at all. */
   function reachable(rcpt: string): { to: string; tz: string; token: string } | null {

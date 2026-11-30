@@ -645,7 +645,12 @@ export interface MailOpts {
  *  season end, one promoted card, the footer. HTML: tables and inline styles only, light only. Text: the order of today.
  *  Weekly (o.weekly with o.week and o.world): the week in one mail (WEEKLY.md 3.3), the same shell, podium, card and footer. */
 export function battleEmail(r: Report, w: WorldLines, o: MailOpts): { subject: string; text: string; html: string; preheader: string } {
-  const first = (o.name || r.h).replace(/^@/, "").trim().split(/\s+/)[0] || r.h, hub = o.hub.replace(/\/$/, ""), n1 = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  // the greeting name in ASCII (the text is ASCII-only, so "Hey 李," became "Hey ,", held by the mail guard 11-30): the first
+  // name, else the handle, else no greeting line at all
+  const asciiName = (s: string) => String(s || "").replace(/^@/, "").trim().split(/\s+/)[0].normalize("NFKD").replace(/[^A-Za-z0-9._'-]/g, "");
+  const first = [o.name || "", r.h || ""].map(asciiName).find(x => /[A-Za-z0-9]/.test(x)) || "";
+  const heyT = first ? [`Hey ${first},`, ""] : [];
+  const hub = o.hub.replace(/\/$/, ""), n1 = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
   const replay = `${hub}/world?view=battle&replay=1`, tonight = `${hub}/world?view=battle#tonight`, prefs = `${hub}/world?view=battle#reports`;
   const weekly = !!(o.weekly && o.week && o.world);
   const pod = o.podium && o.podium.length ? o.podium.slice(0, 3) : null, sn = w.season.n;
@@ -704,14 +709,14 @@ ${footHtml}
       : `No missiles came your way in ${n1(k.n, "battle")}. Next battle Monday at 20:00 PT. Set your defenses by 19:45 PT.`;
     const T: string[] = [];
     if (firstL) T.push(`${firstL[0]} ${firstL[1]}: ${prefs}`, "");
-    T.push(`Hey ${first},`, ""); if (lead) T.push(lead, "");
+    T.push(...heyT); if (lead) T.push(lead, "");
     T.push(`YOUR CITY, ${RANGE}`, city, invite); if (rank) T.push(rank);
     T.push(`Set tonight's defenses: ${tonight}`, `Watch the replay: ${replay}`, "", `THE WORLD, ${RANGE}`, ...world);
     const text = tailText(T);
     const firstHtml = firstL ? `<p style="margin:0 0 14px;font-size:13px;color:#6B6878">${esc(firstL[0])} ${A(prefs, firstL[1])}.</p>` : "";
     const body = `${img(`Caldera week in battle, ${wd.range}.`)}
 <div style="padding:16px 0 4px">${btn(tonight, "Set tonight's defenses", true)}${btn(replay, "Watch the replay", false)}</div>
-${P(`Hey ${esc(first)},`)}${lead ? P(esc(lead)) : ""}
+${first ? P(`Hey ${esc(first)},`) : ""}${lead ? P(esc(lead)) : ""}
 ${H(`YOUR CITY, ${esc(RANGE)}`)}${P(esc(city))}${P(`${esc(invite)} ${A(tonight, "Set tonight's defenses")}`)}${rank ? P(esc(rank)) : ""}
 ${H(`THE WORLD, ${esc(RANGE)}`)}${world.map(l => P(esc(l))).join("")}`;
     return { subject: subject.replace(/[^\x20-\x7e]/g, ""), text, html: shell(subject, preheader, firstHtml, `Week in battle, ${wd.range}`, body), preheader };
@@ -748,7 +753,7 @@ ${H(`THE WORLD, ${esc(RANGE)}`)}${world.map(l => P(esc(l))).join("")}`;
   // text: the order of today
   const T: string[] = [];
   if (o.first) T.push(`You get this after each nightly battle. Weekly or off: ${prefs}`, "");
-  T.push(`Hey ${first},`, "");
+  T.push(...heyT);
   T.push("YOUR CITY", ...C, `Watch the replay: ${replay}`, `Set tonight's defenses: ${tonight}`, "", "TODAY IN THE WORLD", ...W);
   const text = tailText(T);
   const subject = (o.res ? loopSubject({ res, winner: o.winner ?? null, mine: !!o.mine }) : battleSubject(r)).replace(/[^\x20-\x7e]/g, "");
@@ -756,7 +761,7 @@ ${H(`THE WORLD, ${esc(RANGE)}`)}${world.map(l => P(esc(l))).join("")}`;
   const firstHtml = o.first ? `<p style="margin:0 0 14px;font-size:13px;color:#6B6878">You get this after each nightly battle. ${A(prefs, "Weekly or off")}.</p>` : "";
   const body = `${img("Caldera battle, last night.")}
 <div style="padding:16px 0 4px">${btn(replay, "Watch the replay", true)}${btn(tonight, "Set tonight's defenses", false)}</div>
-${P(`Hey ${esc(first)},`)}
+${first ? P(`Hey ${esc(first)},`) : ""}
 ${H("YOUR CITY")}${C.map(l => P(linkify(l))).join("")}
 ${H("TODAY IN THE WORLD")}${W.map(l => P(linkify(l))).join("")}`;
   return { subject, text, html: shell(subject, preheader, firstHtml, `Nightly battle, ${o.date || dateLong(r.night)}`, body), preheader };
