@@ -63,3 +63,16 @@ test("live: a no-source member sees it on the home page; signed out sees nothing
   assert.equal(wk.seen, 2); assert.equal(wk.github, 1); assert.equal(wk.connected, 1); assert.equal(wk.notNow2, 1); assert.equal(wk.notNow1, 0); assert.equal(wk.views, 3);
   assert.doesNotMatch(JSON.stringify(wk), /@|ann|gus/i, "no names or addresses");
 } finally { b.stop(); } });
+
+test("events: connect_source_card_shown on a home view with the card, connect_source_card_click from the card's script (11-30 order)", async () => { const b = await boot(); try {
+  const own = await google(b, "cara@example.com", "Cara Ev"), nav = { "user-agent": UA, "sec-fetch-mode": "navigate", "sec-fetch-site": "same-origin", cookie: own };
+  const page = await (await fetch(b.base + "/", { headers: nav })).text();
+  assert.match(page, /\/v1\/home\/connect-click/, "the card's script sends the tap");
+  await fetch(b.base + "/", { headers: { ...nav, cookie: "" } });   // signed out: no card, no event
+  const click = (body, h = {}) => fetch(b.base + "/v1/home/connect-click", { method: "POST", headers: { "user-agent": UA, "sec-fetch-mode": "cors", origin: b.pub, cookie: own, "content-type": "text/plain", ...h }, body });
+  assert.equal((await click("github")).status, 204); assert.equal((await click("obsidian")).status, 204); assert.equal((await click("other")).status, 204);
+  assert.equal((await click("github", { cookie: "" })).status, 403, "signed out");
+  assert.equal((await click("github", { origin: "https://evil.test" })).status, 403, "other site");
+  const x = db(b), rows = x.prepare("SELECT step, detail, count(*) n FROM funnel_events WHERE step LIKE 'connect_source_card_%' GROUP BY 1,2 ORDER BY 1,2").all().map(r => `${r.step}:${r.detail}:${r.n}`); x.close();
+  assert.deepEqual(rows, ["connect_source_card_click:github:1", "connect_source_card_shown:first:1"], "the funnel counts people: one row per member per step per day (the first tap)");
+} finally { b.stop(); } });

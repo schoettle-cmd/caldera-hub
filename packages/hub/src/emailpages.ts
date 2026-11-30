@@ -128,7 +128,7 @@ export interface EmailCtx {
   /** remember the confirmed address so message alerts and the daily summary can reach them */
   rememberEmail: (owner: string, email: string) => void;
   /** count a sign-up funnel step (funnel.ts) */
-  track?: (req: http.IncomingMessage, step: "confirm-open" | "form-submit" | "email-created" | "google-signin" | "gh-return" | "ghe-open" | "ghe-sent" | "typed-form" | "typed-sent" | "typed-bot", detail?: string) => void;
+  track?: (req: http.IncomingMessage, step: "confirm-open" | "form-submit" | "email-created" | "google-signin" | "gh-return" | "ghe-open" | "ghe-sent" | "typed-form" | "typed-sent" | "typed-bot" | "connect_source_card_shown" | "connect_source_card_click", detail?: string) => void;
   /** delete the member and everything tied to them (the hub's own erase) */
   eraseProfile: (id: string) => void;
   onPublished?: (id: string, created: boolean) => void;
@@ -487,6 +487,12 @@ ${(o => o ? `${SETTINGS_CSS}<div class="conn" id="connections">${fleetSettingsRo
   }
   async function route(req: http.IncomingMessage, res: http.ServerResponse, url: URL, p: string): Promise<boolean> {
     if (await googleRoute(req, res, url, p)) return true;
+    // 11-30 (Product Strategy order): a tap on Connect GitHub / Connect Obsidian in the card, sent by the card's script (the links themselves stay plain)
+    if (p === "/v1/home/connect-click" && req.method === "POST") {
+      const id = c.memberOf(req); if (!id || !c.sameOrigin(req)) { res.writeHead(403, { "content-type": "application/json" }); res.end('{"error":"forbidden"}'); return true; }
+      const ch: Buffer[] = []; let n = 0; for await (const x of req) { n += (x as Buffer).length; if (n > 64) break; ch.push(x as Buffer); } const which = Buffer.concat(ch).toString("utf8").trim(); if (which === "github" || which === "obsidian") c.track?.(req, "connect_source_card_click", which);
+      res.writeHead(204, { "cache-control": "no-store" }); res.end(); return true;
+    }
     if (p === "/v1/home/connect-dismiss" && req.method === "POST") {
       const id = c.memberOf(req); if (!id || !c.sameOrigin(req)) { res.writeHead(403, { "content-type": "application/json" }); res.end('{"error":"forbidden"}'); return true; }
       const d = q("SELECT dismissed FROM connect_card WHERE profile_id=?").get(id) as any, n = (d?.dismissed || 0) + 1;

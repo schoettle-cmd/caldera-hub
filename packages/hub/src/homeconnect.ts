@@ -18,7 +18,8 @@ export const CONNECT_CSS = `<style>.cs{margin:-24px 0 40px;padding:24px 28px 10p
 .cs-opt .btn{width:100%;justify-content:center}.cs-opt p{max-width:none}
 .cs-foot{flex-direction:column;align-items:stretch;text-align:center;padding-top:12px}.cs-no button{width:100%;margin:0}}</style>`;
 /** fetch keeps the visitor in place; with no JS the form POST answers 303 back to / */
-const CONNECT_JS = `<script>(function(){var f=document.querySelector('#connect-source .cs-no');if(!f||!window.fetch)return;f.addEventListener('submit',function(ev){ev.preventDefault();
+const CONNECT_JS = `<script>(function(){if(!window.fetch)return;var cs=document.getElementById('connect-source');if(cs)cs.addEventListener('click',function(ev){var t=ev.target.closest&&ev.target.closest('.cs-opt a,.cs-opt button');if(!t)return;try{fetch('/v1/home/connect-click',{method:'POST',headers:{'content-type':'text/plain'},body:t.tagName==='A'?'github':'obsidian',credentials:'same-origin',keepalive:true}).catch(function(){})}catch(e){}});
+var f=document.querySelector('#connect-source .cs-no');if(!f)return;f.addEventListener('submit',function(ev){ev.preventDefault();
 fetch(f.action,{method:'POST',headers:{accept:'application/json'},credentials:'same-origin'}).then(function(){var s=document.getElementById('connect-source'),b=document.getElementById('battle');if(s)s.remove();if(b){b.setAttribute('tabindex','-1');b.focus()}}).catch(function(){f.submit()})})})();</script>`;
 export function connectSourceCard(d: ConnectCardData | null): string {
   if (!d) return "";
