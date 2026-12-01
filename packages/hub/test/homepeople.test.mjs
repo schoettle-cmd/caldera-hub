@@ -39,9 +39,21 @@ test("pick and card: tags and kind rank first, reasons, escaping, 1 vs 3 heading
   ];
   const p = pickPeople(c, "designer");
   assert.deepEqual(p.map(x => x.handle), ["tagged", "grp", "des"]);
-  assert.equal(p[0].reason, "Builds with rust, wasm"); assert.equal(p[1].reason, "Also in Acme"); assert.equal(p[2].reason, "Also a designer");
+  assert.equal(p[0].reason, "Also into rust"); assert.equal(p[1].reason, "Also in Acme"); assert.equal(p[2].reason, "Also a designer");
   assert.equal(pickPeople([c[0]])[0].reason, "Makes tea"); assert.equal(pickPeople([c[0]])[0].label, "@plain"); assert.equal(pickPeople([c[0]])[0].initial, "P");
+  // look-check 12-01: no line twice on a card; each row names its own shared tag; a stable per-viewer draw from the top 9
+  const t = pickPeople([{ handle: "a", why: "Active this week", score: 1, tags: ["go"] }, { handle: "b", why: "Active this week", score: 1, tags: ["go", "k8s"] }, { handle: "c", why: "Active this week", score: 1, headline: "" }, ]);
+  assert.deepEqual(t.map(x => x.reason), ["Also into go", "Active this week", "@c"]);
+  const d = pickPeople([{ handle: "a", why: "Active this week" }, { handle: "b", why: "Active this week" }, { handle: "c", why: "Active this week", headline: "Ships CLIs" }]);
+  assert.deepEqual(d.map(x => x.reason), ["Active this week", "@b", "Ships CLIs"]);
+  const many = Array.from({ length: 20 }, (_, i) => ({ id: String(i), handle: "m" + i, score: 20 - i }));
+  const s1 = pickPeople(many, "", 3, "viewer1|2026-12-01").map(x => x.handle);
+  assert.deepEqual(pickPeople(many, "", 3, "viewer1|2026-12-01").map(x => x.handle), s1, "stable on reload");
+  assert.ok(s1.every(h => +h.slice(1) < 9), "from the top 9");
+  const seen = new Set(); for (let v = 0; v < 30; v++) for (const x of pickPeople(many, "", 3, "v" + v + "|2026-12-01")) seen.add(x.handle);
+  assert.ok(seen.size >= 7, "different viewers see different people: " + seen.size);
   const h = peopleCard(p);
+  assert.match(h, /title="Tia &lt;b&gt;"/); assert.match(peopleCard([{ handle: "ph", label: "Ph", initial: "P", reason: "x", avatar: "/@ph/a.png" }]), /onerror="this.remove\(\)"/); assert.match(peopleCard(p), /inset:-5px 0/);
   assert.match(h, /Builders to meet/); assert.equal((h.match(/class="pm-p"/g) || []).length, 3);
   assert.match(h, /action="\/v1\/friend\/tagged\?src=home"/); assert.match(h, /Tia &lt;b&gt;/); assert.doesNotMatch(h, /Tia <b>/);
   assert.match(peopleCard(p.slice(0, 1)), /A builder to meet/); assert.equal(peopleCard([]), "");
