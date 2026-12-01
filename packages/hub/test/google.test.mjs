@@ -88,9 +88,21 @@ test("refused: state doesn't match its cookie, or no cookie", async () => {
     assert.equal(b.st.calls.length, 0, "no call to Google without a good state");
   } finally { b.h.server.closeAllConnections?.(); b.h.server.close(); }
 });
-test("cancelled at Google: back to sign in", async () => {
+test("cancelled at Google: the email way in, with Google again and sign in as links (12-01)", async () => {
   const b = await boot();
-  try { const r = await fetch(b.base + "/auth/google/callback?error=access_denied", { redirect: "manual" }); assert.equal(r.headers.get("location"), "/signin"); } finally { b.h.server.closeAllConnections?.(); b.h.server.close(); }
+  try {
+    const r = await fetch(b.base + "/auth/google/callback?error=access_denied", { redirect: "manual" }); assert.equal(r.status, 200);
+    const h = await r.text();
+    assert.match(h, /Google sign-in didn't finish/); assert.match(h, /<form class="ep-gd" method="get" action="\/join\/developer">/);
+    assert.match(h, /name="email" required/); assert.match(h, />Continue with email</); assert.match(h, /href="\/auth\/google">Try again with Google/); assert.match(h, /href="\/signin">Back to sign in/);
+    // a designer who started at the designer door and cancelled goes back to the designer form, invite kept
+    const s = await fetch(b.base + "/auth/google?type=designer&invite=ann", { redirect: "manual" }), ck = s.headers.get("set-cookie").split(";")[0];
+    const d = await (await fetch(b.base + "/auth/google/callback?error=access_denied", { redirect: "manual", headers: { cookie: ck } })).text();
+    assert.match(d, /action="\/join\/designer">/); assert.match(d, /href="\/auth\/google\?type=designer">Try again/);
+    // timed out (no cookie): same block; the typed form opens with the address
+    const t = await (await fetch(b.base + "/auth/google/callback?state=x&code=y")).text();
+    assert.match(t, /That sign-in timed out/); assert.match(t, /Continue with email/);
+  } finally { b.h.server.closeAllConnections?.(); b.h.server.close(); }
 });
 
 const hubDb = b => { const { DatabaseSync } = process.getBuiltinModule("node:sqlite"); return new DatabaseSync(path.join(b.d, fs.readdirSync(b.d).find(f => /^hub\.(sqlite|db)$/.test(f)) || "hub.sqlite")); };
@@ -188,5 +200,13 @@ test("Google-first /join: an email row sits under Google in each door and fills 
     assert.equal(x.prepare("SELECT detail FROM funnel_events WHERE step='door-designer'").get()?.detail, "field"); x.close();
     const bad = await (await fetch(b.base + "/join/business?email=%3Cscript%3E", { headers: { "user-agent": UA } })).text();
     assert.match(bad, /name="email" required maxlength="200" value=""/);
+  } finally { b.h.server.closeAllConnections?.(); b.h.server.close(); }
+});
+test("sign-in code for an address with no page: the page says no code comes and links to the form with that address (12-01)", async () => {
+  const b = await boot();
+  try {
+    const r = await fetch(b.base + "/signin/email", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", origin: "http://hub.test" }, body: "email=new.person%40example.com" });
+    const h = await r.text();
+    assert.match(h, /No page yet\? Then no code comes\. <a href="\/join\/developer\?email=new\.person%40example\.com&amp;tp=signin-page">Create your page with this email<\/a>/);
   } finally { b.h.server.closeAllConnections?.(); b.h.server.close(); }
 });

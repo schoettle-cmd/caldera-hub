@@ -376,14 +376,33 @@ ${(o => o ? `${SETTINGS_CSS}<div class="conn" id="connections">${fleetSettingsRo
   const obsidianOn = (url?: URL | null) => { if (url?.searchParams.get("gf") === "1") return true; try { return JSON.parse(fs.readFileSync(path.join(c.dataDir, "google-first.json"), "utf8")).obsidian === true; } catch { return false; } };
   const GOOGLE_COOKIE = "cal_gs", googleRedirect = () => c.publicUrl.replace(/\/$/, "") + "/auth/google/callback";
   const googleCookie = (val: string, age: number) => `${GOOGLE_COOKIE}=${encodeURIComponent(val)}; Path=/auth/google; HttpOnly; SameSite=Lax; Max-Age=${age}${c.publicUrl.startsWith("https:") ? "; Secure" : ""}`;
-  const googleFail = (res: http.ServerResponse, title: string, why: string) => c.page(res, 400, title, `${STYLE}<main class="ep"><h1>${esc(title)}</h1><p class="lede">${esc(why)}</p><p><a class="btn" href="/signin">Back to sign in</a></p></main>`);
+  // Google error and cancel pages (order caldera-email-link-on-google-door 12-01, Fable DESIGN google-door-email): the email
+  // way in is the main action, so a person who stops at Google can still join. It leads to the typed form with the address
+  // filled in (name stays required); an address that has a page gets a sign-in link there.
+  const GD_CSS = `<style>.ep .ep-gd{max-width:480px;margin:4px 0 0;padding:18px;background:var(--bg-raised);border:1px solid var(--line);border-radius:14px}
+.ep .ep-gd-l{display:block;margin:0 0 10px;font-weight:600;font-size:15px;color:var(--text-strong)}.ep .ep-gd-r{display:flex;gap:8px}
+.ep .ep-gd input[type=email]{flex:1;min-width:0;width:auto;min-height:46px;padding:0 14px;font:500 16px/1.2 'IBM Plex Sans',Arial,sans-serif;border-color:var(--line-strong,var(--line));border-radius:10px;-webkit-appearance:none;appearance:none}
+.ep .ep-gd input[type=email]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.ep .ep-gd .btn{flex:none;min-height:46px;border:0;font:600 15px 'IBM Plex Sans',Arial,sans-serif;white-space:nowrap;cursor:pointer}
+.ep .ep-gd-n{margin:10px 0 0;font-size:13.5px;line-height:1.45}.ep .ep-gd-alt{display:flex;flex-wrap:wrap;gap:0 22px;margin:14px 0 0;font-size:14.5px}
+.ep .ep-gd-alt a{display:inline-flex;align-items:center;min-height:44px;color:var(--text-muted);text-decoration:underline;text-underline-offset:3px}.ep .ep-gd-alt a:hover{color:var(--text-strong)}
+@media(max-width:520px){.ep .ep-gd{padding:16px}.ep .ep-gd-r{flex-direction:column}.ep .ep-gd input[type=email]{flex:none;width:100%}.ep .ep-gd .btn{width:100%;justify-content:center}}</style>`;
+  const gdKind = (t: unknown) => t === "designer" || t === "business" ? t : "developer";
+  const googleFail = (res: http.ServerResponse, title: string, why: string, o: { type?: unknown; retry?: boolean; inv?: string; status?: number } = {}) => {
+    const kind = gdKind(o.type), gq = kind === "developer" ? "" : `?type=${kind}`;
+    c.page(res, o.status ?? 400, title, `${STYLE}${GD_CSS}<main class="ep"><h1>${esc(title)}</h1><p class="lede">${esc(why)}</p>
+<form class="ep-gd" method="get" action="/join/${kind}">${o.inv ? `<input type="hidden" name="invite" value="${esc(o.inv)}">` : ""}<label class="ep-gd-l" for="gd-em">Join or sign in with your email</label>
+<div class="ep-gd-r"><input id="gd-em" type="email" name="email" required autocomplete="email" inputmode="email" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" placeholder="you@example.com"><button class="btn" type="submit">Continue with email</button></div>
+<p class="mut ep-gd-n">Next you add your name. Already have a page? We email you a sign-in link.</p></form>
+<p class="ep-gd-alt">${o.retry ? `<a rel="nofollow" href="/auth/google${gq}">Try again with Google</a>` : ""}<a href="/signin">Back to sign in</a></p></main>`);
+  };
 
   async function googleRoute(req: http.IncomingMessage, res: http.ServerResponse, url: URL, p: string): Promise<boolean> {
     if (p !== "/auth/google" && p !== "/auth/google/callback") return false;
     if (req.method !== "GET") return false;
     const client = googleClient(); if (!client) return false;
     if (p === "/auth/google") {
-      if (c.tooMany("google:" + ipKey(req), 30)) { googleFail(res, "Too many tries", "Wait a little while, then try again."); return true; }
+      if (c.tooMany("google:" + ipKey(req), 30)) { googleFail(res, "Too many tries", "Google sign-in is paused for a short time. You can use your email now.", { type: url.searchParams.get("type"), status: 429 }); return true; }
       const state = crypto.randomBytes(16).toString("hex");
       c.flows?.start(req, "google", c.flows.door(req, url));
       // google_start / google_return (MB 11-30): one row per person per day each, so a start with no return shows per person.
@@ -395,11 +414,12 @@ ${(o => o ? `${SETTINGS_CSS}<div class="conn" id="connections">${fleetSettingsRo
       return true;
     }
     const back = (why: string) => c.track?.(req, "google_return", why);
-    if (url.searchParams.get("error")) { back("cancel"); c.flows?.fail(req, "google"); res.writeHead(302, { location: "/signin", "cache-control": "no-store" }); res.end(); return true; }   // they cancelled
     let st: any = null;
     try { const raw = String(req.headers.cookie || "").split(/;\s*/).find(x => x.startsWith(GOOGLE_COOKIE + "="))?.slice(GOOGLE_COOKIE.length + 1) || ""; st = JSON.parse(c.unseal(decodeURIComponent(raw))); } catch { /* missing or forged */ }
+    // they cancelled at Google: the email way in, not a bare sign-in page
+    if (url.searchParams.get("error")) { back("cancel"); c.flows?.fail(req, "google"); googleFail(res, "Google sign-in didn't finish", "No problem. You can use your email instead.", { type: st?.type, retry: true, inv: st?.inv || "", status: 200 }); return true; }
     const state = String(url.searchParams.get("state") || ""), code = String(url.searchParams.get("code") || "");
-    if (!st || !state || st.state !== state || st.exp < Date.now() || !code) { back(!st ? "nocookie" : "state"); c.flows?.fail(req, "google"); googleFail(res, "That sign-in timed out", "Please try again. Nothing was changed."); return true; }
+    if (!st || !state || st.state !== state || st.exp < Date.now() || !code) { back(!st ? "nocookie" : "state"); c.flows?.fail(req, "google"); googleFail(res, "That sign-in timed out", "Nothing was changed. Try Google again, or use your email.", { type: st?.type, retry: true, inv: st?.inv || "" }); return true; }
     let claims: any = null;
     try {
       const r = await c.googleFetch("https://oauth2.googleapis.com/token", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -410,8 +430,8 @@ ${(o => o ? `${SETTINGS_CSS}<div class="conn" id="connections">${fleetSettingsRo
     } catch (e: any) { console.error("google sign-in", e?.message); }
     const iss = String(claims?.iss || ""), email = String(claims?.email || "").trim().toLowerCase();
     const good = claims && (iss === "https://accounts.google.com" || iss === "accounts.google.com") && claims.aud === client.client_id && claims.nonce === st.state && Number(claims.exp) * 1000 > Date.now();
-    if (!good) { back("token"); c.flows?.fail(req, "google"); googleFail(res, "Google sign-in didn't finish", "Please try again, or use a code by email."); return true; }
-    if (claims.email_verified !== true || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { back("unverified"); c.flows?.fail(req, "google"); googleFail(res, "We need a verified email", "Google hasn't verified that account's email address. Use a code by email instead."); return true; }
+    if (!good) { back("token"); c.flows?.fail(req, "google"); googleFail(res, "Google sign-in didn't finish", "Nothing was changed. Try Google again, or use your email.", { type: st.type, retry: true, inv: st.inv || "" }); return true; }
+    if (claims.email_verified !== true || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { back("unverified"); c.flows?.fail(req, "google"); googleFail(res, "We need a verified email", "Google has not verified that account's email address. Use your email here instead.", { type: st.type, inv: st.inv || "" }); return true; }
     back("ok"); c.track?.(req, "google-signin");
     const name = String(claims.name || "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 80);
     const pr: any = { via: "google", ...(name ? { name } : {}) };
