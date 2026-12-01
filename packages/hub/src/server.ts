@@ -5,6 +5,7 @@
  * Zero framework: node:http + node:sqlite (Node 22+).
  */
 import { connectSourceCard } from "./homeconnect.js";
+import { peopleCard, pickPeople } from "./homepeople.js";
 import http from "node:http";
 import { TRACK_JS } from "./hookpin.js";
 import { DatabaseSync } from "node:sqlite";
@@ -538,7 +539,7 @@ export function createHub(opts: HubOptions) {
       let both: { t: string; w: number }[] = []; try { both = B.shared(me, p); } catch { /* tags not ready */ }
       const { score, why } = ext.suggestScore(meI, { id: p.id, handle: p.handle, isNew: Date.parse(p.created) > wk, week: weekScore(p.manifest), gravity: gravityOf(p.id), interests: arr(interests(p)), building: both });
       const b = body(p), avatar = b.photos?.avatar ? `/@${p.handle}/${String(b.photos.avatar).replace(/^\.?\//, "")}` : null;
-      return { id: p.id, handle: p.handle, name: p.name, headline: p.headline, avatar, why, score };
+      return { id: p.id, handle: p.handle, name: p.name, headline: p.headline, avatar, why, score, tags: both.slice(0, 3).map(t => t.t), kind: String(b.kind || "") };
     }).sort((a, b) => b.score - a.score).slice(0, n);
   }
 
@@ -2440,6 +2441,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
         try {   // "Last night's battle" under the hero (LOOP.md b, homebattle.ts): the same block in every arm of hometest.ts
           const pn = (() => { try { return new URL(req.url || "/", "http://hub").pathname; } catch { return ""; } })();
           if ((pn === "/" || pn === "/index.html") && out.includes("<!--home-battle-->")) { try { const cc = connectSourceCard(EMP?.connectCard(memberOf(req)) || null); if (cc) { out = out.replace("<!--home-battle-->", () => cc + "<!--home-battle-->"); FUNNEL.track(req, "connect_source_card_shown", /Don.t show again/.test(cc) ? "again" : "first"); } } catch (e: any) { console.error("connect card", e?.message); } }
+          if ((pn === "/" || pn === "/index.html") && out.includes("<!--home-battle-->")) { try { const me = memberOf(req), mp = me ? profile(me) : null; if (mp) { const ppl = pickPeople(suggestFor(me!, 12), String(body(mp).kind || "")); const pc = peopleCard(ppl); if (pc) { out = out.replace("<!--home-battle-->", () => pc + "<!--home-battle-->"); FUNNEL.track(req, "suggest_shown", String(ppl.length)); } } } catch (e: any) { console.error("people card", e?.message); } }
           if ((pn === "/" || pn === "/index.html") && out.includes("<!--home-battle-->")) out = homeBattle(out, BATTLE ? BATTLE.home() : null, memberOf(req), { promo: () => POINTS ? POINTS.promoCard("home", pointsViewer(req)) || null : null });
         } catch (e: any) { console.error("home battle", e?.message); out = out.replace("<!--home-battle-->", ""); }
         try { const gk = gateKindFor(req); if (gk && res.statusCode < 300 && !(held && held[0] >= 300)) out = out.replace(/<\/body>(?![\s\S]*<\/body>)/i, () => gateScript({ hub: PUB(), kind: gk }) + "</body>"); } catch { /* never break a page */ }
@@ -2924,7 +2926,12 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
         if (!sameOrigin(req)) return json(res, 403, { error: "wrong origin" });
         const me = memberOf(req); if (!me) return json(res, 401, { error: "Sign in to follow people." });
         const ab = await readBody(req).catch(() => ({})) as any;
-        const r = friendAct(me, byHandle(m[1]), ab?.action === "unfollow" ? "unfollow" : "friend"); return json(res, r.status, r.body);
+        const r = friendAct(me, byHandle(m[1]), ab?.action === "unfollow" ? "unfollow" : "friend");
+        if (url.searchParams.get("src") === "home") {   // the home card "Builders to meet" (homepeople.ts): count it; a form POST without JS goes back home
+          if (r.status === 200 && r.body?.ok && !r.body.already) FUNNEL.track(req, "suggest_connect", String(r.body.state || ""));
+          if (!/application\/json/.test(String(req.headers.accept || ""))) { res.writeHead(303, { location: "/" }); res.end(); return; }
+        }
+        return json(res, r.status, r.body);
       }
       // inline kudos + friends on hosted pages: the page's action token is the only credential (sandboxed pages send no
       // cookies, Origin is "null"); it names the viewer and the one page owner it may act on, and expires in 2 hours

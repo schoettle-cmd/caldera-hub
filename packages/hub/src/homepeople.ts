@@ -1,0 +1,71 @@
+/** Home card "Builders to meet" (daily feature caldera-people-to-meet, 12-01; Fable design scratchpad people-to-meet/DESIGN.md).
+ *  Up to 3 suggested members with a one-tap Follow. The server logs suggest_shown (render) and suggest_connect (POST ?src=home). */
+export interface PmCand { id: string; handle: string; name?: string | null; headline?: string | null; avatar?: string | null; why?: string; score?: number; tags?: string[]; kind?: string }
+export interface PmPerson { handle: string; label: string; initial: string; reason: string; avatar: string | null }
+const esc = (s: string) => String(s).replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]!));
+const KIND: Record<string, string> = { developer: "Also a developer", designer: "Also a designer", business: "Also building a business" };
+/** Rank the suggestions for the home card: the base score, plus shared "what you're building" tags, plus the same kind. */
+export function pickPeople(cands: PmCand[], myKind = "", n = 3): PmPerson[] {
+  const same = (c: PmCand) => !!myKind && !!c.kind && c.kind === myKind;
+  return cands.map(c => ({ c, s: (c.score || 0) + 3 * Math.min(2, c.tags?.length || 0) + (same(c) ? 1 : 0) }))
+    .sort((a, b) => b.s - a.s).slice(0, n).map(({ c }) => {
+      const name = String(c.name || "").trim(), label = name || "@" + c.handle;
+      const why = c.why && c.why !== "On Caldera" ? c.why : "";
+      const reason = /^Also in /.test(why) ? why : c.tags?.length ? `Builds with ${c.tags.slice(0, 2).join(", ")}` : same(c) ? KIND[c.kind!] || why : why || String(c.headline || "").trim() || "@" + c.handle;
+      return { handle: c.handle, label, initial: (name || c.handle).charAt(0).toUpperCase(), reason, avatar: c.avatar || null };
+    });
+}
+export const PM_CSS = `<style>.pm{margin:-24px 0 40px;padding:24px 28px 20px;border:1px solid var(--line-strong);border-radius:var(--radius-lg);background:var(--bg-raised)}
+.cs~.pm{margin-top:0}.cs:has(~.pm){margin-bottom:16px}
+.pm h2{margin:0 0 4px;font:600 20px/1.25 var(--font-display);color:var(--text-strong)}
+.pm-sub{margin:0 0 16px;font-size:14.5px;line-height:1.5;color:var(--text)}
+.pm-l{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(280px,100%),1fr));gap:4px 32px}
+.pm-p{display:flex;align-items:center;gap:12px;min-width:0;min-height:60px}
+.pm-av{position:relative;flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:50%;overflow:hidden;background:color-mix(in srgb,var(--accent) 16%,var(--bg-raised));color:var(--accent-text,var(--accent));font:600 17px/1 var(--font-display);text-decoration:none}
+.pm-av img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:var(--bg-raised)}
+.pm-t{flex:1;min-width:0}
+.pm-n{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15.5px;font-weight:600;line-height:1.3;color:var(--text-strong);text-decoration:none}
+.pm-n:hover{text-decoration:underline;text-underline-offset:3px}
+.pm-y{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin:2px 0 0;font-size:13.5px;line-height:1.4;color:var(--text-muted)}
+.pm-p[data-err] .pm-y{color:var(--text-strong)}
+.pm-f{flex:none;margin:0}
+.pm-b{position:relative;display:inline-flex;align-items:center;justify-content:center;min-width:100px;min-height:36px;padding:0 16px;border:1px solid var(--line-strong);border-radius:999px;background:transparent;color:var(--text-strong);font:inherit;font-size:14px;font-weight:600;white-space:nowrap;cursor:pointer;transition:border-color .12s ease,color .12s ease,opacity .12s ease}
+.pm-b::after{content:"";position:absolute;inset:-4px 0}
+.pm-b:hover{border-color:var(--accent)}
+.pm-b:active{transform:scale(.97)}
+.pm-b[aria-busy]{opacity:.55;cursor:default}
+.pm-p[data-done] .pm-b,.pm-p[data-done] .pm-b:hover{border-color:var(--line);color:var(--text-muted);cursor:default;transform:none}
+.pm :is(a,button):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.pm-live{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media (max-width:900px){.pm{margin-top:0}}
+@media (max-width:620px){.pm{padding:18px 16px 10px}.pm h2{font-size:19px}}
+@media (prefers-reduced-motion:reduce){.pm-b{transition:none}}</style>`;
+const PM_JS = `<script>(function(){if(!window.fetch)return;var c=document.getElementById('people-to-meet');if(!c)return;var live=c.querySelector('.pm-live');
+c.addEventListener('submit',function(ev){var f=ev.target;if(!f.classList||!f.classList.contains('pm-f'))return;ev.preventDefault();
+var b=f.querySelector('button'),li=f.closest('.pm-p'),y=li.querySelector('.pm-y'),h=li.getAttribute('data-h');
+if(b.getAttribute('aria-disabled')==='true')return;
+b.setAttribute('aria-disabled','true');b.setAttribute('aria-busy','true');
+function fail(){b.removeAttribute('aria-disabled');b.removeAttribute('aria-busy');li.setAttribute('data-err','');y.textContent='That did not work. Try again.';live.textContent='Could not follow @'+h+'. Try again.'}
+fetch(f.action,{method:'POST',headers:{accept:'application/json'},credentials:'same-origin'})
+.then(function(r){return r.json().then(function(j){return r.ok&&j&&j.ok?j:null})})
+.then(function(j){if(!j)return fail();var fr=j.state==='friends';
+b.removeAttribute('aria-busy');li.removeAttribute('data-err');li.setAttribute('data-done',fr?'friends':'following');
+b.textContent=fr?'Friends':'Following';b.setAttribute('aria-label',(fr?'Friends with @':'Following @')+h);
+y.textContent=fr?'You follow each other now':'Friends when they follow back';
+live.textContent=fr?'You and @'+h+' are friends now.':'You follow @'+h+'. You are friends when they follow back.'})
+.catch(fail)})})();</script>`;
+export function peopleCard(people: PmPerson[]): string {
+  if (!people.length) return "";
+  const rows = people.map(p => { const u = encodeURIComponent(p.handle), lab = esc(p.label);
+    return `<li class="pm-p" data-h="${esc(p.handle)}"><a class="pm-av" href="/@${u}/" aria-hidden="true" tabindex="-1">${esc(p.initial)}${p.avatar ? `<img src="${esc(p.avatar)}" alt="" width="44" height="44" loading="lazy">` : ""}</a>
+<div class="pm-t"><a class="pm-n" href="/@${u}/">${lab}</a><p class="pm-y">${esc(p.reason)}</p></div>
+<form class="pm-f" method="post" action="/v1/friend/${u}?src=home"><button class="pm-b" type="submit" aria-label="Follow ${lab}">Follow</button></form></li>`; }).join("\n");
+  return `${PM_CSS}<section class="pm" id="people-to-meet" aria-labelledby="pm-h">
+<h2 id="pm-h">${people.length === 1 ? "A builder to meet" : "Builders to meet"}</h2>
+<p class="pm-sub">Follow each other and you're friends.</p>
+<ul class="pm-l">
+${rows}
+</ul>
+<p class="pm-live" role="status" aria-live="polite"></p>
+</section>${PM_JS}`;
+}
