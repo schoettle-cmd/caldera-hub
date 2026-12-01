@@ -48,7 +48,8 @@ export const HOME_ARMS: Record<string, [string, string][]> = {
 // Live round (Mike Oct 31: a test per ~100 people, so few arms at once): 4 arms reach 100 each in about 2 days. Rest wait in HOME_ARMS.
 // c dropped 2026-11-13 (countloop DROP at 800/arm: 9 of 915 acted, 1.0%, P(best) 2%; product-strategy)
 // home2 CONCLUDED 2026-12-01 (Mike: "use A"; at ~2,700/arm a 6 sign-ups 0.8% acted, d 6 0.7%, g 5 0.6%): control "a" for everyone
-export const ARM_IDS = ["a"];
+// round 2 (LOOP NEXT TESTS "winner vs e, f, h, i, j"), started 2026-12-01 evening: a vs f "Meet developers by what they actually build" vs h "What does your code look like as a city?"; same salt, read from 12-02
+export const ARM_IDS = ["a", "f", "h"];
 
 let warned = false;
 /** this visitor's arm today ("a".."j"); vid = the funnel's visitor hash */
