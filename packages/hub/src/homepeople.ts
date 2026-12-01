@@ -31,7 +31,7 @@ export const PM_CSS = `<style>.pm{margin:-24px 0 40px;padding:24px 28px 20px;bor
 .pm-l{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(280px,100%),1fr));gap:4px 32px}
 .pm-p{display:flex;align-items:center;gap:12px;min-width:0;min-height:60px}
 .pm-av{position:relative;flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:50%;overflow:hidden;background:color-mix(in srgb,var(--accent) 16%,var(--bg-raised));color:var(--accent-text,var(--accent));font:600 17px/1 var(--font-display);text-decoration:none}
-.pm-av img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.pm-av img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:var(--bg-raised)}
 .pm-t{flex:1;min-width:0}
 .pm-n{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15.5px;font-weight:600;line-height:1.3;color:var(--text-strong);text-decoration:none}
 .pm-n:hover{text-decoration:underline;text-underline-offset:3px}

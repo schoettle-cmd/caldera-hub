@@ -53,7 +53,7 @@ test("pick and card: tags and kind rank first, reasons, escaping, 1 vs 3 heading
   const seen = new Set(); for (let v = 0; v < 30; v++) for (const x of pickPeople(many, "", 3, "v" + v + "|2026-12-01")) seen.add(x.handle);
   assert.ok(seen.size >= 7, "different viewers see different people: " + seen.size);
   const h = peopleCard(p);
-  assert.match(h, /title="Tia &lt;b&gt;"/); assert.match(peopleCard([{ handle: "ph", label: "Ph", initial: "P", reason: "x", avatar: "/@ph/a.png" }]), /onerror="this.remove\(\)"/); assert.match(peopleCard(p), /inset:-5px 0/);
+  assert.match(h, /title="Tia &lt;b&gt;"/); assert.match(peopleCard([{ handle: "ph", label: "Ph", initial: "P", reason: "x", avatar: "/@ph/a.png" }]), /onerror="this.remove\(\)"/); assert.match(peopleCard(p), /inset:-5px 0/); assert.match(peopleCard(p), /object-fit:cover;background:var\(--bg-raised\)/, "look-check F5: see-through photos stay opaque");
   assert.match(h, /Builders to meet/); assert.equal((h.match(/class="pm-p"/g) || []).length, 3);
   assert.match(h, /action="\/v1\/friend\/tagged\?src=home"/); assert.match(h, /Tia &lt;b&gt;/); assert.doesNotMatch(h, /Tia <b>/);
   assert.match(peopleCard(p.slice(0, 1)), /A builder to meet/); assert.equal(peopleCard([]), "");
