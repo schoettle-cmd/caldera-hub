@@ -65,7 +65,7 @@ test("profile: a linked member's badge and Agent fleet card for every viewer; go
     for (const who of [undefined, c]) {
       const p = await get(b, "/@ada-lovelace/", who);
       assert.match(p, /data-tie="badge" title="Runs on Orpheus"/); assert.doesNotMatch(p, /Founding Fleet/);
-      assert.match(p, /<span class="caret">\|<\/span> <a href="https:\/\/useorpheus\.com\/\?utm_source=caldera&amp;utm_medium=profile&amp;utm_campaign=tie&amp;ref=ada-lovelace"/, "badge after the name, profile link with ref");
+      assert.match(p, /<span class="caret">\|<\/span> <a href="https?:\/\/[^"\/]+\/go\/orpheus\?from=badge&amp;h=ada-lovelace"/, "badge after the name, counted link (order 20261201-2346)");
       assert.match(p, /id="cb-fleet" data-tie="fleet"/); assert.match(p, /Agent fleet/); assert.match(p, /First counts within a day/);
       assert.doesNotMatch(p, /fleet-empty/);
     }
@@ -73,7 +73,7 @@ test("profile: a linked member's badge and Agent fleet card for every viewer; go
     b.st.reply["/api/tie/caldera/feed"] = { body: feed([fr(ID1, "ada-lovelace", { founding_fleet: true })]) };
     assert.equal((await b.h.admin.orpheusPull()).ok, true);
     const p = await get(b, "/@ada-lovelace/");
-    assert.match(p, /title="Founding Fleet\. Runs on Orpheus"/); assert.match(p, /#F2CB6B/); assert.match(p, />Founding Fleet<\/span><\/a>/);
+    assert.match(p, /title="Founding Fleet\. 3 agents run in the last 7 days\. Counts from Orpheus, updated once a day\."/); assert.match(p, /#F2CB6B/); assert.match(p, />Founding Fleet<span aria-hidden="true" style="opacity:\.55">&middot;<\/span>3 agents this week<\/span><\/a>/);
     assert.match(p, />1,240<\/b><span[^>]*>sessions</); assert.match(p, />Wed<\/b><span[^>]*>busiest day</); assert.match(p, /Updated [A-Z][a-z]{2} \d+/);
     assert.match(p, />3<\/b><span[^>]*>agents run this week</); assert.match(p, />2<\/b><span[^>]*>accounts</);
     // never a name, a limit, a key or a cost

@@ -6,6 +6,7 @@
  */
 import { connectSourceCard } from "./homeconnect.js";
 import { peopleCard, pickPeople } from "./homepeople.js";
+import { orpheusHomeCard, orpheusCardDue } from "./homeorpheus.js";
 import http from "node:http";
 import { TRACK_JS } from "./hookpin.js";
 import { DatabaseSync } from "node:sqlite";
@@ -66,7 +67,7 @@ import { agencySuper } from "./agencysuper";
 import { tie, tieBanner, tieCard, tieHref, fleetOffer, homeOffer, worldOffer } from "./tie";
 import { homeBattle } from "./homebattle";
 import { orpheusTie } from "./orpheustie";
-import { FLEET_TOKENS, FLEET_LINK_CSS, fleetProfile, fleetSettingsRow, FLEET_SETTINGS_CSS, FLEET_SETTINGS_JS, orphLevel } from "./fleet";
+import { FLEET_TOKENS, FLEET_LINK_CSS, fleetAgents, fleetProfile, fleetSettingsRow, FLEET_SETTINGS_CSS, FLEET_SETTINGS_JS, orphLevel } from "./fleet";
 export { profileMeta } from "./seometa";
 
 const hashToken = (t: string) => crypto.createHash("sha256").update(t).digest("hex");
@@ -371,6 +372,8 @@ export function createHub(opts: HubOptions) {
     CREATE TABLE IF NOT EXISTS profiles (id TEXT PRIMARY KEY, handle TEXT UNIQUE, box_key TEXT, name TEXT, headline TEXT,
       manifest TEXT, updated TEXT, created TEXT);
     CREATE TABLE IF NOT EXISTS friends (a TEXT, b TEXT, ts TEXT, PRIMARY KEY (a, b));
+    CREATE TABLE IF NOT EXISTS signup_via (profile_id TEXT PRIMARY KEY, via TEXT NOT NULL, ts TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS orpheus_card (profile_id TEXT PRIMARY KEY, dismissed INTEGER NOT NULL DEFAULT 0, days INTEGER NOT NULL DEFAULT 0, last_day TEXT);
     CREATE TABLE IF NOT EXISTS gravity (sender TEXT, recipient TEXT, ts TEXT, reason TEXT, ask TEXT);
     CREATE TABLE IF NOT EXISTS asks (id TEXT PRIMARY KEY, author TEXT, title TEXT, detail TEXT, bounty INTEGER, tags TEXT,
       visibility TEXT, status TEXT, ts TEXT, awarded_to TEXT);
@@ -457,6 +460,8 @@ export function createHub(opts: HubOptions) {
   const modOf = (handle: string | null, id?: string) => q("SELECT * FROM moderation WHERE handle=? OR (id IS NOT NULL AND id=?)").get(handle || "", id || "") as any;
   const body = (pr: any) => { try { return JSON.parse(pr.manifest).body || {}; } catch { return {}; } };
   const listed = (pr: any) => body(pr).listed !== false && !modOf(pr.handle, pr.id);
+  /** designer / business from the typed sign-up (email_accounts.content kind); "" = developer (GitHub, Obsidian, plain email) */
+  const memberKind = (id: string): string => { try { const r = q("SELECT json_extract(content, '$.kind') k FROM email_accounts WHERE profile_id=?").get(id) as any; return /^(designer|business)$/.test(String(r?.k || "")) ? r.k : ""; } catch { return ""; } };
   // living portraits (livegen.ts): each member's photo as a short motion loop, remade only when the photo changes
   const LIVE = liveGen({ db, dataDir: opts.dataDir, isModerated: (h: string) => !!modOf(h) });
   const livePhoto = (pr: any) => {
@@ -539,7 +544,7 @@ export function createHub(opts: HubOptions) {
       let both: { t: string; w: number }[] = []; try { both = B.shared(me, p); } catch { /* tags not ready */ }
       const { score, why } = ext.suggestScore(meI, { id: p.id, handle: p.handle, isNew: Date.parse(p.created) > wk, week: weekScore(p.manifest), gravity: gravityOf(p.id), interests: arr(interests(p)), building: both });
       const b = body(p), avatar = b.photos?.avatar ? `/@${p.handle}/${String(b.photos.avatar).replace(/^\.?\//, "")}` : null;
-      return { id: p.id, handle: p.handle, name: p.name, headline: p.headline, avatar, why, score, tags: both.slice(0, 3).map(t => t.t), kind: String(b.kind || "") };
+      return { id: p.id, handle: p.handle, name: p.name, headline: p.headline, avatar, why, score, tags: both.slice(0, 3).map(t => t.t), kind: memberKind(p.id) || "developer" };
     }).sort((a, b) => b.score - a.score).slice(0, n);
   }
 
@@ -1056,7 +1061,7 @@ p{color:var(--muted)}ul{padding-left:18px}li{margin:6px 0}.card{border:1px solid
     try { q("DELETE FROM merged_sites WHERE key IN (SELECT key FROM traffic_sites WHERE owner=?)").run(id); } catch { /* no merges yet */ }
     q("DELETE FROM traffic_sites WHERE owner=?").run(id); q("DELETE FROM client_versions WHERE owner=?").run(id); q("DELETE FROM agent_keys WHERE owner=?").run(id); q("DELETE FROM agents WHERE owner=?").run(id);
     q("DELETE FROM owner_private WHERE owner=?").run(id); q("DELETE FROM owner_sessions WHERE owner=?").run(id); q("DELETE FROM owner_links WHERE owner=?").run(id); q("DELETE FROM signin_links WHERE owner=?").run(id); q("DELETE FROM pair_codes WHERE owner=?").run(id);
-    for (const sql of ["DELETE FROM profiles WHERE id=?", "DELETE FROM friends WHERE a=? OR b=?", "DELETE FROM repo_tombstones WHERE a=? OR b=?", "DELETE FROM gh_circle WHERE member=?", "DELETE FROM asks WHERE author=?", "DELETE FROM offers WHERE author=?",
+    for (const sql of ["DELETE FROM profiles WHERE id=?", "DELETE FROM signup_via WHERE profile_id=?", "DELETE FROM orpheus_card WHERE profile_id=?", "DELETE FROM friends WHERE a=? OR b=?", "DELETE FROM repo_tombstones WHERE a=? OR b=?", "DELETE FROM gh_circle WHERE member=?", "DELETE FROM asks WHERE author=?", "DELETE FROM offers WHERE author=?",
       "DELETE FROM gravity WHERE sender=? OR recipient=?", "DELETE FROM ledger WHERE who=?", "DELETE FROM envelopes WHERE sender=? OR recipient=?", "DELETE FROM tokens WHERE id=?", "DELETE FROM garden_notes WHERE owner=?", "DELETE FROM garden_links WHERE owner=?", "DELETE FROM kudos WHERE sender=? OR recipient=?", "DELETE FROM friend_intents WHERE owner=? OR target=?",
       // a deleted member gets no more email, and no trace of who invited whom (their inviter keeps the credits earned)
       "DELETE FROM email_subs WHERE owner=?", "DELETE FROM email_suggest WHERE owner=?", "DELETE FROM email_prompt WHERE owner=?", "DELETE FROM referrals WHERE invitee=? OR inviter=?", "DELETE FROM invites_sent WHERE inviter=?"]) {
@@ -1806,7 +1811,10 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
   const ORPH = orpheusTie({ q, key: () => opts.orpheusKey ?? process.env.CALDERA_ORPHEUS_TIE_KEY ?? "", fetch: opts.orpheusFetch || fetch, base: opts.orpheusUrl,
     secure: /^https:/.test(opts.publicUrl || ""), memberOf: r => memberOf(r), sameOrigin: r => sameOrigin(r), profile, byHandle, hidden: (pr: any) => !!modOf(pr.handle, pr.id),
     page: (t, h) => mail.page(t, h), tooMany: (k, m) => tooMany(k, m), count: (e, pl) => TIE.count(e, pl), own: id => TIE.own(id),
-    view: (res, st, t, inner, js, extra) => signinPage(res, st, t, inner, js, extra), avatar: id => avatarOf(id) });
+    view: (res, st, t, inner, js, extra) => signinPage(res, st, t, inner, js, extra), avatar: id => avatarOf(id),
+    // Orpheus Dev 12-01 (order 20261201-2346): a profile made inside the tie flow counts as an "orpheus" sign-up in caldera-agg.
+    // The link token waits 30 min in its cookie, so a profile created up to 35 min before its first claim was made in this flow.
+    onLink: id => { const pr = profile(id), t = pr?.created ? Date.parse(pr.created) : NaN; if (!Number.isNaN(t) && Date.now() - t <= 35 * 60_000) q("INSERT OR IGNORE INTO signup_via (profile_id, via, ts) VALUES (?,?,?)").run(id, "orpheus", new Date().toISOString()); } });
   // the farm judge (Mike 11-24, spec 2026-11-24-caldera-battle-loop section 1): re-judge the last `days` days. Dry run by default;
   // counts only, per member: counted commits before, voided as farm, and the share. apply also writes the season-score shares.
   (admin as any).farmRecount = async (o: { days?: number; apply?: boolean } = {}) => {
@@ -2441,7 +2449,17 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
         try {   // "Last night's battle" under the hero (LOOP.md b, homebattle.ts): the same block in every arm of hometest.ts
           const pn = (() => { try { return new URL(req.url || "/", "http://hub").pathname; } catch { return ""; } })();
           if ((pn === "/" || pn === "/index.html") && out.includes("<!--home-battle-->")) { try { const cc = connectSourceCard(EMP?.connectCard(memberOf(req)) || null); if (cc) { out = out.replace("<!--home-battle-->", () => cc + "<!--home-battle-->"); FUNNEL.track(req, "connect_source_card_shown", /Don.t show again/.test(cc) ? "again" : "first"); } } catch (e: any) { console.error("connect card", e?.message); } }
-          if ((pn === "/" || pn === "/index.html") && out.includes("<!--home-battle-->")) { try { const me = memberOf(req), mp = me ? profile(me) : null; if (mp) { const ppl = pickPeople(suggestFor(me!, 30), String(body(mp).kind || ""), 3, me + new Date().toISOString().slice(0, 10)); const pc = peopleCard(ppl); if (pc) { out = out.replace("<!--home-battle-->", () => pc + "<!--home-battle-->"); FUNNEL.track(req, "suggest_shown", String(ppl.length)); } } } catch (e: any) { console.error("people card", e?.message); } }
+          if ((pn === "/" || pn === "/index.html") && out.includes("<!--home-battle-->")) { try { const me = memberOf(req), mp = me ? profile(me) : null; if (mp) { const ppl = pickPeople(suggestFor(me!, 30), memberKind(me!) || "developer", 3, me + new Date().toISOString().slice(0, 10)); const pc = peopleCard(ppl); if (pc) { out = out.replace("<!--home-battle-->", () => pc + "<!--home-battle-->"); FUNNEL.track(req, "suggest_shown", String(ppl.length)); } } } catch (e: any) { console.error("people card", e?.message); } }
+          if ((pn === "/" || pn === "/index.html") && out.includes("<!--home-battle-->") && !out.includes('id="connect-source"')) { try {   // Orpheus strip for developers (homeorpheus.ts)
+            const me = memberOf(req), mp = me ? profile(me) : null, day = funnelDay();
+            if (mp?.handle && !memberKind(me!) && !ORPH.fleetOf(me!) && Date.now() - Date.parse(mp.created || "") >= DAY) {
+              const row = q("SELECT dismissed, days, last_day FROM orpheus_card WHERE profile_id=?").get(me) as any;
+              if (orpheusCardDue(row, day)) {
+                out = out.replace("<!--home-battle-->", () => orpheusHomeCard(mp.handle) + "<!--home-battle-->");
+                if (row?.last_day !== day) q("INSERT INTO orpheus_card (profile_id, dismissed, days, last_day) VALUES (?,0,1,?) ON CONFLICT(profile_id) DO UPDATE SET days=days+1, last_day=excluded.last_day").run(me, day);
+                FUNNEL.track(req, "card_shown", "home");
+              }
+            } } catch (e: any) { console.error("orpheus card", e?.message); } }
           if ((pn === "/" || pn === "/index.html") && out.includes("<!--home-battle-->")) out = homeBattle(out, BATTLE ? BATTLE.home() : null, memberOf(req), { promo: () => POINTS ? POINTS.promoCard("home", pointsViewer(req)) || null : null });
         } catch (e: any) { console.error("home battle", e?.message); out = out.replace("<!--home-battle-->", ""); }
         try { const gk = gateKindFor(req); if (gk && res.statusCode < 300 && !(held && held[0] >= 300)) out = out.replace(/<\/body>(?![\s\S]*<\/body>)/i, () => gateScript({ hub: PUB(), kind: gk }) + "</body>"); } catch { /* never break a page */ }
@@ -2471,7 +2489,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
     publicRepos: (h) => ((publicCityOf(h)?.districts || []) as any[]).flatMap((d: any) => (d.repos || []).filter((r: any) => !r.locked && r.name).map((r: any) => String(r.name))),
     notify: (to, a) => { alerts.post({ title: a.title, body: a.body, ctaLabel: a.ctaLabel, ctaUrl: a.ctaUrl, target: to, key: a.key, by: "gifts" }); },
     onChange: () => FEED?.invalidate() });
-  FEED = feed({ agentLimits: (opts as any).agentLimits, promo: POINTS ? { card: req => POINTS.promoCard("feed", pointsViewer(req)), css: PR_CSS } : undefined, q, now, hub: opts.publicUrl || "https://caldera.social", profile, byHandle, body, listed, modOf, areFriends, befriend: (a, b, kind, ts, why) => { befriend(a, b, kind, ts, why); worldCache = null; },
+  FEED = feed({ orph: (id: string) => { const f = ORPH.fleetOf(id), n = fleetAgents(f); return n ? { n, gold: !!f!.founding } : null; }, track: (r, st, d) => FUNNEL.track(r, st as any, d), agentLimits: (opts as any).agentLimits, promo: POINTS ? { card: req => POINTS.promoCard("feed", pointsViewer(req)), css: PR_CSS } : undefined, q, now, hub: opts.publicUrl || "https://caldera.social", profile, byHandle, body, listed, modOf, areFriends, befriend: (a, b, kind, ts, why) => { befriend(a, b, kind, ts, why); worldCache = null; },
     memberOf, sameOrigin, readBody, json, navify, weekScore, tooMany, founder: opts.founder || null, ogTags, hasCity: (h: string) => fs.existsSync(path.join(opts.dataDir, "profiles", h, "city.html")), toolItems: () => TOOLS ? TOOLS.feedItems() : [],
     tagsOf: (pr: any) => B.tagsOf(pr), vocab: ext.tagVocab().problems, stackVocab: ext.tagVocab().stack, requestIntro: (from, to) => B.requestIntro(from, to), decide: (me, from, yes) => B.decide(me, from, yes),
     notify: (to, a) => { alerts.post({ title: a.title, body: a.body, ctaLabel: a.ctaLabel, ctaUrl: a.ctaUrl, target: to, key: a.key, by: "feed" }); },
@@ -2886,7 +2904,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
           const tieT = welcome && prS ? TIE.take(prS.id, "page") : null;   // the Orpheus tie row under the strip, once per member
           const sum = welcome ? welcome + (tieT ? tieBanner(tieHref("first_value", tieW().camp), tieT.counted ? originOf(opts.publicUrl || "https://caldera.social") : null, undefined, tieW().w) : "") : (own && prS && (rel === "index.html" || rel === "city.html") && memberOf(req) === prS.id ? summaryBanner(prS.id, m[1]) : "");
           // the Orpheus boost (FLEET.md 3 + 4): badge after the name and the Agent fleet card for every viewer; the owner's empty slot when not linked
-          if (rel === "index.html" && prS) html = fleetProfile(html, ORPH.fleetOf(prS.id), { owner: !!own && memberOf(req) === prS.id, handle: m[1] });
+          if (rel === "index.html" && prS) { const fo = ORPH.fleetOf(prS.id), isOwner = !!own && memberOf(req) === prS.id; html = fleetProfile(html, fo, { owner: isOwner, handle: m[1], hub: PUB() }); if (fo && !isOwner) FUNNEL.track(req, "badge_shown", "profile"); }
           // the battle rank name and badges after the name (LOOP.md c.5; sandboxed page: inline styles)
           if (rel === "index.html" && prS && BATTLE) { let st = null; try { st = BATTLE.standing(prS.id); } catch (e: any) { console.error("battle standing", e?.message); }
             if (st) { const chips = profileStanding(st); html = html.replace(/(<span class="caret">\|<\/span>[\s\S]*?)<\/h1>/, (_x, a) => a + chips + "</h1>"); } }
@@ -2921,6 +2939,20 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
       }
       // a GitHub sign-up, signed in on the web, adds a friend in one tap (the hub holds their key and signs for them)
       // Add friend / Accept from the hub's own pages (cookie + same origin): signed now for GitHub sign-ups, queued for Obsidian
+      if (req.method === "POST" && p === "/v1/home/orpheus-dismiss") {   // "Not now" on the Orpheus strip: hidden for good
+        if (!sameOrigin(req)) return json(res, 403, { error: "wrong origin" });
+        const me = memberOf(req); if (!me) return json(res, 401, { error: "Sign in first." });
+        q("INSERT INTO orpheus_card (profile_id, dismissed, days, last_day) VALUES (?,1,0,NULL) ON CONFLICT(profile_id) DO UPDATE SET dismissed=1").run(me);
+        FUNNEL.track(req, "card_dismiss", "home");
+        if (/application\/json/.test(String(req.headers.accept || ""))) { res.writeHead(204); res.end(); return; }
+        res.writeHead(303, { location: "/" }); res.end(); return;
+      }
+      // Orpheus badge and the developer home card (order 20261201-2346): count the click on our server, then go to Orpheus
+      if (req.method === "GET" && p === "/go/orpheus") {
+        const from = url.searchParams.get("from") === "badge" ? "badge" : "home";
+        FUNNEL.track(req, from === "badge" ? "badge_click" : "card_click", from === "badge" ? String(url.searchParams.get("h") || "").replace(/[^a-z0-9-]/g, "").slice(0, 40) : "home");
+        res.writeHead(302, { location: `https://useorpheus.com/?ref=caldera-${from}&utm_source=caldera&utm_medium=${from === "badge" ? "profile" : "home"}&utm_campaign=tie`, "cache-control": "no-store", "x-robots-tag": "noindex" }); res.end(); return;
+      }
       m = p.match(/^\/v1\/friend\/([a-z0-9-]+)$/);
       if (req.method === "POST" && m) {
         if (!sameOrigin(req)) return json(res, 403, { error: "wrong origin" });

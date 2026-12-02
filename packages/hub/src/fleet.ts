@@ -72,12 +72,32 @@ export const fleetBadge = (founding: boolean) => founding
   : `<span class="of-b" title="Runs on Orpheus">${mark(12)}<span>Runs on Orpheus</span></span>`;
 /** the leaderboard's key line under the table */
 export const FLEET_LB_KEY = `<span class="lb-key">${mark(13)}Runs on Orpheus. A badge never changes rank.</span>`;
-/** profile version (sandboxed page: inline styles; a link) */
-export function fleetProfileBadge(f: Fleet): string {
-  const a = (title: string, span: string, word: string) => `<a href="${esc(fleetHref("profile", f.handle))}" target="_blank" rel="noopener" data-tie="badge" title="${title}" style="display:inline-flex;align-items:center;min-height:40px;vertical-align:middle;text-decoration:none"><span style="display:inline-flex;align-items:center;gap:6px;box-sizing:border-box;height:24px;padding:0 10px 0 7px;border-radius:999px;font:600 12px/1 var(--font-body,'IBM Plex Sans',Arial,sans-serif);letter-spacing:0;white-space:nowrap;${span}">${mark(13)}${word}</span></a>`;
-  return f.founding ? a("Founding Fleet. Runs on Orpheus", "border:1px solid #8A6A1F;background:#2A2008;color:#F2CB6B", "Founding Fleet")
-    : a("Runs on Orpheus", "border:1px solid var(--line-strong,#3A3A40);background:var(--accent-soft,rgba(139,108,246,.10));color:var(--accent-text,#B39DFA)", "Runs on Orpheus");
+/** Fable 12-01 (order 20261201-2346, caldera-orpheus-fleet-badge): agents run in the last 7 days, when the counts are fresh
+ *  (synced within 8 days and at least 1 agent); 0 = show today's words. The count is weekly and pulled once a day, never "now". */
+export function fleetAgents(f: { agentsWeek: number; syncedAt?: string | null } | null | undefined, now = Date.now()): number {
+  if (!f || !f.syncedAt) return 0; const t = Date.parse(f.syncedAt); if (Number.isNaN(t) || now - t > 8 * 86_400_000) return 0;
+  return Number.isInteger(f.agentsWeek) && f.agentsWeek >= 1 ? f.agentsWeek : 0;
 }
+const agentsWords = (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "agent" : "agents"} this week`;
+const DOT = `<span aria-hidden="true" style="opacity:.55">&middot;</span>`;
+/** the badge link: our server counts the click (badge_click), then sends the visitor to useorpheus.com/?ref=caldera-badge */
+export const badgeHref = (hub: string, handle: string, at?: "feed") => `${hub.replace(/\/$/, "")}/go/orpheus?from=badge&h=${encodeURIComponent(handle)}${at ? "&at=" + at : ""}`;
+/** profile version (sandboxed page: inline styles; a link). `hub` = the absolute hub origin (a relative href stays in the sandbox) */
+export function fleetProfileBadge(f: Fleet, hub = "https://caldera.social", now = Date.now()): string {
+  const n = fleetAgents(f, now), w = n ? agentsWords(n) : "";
+  const a = (title: string, span: string, words: string) => `<a href="${esc(badgeHref(hub, f.handle))}" target="_blank" rel="noopener" data-tie="badge" title="${title}" style="display:inline-flex;align-items:center;min-height:40px;vertical-align:middle;text-decoration:none"><span style="display:inline-flex;align-items:center;gap:6px;box-sizing:border-box;height:24px;padding:0 10px 0 7px;border-radius:999px;font:600 12px/1 var(--font-body,'IBM Plex Sans',Arial,sans-serif);letter-spacing:0;white-space:nowrap;font-variant-numeric:tabular-nums;${span}">${mark(13)}${words}</span></a>`;
+  const t = n ? `${n.toLocaleString("en-US")} ${n === 1 ? "agent" : "agents"} run in the last 7 days. Counts from Orpheus, updated once a day.` : "";
+  return f.founding ? a(n ? "Founding Fleet. " + t : "Founding Fleet. Runs on Orpheus", "border:1px solid #8A6A1F;background:#2A2008;color:#F2CB6B", n ? `Founding Fleet${DOT}${w}` : "Founding Fleet")
+    : a(n ? t : "Runs on Orpheus", "border:1px solid var(--line-strong,#3A3A40);background:var(--accent-soft,rgba(139,108,246,.10));color:var(--accent-text,#B39DFA)", n ? `${w}${DOT}Orpheus` : "Runs on Orpheus");
+}
+/** feed version (hub page, classes): a quiet link in the post's meta line, only when the counts are fresh */
+export function fleetFeedBadge(handle: string, n: number, gold: boolean): string {
+  if (!n) return "";
+  return `<a class="fd-of${gold ? " gold" : ""}" href="${esc(badgeHref("", handle, "feed"))}" target="_blank" rel="noopener" data-tie="badge" title="${n.toLocaleString("en-US")} ${n === 1 ? "agent" : "agents"} run in the last 7 days. Counts from Orpheus.">${mark(12)}${agentsWords(n)}</a>`;
+}
+export const FLEET_FEED_CSS = `<style>.fd-of{display:inline-flex;align-items:center;gap:5px;margin:-12px 0;padding:12px 0;color:var(--text-muted);text-decoration:none;white-space:nowrap;font-variant-numeric:tabular-nums}
+.fd-of svg{color:var(--of-ink,var(--accent-text,var(--accent)))}.fd-of.gold svg{color:var(--of-gold,#B8860B)}.fd-of:hover{color:var(--text-strong)}
+.fd-of:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}</style>`;
 
 // ---------------------------------------------------------------- 4. Agent fleet card and the empty slot
 const STALE_MS = 8 * 86_400_000;
@@ -104,8 +124,8 @@ export function fleetCard(f: Fleet & { syncedAt?: string | null }, now = Date.no
 /** owner only, not linked */
 export const fleetEmpty = (handle: string) => `<a id="cb-fleet" data-tie="fleet-empty" href="${esc(fleetHref("profile", handle))}" target="_blank" rel="noopener" style="display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;box-sizing:border-box;max-width:var(--content-width,760px);min-height:56px;margin:20px 0 4px;padding:10px 16px;border:1px dashed var(--line-strong,#3A3A40);border-radius:14px;font:500 13.5px/1.4 var(--font-body,'IBM Plex Sans',Arial,sans-serif);color:var(--text-muted,#8A8A93);text-decoration:none;text-align:left">${mark(16)}<span style="flex:1 1 200px;min-width:0;color:var(--text,#DADADF)">Connect Orpheus to show your agents</span><span style="font-size:12px">Only you see this<span aria-hidden="true" style="margin-left:10px;color:var(--accent-text,#B39DFA)">&rarr;</span></span></a>`;
 /** the profile page (index.html): badge after the name for every viewer, then the card (linked) or the owner's empty slot */
-export function fleetProfile(html: string, f: (Fleet & { syncedAt?: string | null }) | null, o: { owner: boolean; handle: string; now?: number }): string {
-  if (f) html = html.replace('<span class="caret">|</span></h1>', () => '<span class="caret">|</span> ' + fleetProfileBadge(f) + "</h1>");
+export function fleetProfile(html: string, f: (Fleet & { syncedAt?: string | null }) | null, o: { owner: boolean; handle: string; now?: number; hub?: string }): string {
+  if (f) html = html.replace('<span class="caret">|</span></h1>', () => '<span class="caret">|</span> ' + fleetProfileBadge(f, o.hub, o.now) + "</h1>");
   const card = f ? fleetCard(f, o.now) : o.owner ? fleetEmpty(o.handle) : "";
   return card ? html.replace("<!--caldera:owner-->", () => "<!--caldera:owner-->" + card) : html;
 }

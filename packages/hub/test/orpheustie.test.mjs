@@ -82,6 +82,8 @@ test("link: signed out goes through sign-in with the token kept; signed in confi
     const pid = rows(b)[0].profile;
     assert.deepEqual(b.h.orpheus.fleetOf(pid), { handle: "ada-lovelace", founding: true, linkedAt: rows(b)[0].linked_at, agentsWeek: 0, accounts: 0, sessionsWeek: 0, busiestDay: null, syncedAt: null });
     assert.equal(tieToday(b)["tie_link:orpheus"], 1);
+    // Orpheus Dev 12-01: a profile made inside the tie flow counts as an "orpheus" sign-up (caldera-agg signups_by_method)
+    assert.deepEqual(b.h.db.prepare("SELECT via FROM signup_via WHERE profile_id=?").all(pid).map(r => r.via), ["orpheus"]);
     // public world JSON: handle + founding only, and only for listed members (a new Google page starts unlisted)
     const w = JSON.parse(await text(await req(b, "/v1/world")));
     assert.deepEqual(w.orpheus, [], "unlisted page: not public");
@@ -195,8 +197,10 @@ test("delete account: the link row goes and Orpheus is told", async () => {
     b.st.reply["/api/tie/caldera/claim"] = { body: { id: ID1, founding_fleet: false } }; await claim(b, c);
     b.st.reply["/api/tie/caldera/unlink"] = { body: { ok: true } };
     const pid = rows(b)[0].profile;
+    assert.equal(b.h.db.prepare("SELECT COUNT(*) n FROM signup_via WHERE profile_id=?").get(pid).n, 1);
     b.h.admin.remove("gus-grissom", "test");
     assert.equal(rows(b).length, 0); assert.equal(b.h.orpheus.fleetOf(pid), null);
+    assert.equal(b.h.db.prepare("SELECT COUNT(*) n FROM signup_via WHERE profile_id=?").get(pid).n, 0, "the sign-up method goes with the account");
     await new Promise(r => setTimeout(r, 20));
     assert.deepEqual(b.st.calls.at(-1).body, { id: ID1 });
     noLeak();
@@ -233,4 +237,15 @@ test("feed guard (Orpheus Dev 11-24): a pull that keeps under half of 4+ links i
     b.h.db.prepare("UPDATE hub_meta SET v='2026-01-01' WHERE k='orpheus_drop'").run();
     const later = await b.h.admin.orpheusPull(); assert.equal(later.ok, true); assert.equal(later.removed, 4); assert.equal(n(), 0, "a later day says the same: applied");
   } finally { b.h.server?.close?.(); }
+});
+
+test("sign-up method: a member whose page is older than the tie flow is not counted as an orpheus sign-up", async () => {
+  const b = await boot();
+  try {
+    const c = await join(b, "old@mail.test", "Old Timer");
+    b.h.db.prepare("UPDATE profiles SET created=?").run(new Date(Date.now() - 2 * 3600_000).toISOString());
+    b.st.reply["/api/tie/caldera/claim"] = { body: { id: ID1, founding_fleet: false } }; await claim(b, c);
+    assert.equal(rows(b).length, 1, "linked");
+    assert.equal(b.h.db.prepare("SELECT COUNT(*) n FROM signup_via").get().n, 0);
+  } finally { b.close(); }
 });

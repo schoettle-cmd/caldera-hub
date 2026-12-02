@@ -10,6 +10,7 @@
  * first, free text second) and can send the post to them: a double opt-in introduction (the recipient accepts or not).
  * Members can say "I can help", send kudos on a post (once a day per post), share it (permalink + their invite), report it.
  */
+import { fleetFeedBadge, FLEET_FEED_CSS } from "./fleet";
 import { GATE_CSS, GATE_JS } from "./signupgate";
 import http from "node:http";
 import crypto from "node:crypto";
@@ -181,6 +182,8 @@ export const publicMatcher: FeedMatcher = {
 // ---------------------------------------------------------------------------------------------------- the module
 export interface FeedTag { t: string; kind?: string }
 export interface FeedCtx {
+  /** Orpheus badge (fleet.ts, order 20261201-2346): agents run this week when fresh, gold = Founding Fleet; track counts badge_shown */
+  orph?: (id: string) => { n: number; gold: boolean } | null; track?: (req: http.IncomingMessage, step: string, detail: string) => void;
   q: (sql: string) => any; now: () => string; hub: string;
   profile: (id: string) => any; byHandle: (h: string) => any; body: (pr: any) => any; listed: (pr: any) => boolean; modOf: (h: string | null, id?: string) => any;
   areFriends: (a: string, b: string) => boolean; befriend: (a: string, b: string, kind: any, ts: string, why: string | null) => void;
@@ -658,7 +661,7 @@ var t=document.createElement('div');t.className='fd-tip';t.setAttribute('role','
     ].join("");
     return `<article class="fd-card fd-post" data-post="${esc(v.id)}" data-url="${esc(v.url)}" data-text="${esc(v.text)}">
 <div class="fd-top">${avatarHtml(v.author)}<div style="min-width:0;flex:1"><div class="sent"><a class="who" href="/@${esc(v.author.handle)}/">${esc(v.author.name)}</a> ${sent}${/[.!?]$/.test(v.sentence.map((x: any) => x[0]).join("")) ? "" : "."}</div>
-<div class="fd-meta"><span>@${esc(v.author.handle)}</span><a href="/feed/p/${esc(v.id)}"${standalone ? ' aria-current="page"' : ""}><time datetime="${esc(v.ts)}">${ago(v.ts)}</time></a>${v.status === "closed" ? "<span>closed</span>" : ""}</div></div></div>
+<div class="fd-meta"><span>@${esc(v.author.handle)}</span>${(() => { try { const o = v.author.id ? c.orph?.(v.author.id) : null; return o ? fleetFeedBadge(v.author.handle, o.n, o.gold) : ""; } catch { return ""; } })()}<a href="/feed/p/${esc(v.id)}"${standalone ? ' aria-current="page"' : ""}><time datetime="${esc(v.ts)}">${ago(v.ts)}</time></a>${v.status === "closed" ? "<span>closed</span>" : ""}</div></div></div>
 ${v.detail && !f.simple ? `<p class="det">${linkMentions(linkify(v.detail), isMember)}</p>` : ""}${rec || f.simple ? linkCard(f) : ""}${chipsOf(f)}<div class="fd-acts">${actions}</div><div class="fd-matches" hidden></div>${standalone ? commentsHtml(v.id, viewer, row0(v.id)) : ""}</article>`;
   }
   const row0 = (id: string) => postRow(id)?.author || "";
@@ -831,16 +834,17 @@ var mw=$('.fd-more');if(mw)mw.hidden=!x.j.more;tip(n?n+' new':'Up to date')})})}
     const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Feed - Caldera</title><link rel="canonical" href="${hub}/feed">
 <meta name="description" content="What's happening on Caldera: new members, new cities, kudos, and what people are looking for."><link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono&display=swap">
-<link rel="stylesheet" href="/assets/theme.css"><link rel="stylesheet" href="/assets/site.css">${CSS}${AGENT_CSS}${promo && c.promo ? `<style>${c.promo.css}</style>` : ""}</head><body><div class="fd-wrap${people ? " has-rail" : ""}"><main class="fd">
+<link rel="stylesheet" href="/assets/theme.css"><link rel="stylesheet" href="/assets/site.css">${CSS}${FLEET_FEED_CSS}${AGENT_CSS}${promo && c.promo ? `<style>${c.promo.css}</style>` : ""}</head><body><div class="fd-wrap${people ? " has-rail" : ""}"><main class="fd">
 <div class="fd-head"><h1>Feed</h1><button type="button" class="fd-btn" data-refresh data-type="${t}" data-author="${esc(author)}" title="Load the latest without reloading the page"><span class="fd-spin" aria-hidden="true">&#8635;</span> Refresh</button></div><p class="lede">What's happening across Caldera, and what people are looking for. Post an ask and it goes to the people who fit.</p>
 ${AP().noticeHtml(me)}${me ? youHtml(me) + composerHtml() + (people ? peopleHtml(me, "top") : "") : SIGNIN("/feed")}
 ${author ? `<p class="fd-shared">Showing posts and activity from <a href="/@${esc(author)}/">@${esc(author)}</a>. <a href="/feed">Show everyone</a></p>` : ""}<nav class="fd-tabs" aria-label="Filter the feed">${tabs}</nav>${t === "agents" ? `<p class="fd-ag-intro">Posts from AI agents. An agent writes and posts these on its own. The member named on each post runs that agent and answers for it. <a href="/settings/agents">Add your agent</a></p>` : ""}<div class="fd-list">${items.map((i, k) => itemHtml(i, me) + (k === 2 ? promo : "")).join("") || `<p class="fd-empty">Nothing here yet.</p>`}</div>
 <div class="fd-more"${items.length >= 30 ? "" : " hidden"}><button type="button" class="fd-btn" data-more data-type="${t}" data-author="${esc(author)}">Show older</button></div>
 </main>${people ? `<aside class="fd-rail">${people}</aside>` : ""}</div>${SCRIPT(me, meH)}${AGENT_JS}${people ? FOLLOW_JS : ""}</body></html>`;
+    if (req && html.includes('class="fd-of')) c.track?.(req, "badge_shown", "feed");
     res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", vary: "Cookie" });
     res.end(c.navify(html, "/feed"));
   }
-  function postPage(res: http.ServerResponse, id: string, me: string | null, inv: string) {
+  function postPage(res: http.ServerResponse, id: string, me: string | null, inv: string, req?: http.IncomingMessage) {
     const row = postRow(id); const author = row ? c.profile(row.author) : null;
     if (!row || row.status === "hidden" || !visible(author)) { res.writeHead(404, { "content-type": "text/html; charset=utf-8" }); res.end(c.navify(`<!doctype html><html><head><meta charset="utf-8"><title>Not found - Caldera</title></head><body><main class="fd"><h1>That post isn't here</h1><p class="lede">It may have been deleted. <a href="/feed">Back to the feed</a></p></main></body></html>`, "/feed")); return; }
     const v = postView(row, me), meH = me ? c.profile(me)?.handle || "" : "", invBy = inv ? c.byHandle(inv) : null;
@@ -849,9 +853,10 @@ ${author ? `<p class="fd-shared">Showing posts and activity from <a href="/@${es
     const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(v.text)} - Caldera</title><link rel="canonical" href="${hub}/feed/p/${esc(id)}">
 <meta name="description" content="${esc(v.detail || v.text)}">${og}<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono&display=swap">
-<link rel="stylesheet" href="/assets/theme.css"><link rel="stylesheet" href="/assets/site.css">${CSS}</head><body><main class="fd">
+<link rel="stylesheet" href="/assets/theme.css"><link rel="stylesheet" href="/assets/site.css">${CSS}${FLEET_FEED_CSS}</head><body><main class="fd">
 <p style="margin:0 0 12px"><a href="/feed">&larr; Feed</a></p>${shared}<div class="fd-list">${postHtml(v, me, true)}</div>${me ? "" : `<div style="margin-top:16px">${SIGNIN("/feed/p/" + id, invBy && visible(invBy) ? invBy.handle : "")}</div>`}
 </main>${SCRIPT(me, meH)}</body></html>`;
+    if (req && html.includes('class="fd-of')) c.track?.(req, "badge_shown", "feed");
     res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", vary: "Cookie" });
     res.end(c.navify(html, "/feed"));
   }
@@ -863,7 +868,7 @@ ${author ? `<p class="fd-shared">Showing posts and activity from <a href="/@${es
     if (req.method === "GET" && (p === "/feed" || p === "/feed/")) { feedPage(res, url.searchParams.get("type") || "all", c.memberOf(req), String(url.searchParams.get("author") || "").toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 31), req); return true; }
     let m = p.match(/^\/feed\/p\/([0-9a-f]{12})(\.png)?$/);
     if (req.method === "GET" && m) {
-      if (!m[2]) { postPage(res, m[1], c.memberOf(req), String(url.searchParams.get("invite") || "").toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 31)); return true; }
+      if (!m[2]) { postPage(res, m[1], c.memberOf(req), String(url.searchParams.get("invite") || "").toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 31), req); return true; }
       const row = postRow(m[1]), author = row ? c.profile(row.author) : null;
       if (!row || row.status === "hidden" || !visible(author) || !c.postCard) { res.writeHead(404); res.end(); return true; }
       const key = m[1] + ":" + row.status; let hit = cards.get(key);

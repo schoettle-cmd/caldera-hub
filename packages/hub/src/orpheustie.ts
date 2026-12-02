@@ -58,6 +58,8 @@ export function orpheusTie(c: {
   view?: (res: http.ServerResponse, status: number, title: string, inner: string, script: string, extra: Record<string, string | string[]>) => void;
   /** the member's avatar URL for the link picture */
   avatar?: (id: string) => string | null;
+  /** a successful claim (the hub marks a profile made in this tie flow as an "orpheus" sign-up) */
+  onLink?: (id: string) => void;
 }) {
   const { q } = c, BASE = (c.base || "https://useorpheus.com").replace(/\/$/, "");
   q(`CREATE TABLE IF NOT EXISTS orpheus_links (id TEXT PRIMARY KEY, profile TEXT UNIQUE, handle TEXT, founding INTEGER, linked_at TEXT,
@@ -192,6 +194,7 @@ export function orpheusTie(c: {
       q(`INSERT INTO orpheus_links (id, profile, handle, founding, linked_at, agents_week, accounts, sessions_week, busiest_day) VALUES (?,?,?,?,?,0,0,0,NULL)
         ON CONFLICT(id) DO UPDATE SET profile=excluded.profile, handle=excluded.handle, founding=excluded.founding`).run(id.toLowerCase(), me, pr.handle, founding ? 1 : 0, new Date().toISOString());
       if (!c.own(me)) c.count("tie_link", "orpheus");
+      try { c.onLink?.(me); } catch { /* never break the link */ }
       show(res, 200, "linked", { ...viewOf(me), founding }, clear); return true;
     }
     if (p === "/settings/orpheus/unlink" && req.method === "POST") {
