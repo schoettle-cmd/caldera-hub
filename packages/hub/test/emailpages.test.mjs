@@ -96,6 +96,7 @@ test("signed out, tapping Message: sign-up page says why, offers GitHub, email a
   assert.equal(dm.status, 200, "signed in as the new member, the conversation opens"); assert.match(await dm.text(), /Conversation with @mike-host/);
   const host = hub.db.prepare("SELECT id FROM profiles WHERE handle='mike-host'").get(), ava = hub.db.prepare("SELECT id FROM profiles WHERE handle='ava-guest'").get();
   assert.equal(hub.db.prepare("SELECT inviter FROM referrals WHERE invitee=?").get(ava.id)?.inviter, host.id, "the invite is credited to the page they came from");
+  assert.deepEqual(hub.db.prepare("SELECT detail FROM funnel_events WHERE step='invited_signup'").all().map(r => r.detail), ["email"], "invited_signup counted once (caldera-share-city-card)");
   // a forged back on confirm can't send them off-site
   await form("/start", { text: "name: Bo Test\nheadline: x", email: "bo@example.com" });
   const t3 = new URL(mails[mails.length - 1].text.match(/https?:\/\/\S+start\/confirm\?\S+/)[0]).searchParams.get("t");

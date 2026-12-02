@@ -169,7 +169,7 @@ export const KUDOS: Record<string, string> = { heart: "\u2764\uFE0F", up: "\u{1F
 /** Who's looking, for the inline kudos + friend controls: a signed-in member gets a short-lived action token. */
 export interface BarViewer { handle: string; token: string; sent: string | null; friend: FriendState; why?: string }
 export type FriendState = "self" | "friends" | "incoming" | "requested" | "queued" | "none";
-export interface BarSocial { views: number; showViews: boolean; tally: [string, number][]; owner: boolean; viewer?: BarViewer | null; inPage?: boolean; name?: string; avatar?: string | null; counts?: { friends: number; followers: number; following: number } }
+export interface BarSocial { /** owner only: people who joined from their links (Share my city) */ invited?: number; views: number; showViews: boolean; tally: [string, number][]; owner: boolean; viewer?: BarViewer | null; inPage?: boolean; name?: string; avatar?: string | null; counts?: { friends: number; followers: number; following: number } }
 export const FRIEND_LABEL: Record<FriendState, string> = { self: "", friends: "Friends \u2713", incoming: "Follow back", requested: "Following", queued: "Following", none: "+ Follow" };
 const compact = (n: number) => n < 1000 ? String(n) : n < 10_000 ? (n / 1000).toFixed(1).replace(/\.0$/, "") + "k" : Math.round(n / 1000) + "k";
 export interface OwnerNav { handle: string; current: "public" | "private"; publicHref: string; privateHref: string; privateExternal?: boolean; signout: string; note?: string; stale?: number; settings?: string; conn?: { github: boolean; obsidian: boolean } }
@@ -203,7 +203,8 @@ function socialChips(base: string, handle: string, so: BarSocial): string {
   if (so.owner) {
     const tally = so.tally.filter(([, v]) => v > 0).map(([k, v]) => `${KUDOS[k] || ""}&nbsp;${compact(v)}`).join(" &nbsp;");
     if (tally) stats.push(`<span title="Kudos people sent you">${tally}</span>`);
-    return `<div class="cb-social"><div class="cb-stats">${stats.join('<i aria-hidden="true">&middot;</i>')}</div><div class="cb-acts">${share}</div></div>`;
+    // Share my city (daily feature caldera-share-city-card, Fable design share-city): the owner's one share entry point, with the picture
+    return `<div class="cb-social"><div class="cb-stats">${stats.join('<i aria-hidden="true">&middot;</i>')}</div>${shareCityCard(base, handle, so.invited || 0)}</div>`;
   }
   // everyone else: follow, message and kudos act right here on the page (signed-in members, with the action token)
   const v = so.viewer || null, sent = v?.sent || null;
@@ -237,6 +238,39 @@ post({action:st==='incoming'?'accept':st==='none'?'friend':'unfollow'}).then(fun
 
 /** The Share menu on every profile and city (owner and visitors): copy link, the phone's share sheet, text, email and
  *  the big networks. Pages are sandboxed, so every link opens as a popup and copying falls back to a selected field. */
+/** owner's "Share my city" card: the page link with ?from=<handle> (the city card is its preview; the page's gate credits them) */
+export const SHARE_CITY_X = "This is my city on Caldera. It grows with my work. Come see it and build your own.";
+export function shareCityCard(base: string, handle: string, invited: number): string {
+  const e = (v: string) => v.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
+  const go = (n: string) => `${e(base)}/go/share?n=${n}&amp;h=${e(handle)}`;
+  return `<section class="sc" aria-labelledby="sc-h" data-api="${e(base)}" data-h="${e(handle)}" data-url="${e(base)}/@${e(handle)}/?from=${e(handle)}">`
+    + `<img class="sc-img" src="${e(base)}/@${e(handle)}/card.png" width="1200" height="630" alt="Preview picture of your city" loading="lazy">`
+    + `<div class="sc-body"><h2 class="sc-h" id="sc-h">Share my city</h2><p class="sc-p">Post your city. People who join from your link count as your invites.</p>`
+    + (invited > 0 ? `<p class="sc-n">${invited === 1 ? "1 person" : invited.toLocaleString("en-US") + " people"} joined from your link</p>` : "") + `</div>`
+    + `<div class="sc-acts"><button type="button" class="sc-b sc-b1" data-n="copy">Copy link</button><a class="sc-b" data-n="x" href="${go("x")}" target="_blank" rel="noopener nofollow">Post on X</a>`
+    + `<a class="sc-b" data-n="linkedin" href="${go("linkedin")}" target="_blank" rel="noopener nofollow">Share on LinkedIn</a><button type="button" class="sc-b sc-more" data-n="sheet" hidden>More</button></div>`
+    + `<input class="sc-in" readonly hidden aria-label="Your city link"><span class="sc-ok" role="status" aria-live="polite"></span></section>`;
+}
+const SHARE_CITY_CSS = `.sc{box-sizing:border-box;display:grid;grid-template-columns:132px minmax(0,1fr) auto;align-items:center;gap:12px 16px;padding:12px;border:1px solid var(--line,rgba(128,128,128,.35));border-radius:12px;font-family:'IBM Plex Sans',Arial,sans-serif;color:var(--text-strong,inherit);max-width:100%}
+.sc-img{display:block;width:132px;height:auto;aspect-ratio:1200/630;object-fit:cover;border-radius:6px;border:1px solid var(--line,rgba(128,128,128,.35));background:var(--bg-sunken,rgba(128,128,128,.12))}
+.sc-body{min-width:0}.sc-h{margin:0;font:600 15px/1.3 inherit;font-family:inherit;color:inherit}
+.sc-p,.sc-n{margin:2px 0 0;font:400 13px/1.45 inherit;font-family:inherit;color:var(--text-muted,inherit);overflow-wrap:anywhere}
+.sc-p{opacity:.85}.sc-n{color:var(--accent-text,inherit);font-weight:600;font-variant-numeric:tabular-nums}
+.sc-acts{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+.sc-b{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;min-height:36px;padding:0 14px;border-radius:999px;border:1px solid var(--line,rgba(128,128,128,.45));color:var(--text-strong,inherit)!important;font:600 13px 'IBM Plex Sans',Arial,sans-serif;white-space:nowrap;text-decoration:none!important}
+.sc-b:hover{border-color:var(--accent,#7A58F0)}.sc-b:focus-visible{outline:2px solid #8B6CF6;outline-offset:2px}
+.sc-b1{background:#7A58F0;border-color:#7A58F0;color:#fff!important}.sc-b1:hover{filter:brightness(1.08)}
+.sc-b[hidden],.sc-in[hidden]{display:none}
+.sc-in{grid-column:1/-1;box-sizing:border-box;width:100%;min-height:44px;padding:0 10px;border-radius:8px;border:1px solid var(--line,rgba(128,128,128,.45));background:transparent;color:inherit;font:500 13px 'IBM Plex Sans',Arial,sans-serif}
+.sc-ok{grid-column:1/-1;font:500 12.5px 'IBM Plex Sans',Arial,sans-serif;color:var(--text-muted,inherit)}.sc-ok:empty{display:none}
+@media (max-width:760px){.sc{grid-template-columns:96px minmax(0,1fr)}.sc-img{width:96px}.sc-acts{grid-column:1/-1;justify-content:stretch}.sc-b{min-height:44px;flex:1 1 auto}}
+@media (max-width:420px){.sc-acts{display:grid;grid-template-columns:1fr 1fr}.sc-b1{grid-column:1/-1}}
+@media (pointer:coarse){.sc-b{min-height:44px}}`;
+const SHARE_CITY_JS = `(function(){document.querySelectorAll('.sc').forEach(function(c){if(c.dataset.wired)return;c.dataset.wired='1';var api=c.getAttribute('data-api'),h=c.getAttribute('data-h'),u=c.getAttribute('data-url'),ok=c.querySelector('.sc-ok'),inp=c.querySelector('.sc-in'),cp=c.querySelector('[data-n="copy"]'),mo=c.querySelector('.sc-more');
+function beacon(n){try{new Image().src=api+'/go/share?n='+n+'&h='+encodeURIComponent(h)+'&b=1'}catch(x){}}
+cp.addEventListener('click',function(){beacon('copy');function done(){cp.textContent='Link copied';ok.textContent='Link copied. Paste it anywhere.';setTimeout(function(){cp.textContent='Copy link'},2000)}
+function manual(){inp.value=u;inp.hidden=false;inp.focus();inp.select();ok.textContent='Select the link and copy it.'}try{navigator.clipboard.writeText(u).then(done,manual)}catch(x){manual()}});
+if(navigator.share&&mo){mo.hidden=false;mo.addEventListener('click',function(){beacon('sheet');try{navigator.share({title:'My city on Caldera',text:${JSON.stringify(SHARE_CITY_X)},url:u}).catch(function(){})}catch(x){}})}})})();`;
 const SHARE_JS = `(function(){function go(){document.querySelectorAll('.cb-shb').forEach(function(b){if(b.dataset.wired)return;b.dataset.wired='1';var pop=b.parentNode.querySelector('.cb-shp'),u=b.getAttribute('data-url'),nm=b.getAttribute('data-nm'),e=encodeURIComponent,t='Check out '+nm+' on Caldera';
 function close(){pop.hidden=true;b.setAttribute('aria-expanded','false')}
 function item(label,href,fn){var a=document.createElement(href?'a':'button');a.textContent=label;a.setAttribute('role','menuitem');if(href){a.href=href;a.target='_blank';a.rel='noopener noreferrer';a.addEventListener('click',close)}else{a.type='button';a.addEventListener('click',fn)}pop.appendChild(a);return a}
@@ -252,7 +286,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 
 /** Member city pages on a phone: crumbs, title, then the city itself, then everything else in its usual order. */
 const CITY_PHONE_CSS = `<style>@media (max-width:600px){.c-main{display:flex;flex-direction:column}.c-main>*{order:4}.c-main>.c-crumbs{order:1}.c-main>.c-title{order:2}.c-main>.c-stage{order:3;margin-bottom:16px}.c-main>.c-stage:not(.c-full):not(:fullscreen){height:50vh;height:min(50svh,460px);min-height:300px}.c-live{max-height:55%!important}}</style>`;
-const BAR_ACT_CSS = `<style>/* Mike 11-20: no sideways scroll on any profile */html,body{overflow-x:clip}.cb-row,.cb-social,.cb-stats,.cb-acts{min-width:0;max-width:100%}.cb-social .cb-acts{flex-wrap:wrap}.cb-why{overflow-wrap:anywhere}.cb-sh{position:relative;display:inline-flex}.cb-social .cb-shb{all:unset;cursor:pointer;box-sizing:border-box;display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 14px;border-radius:999px;border:1px solid var(--line,#2A2A2E);color:var(--text-strong,#F2F2F5);font:600 12.5px 'IBM Plex Sans',Arial,sans-serif;white-space:nowrap}.cb-social .cb-shb:hover{border-color:var(--accent,#5B47B8)}.cb-social .cb-shb:focus-visible{outline:2px solid #8B6CF6;outline-offset:1px}
+const BAR_ACT_CSS = `<style>/* Mike 11-20: no sideways scroll on any profile */html,body{overflow-x:clip}.cb-row,.cb-social,.cb-stats,.cb-acts{min-width:0;max-width:100%}${SHARE_CITY_CSS}.cb-social .cb-acts{flex-wrap:wrap}.cb-why{overflow-wrap:anywhere}.cb-sh{position:relative;display:inline-flex}.cb-social .cb-shb{all:unset;cursor:pointer;box-sizing:border-box;display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 14px;border-radius:999px;border:1px solid var(--line,#2A2A2E);color:var(--text-strong,#F2F2F5);font:600 12.5px 'IBM Plex Sans',Arial,sans-serif;white-space:nowrap}.cb-social .cb-shb:hover{border-color:var(--accent,#5B47B8)}.cb-social .cb-shb:focus-visible{outline:2px solid #8B6CF6;outline-offset:1px}
 .cb-shp{position:absolute;left:0;top:calc(100% + 6px);z-index:90;min-width:200px;display:flex;flex-direction:column;padding:6px;background:#18171D;border:1px solid #2E2A40;border-radius:12px;box-shadow:0 12px 30px rgba(0,0,0,.45)}.cb-shp[hidden]{display:none}
 .cb-shp a,.cb-shp button{all:unset;cursor:pointer;box-sizing:border-box;display:block;padding:9px 10px;border-radius:8px;color:#E6E6EA!important;font:500 13.5px 'IBM Plex Sans',Arial,sans-serif;text-decoration:none!important}.cb-shp a:hover,.cb-shp button:hover,.cb-shp a:focus-visible,.cb-shp button:focus-visible{background:#26232F}
 .cb-shp input{box-sizing:border-box;width:100%;margin:2px 0 6px;padding:7px 9px;border-radius:8px;border:1px solid #2E2A40;background:#111113;color:#F2F2F5;font:500 12.5px 'IBM Plex Sans',Arial,sans-serif}.cb-row{margin:14px 0 20px}@media (max-width:520px){.cb-social .cb-stats{display:flex;flex-wrap:wrap;align-items:baseline;gap:0;line-height:1.7}.cb-social .cb-stats>span{white-space:nowrap}.cb-social .cb-stats>span.cb-why{white-space:normal;overflow-wrap:anywhere}.cb-social .cb-stats>i{margin:0 7px}}.cb-social{display:flex;flex-direction:column;gap:14px}.cb-stats{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;color:var(--text-muted,#9A9AA6);font:400 14px/1.4 'IBM Plex Sans',Arial,sans-serif;font-variant-numeric:tabular-nums}.cb-stats b{color:var(--text-strong,#F2F2F5);font-weight:600}.cb-stats>i{font-style:normal;opacity:.6}.cb-stats .cb-why{color:var(--accent-text,#B9A6FF)}.cb-acts{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.cb-social .cb-kd{display:inline-flex;gap:2px;margin-left:auto;padding:2px;border-radius:999px;border:1px solid var(--line,#2A2A2E)}
@@ -272,7 +306,7 @@ export function socialRow(hub: string, handle: string, so: BarSocial, back = "")
   // signed out: the sign-up panel is built in the browser (signupgate.ts), so the page carries no sign-up link for crawlers to follow
   const need = !so.owner && !so.viewer ? GATE_CSS + `<script>${GATE_JS}</script>` : "";
   const chips = socialChips(base, handle, so), bk = /^\/@[a-z0-9-]+\/[\w./-]*$/.test(back) ? back : "";
-  return BAR_ACT_CSS + `<div class="cb-row">${bk && need ? chips.replace('<div class="cb-social"', `<div class="cb-social" data-back="${bk}"`) : chips}</div>` + need + (so.owner ? "" : `<script>${BAR_ACT_JS}</script>`) + `<script>${SHARE_JS}</script>`;
+  return BAR_ACT_CSS + `<div class="cb-row">${bk && need ? chips.replace('<div class="cb-social"', `<div class="cb-social" data-back="${bk}"`) : chips}</div>` + need + (so.owner ? "" : `<script>${BAR_ACT_JS}</script>`) + `<script>${SHARE_JS}</script>` + (so.owner ? `<script>${SHARE_CITY_JS}</script>` : "");
 }
 
 /** THE Caldera bar: one component on every page that has one. Anonymous: logo, Owner? Sign in, Get your own page. Owner
@@ -514,6 +548,8 @@ export function createHub(opts: HubOptions) {
     q("INSERT INTO referrals VALUES (?,?,?,?)").run(invitee, inv.id, now(), via.slice(0, 20));
     const who = profile(invitee)?.handle;
     q("INSERT INTO ledger VALUES (?,?,?,?,?)").run(inv.id, INVITE_REWARD, `invited ${who ? "@" + who : "a friend"}`, invitee, now());
+    // invited_signup (daily feature caldera-share-city-card): one row per new member, detail = the way in
+    try { q("INSERT OR IGNORE INTO funnel_events VALUES (?,?,?,?,?)").run(funnelDay(), "ref:" + invitee.slice(-12), "invited_signup", via.slice(0, 20), now()); } catch { /* counting never breaks a sign-up */ }
     return inv.id as string;
   }
   /** Open friend requests both ways (one row per person, newest wins), skipping people who are already friends. */
@@ -2145,7 +2181,7 @@ ${FLEET_LINK_CSS}</style></head>
   const viewsOf = (handle: string, since = "") => (q("SELECT COUNT(DISTINCT visitor || substr(ts,1,10)) n FROM page_views WHERE handle=? AND ts > ?").get(handle, since) as any).n as number;
   const tallyOf = (id: string): [string, number][] => { const rows = q("SELECT kind, COUNT(*) n FROM kudos WHERE recipient=? GROUP BY kind").all(id) as any[];
     return Object.keys(KUDOS).map(k => [k, rows.find(r => r.kind === k)?.n || 0] as [string, number]); };
-  const barSocial = (pr: any, owner: boolean): BarSocial => { const b = body(pr); return { views: viewsOf(pr.handle), showViews: b.showViews !== false, tally: tallyOf(pr.id), owner, counts: followCounts(pr.id),
+  const barSocial = (pr: any, owner: boolean): BarSocial => { const b = body(pr); return { invited: owner ? invitedCount(pr.id) : 0, views: viewsOf(pr.handle), showViews: b.showViews !== false, tally: tallyOf(pr.id), owner, counts: followCounts(pr.id),
     name: /^untitled$/i.test(String(b.name || "").trim()) ? "" : String(b.name || "").trim(), avatar: b.photos?.avatar ? `/@${pr.handle}/${String(b.photos.avatar).replace(/^\.?\//, "")}` : null }; };
   /** One kudos per sender per recipient per (UTC) day; members only; never to yourself. */
   function sendKudos(sender: string, to: any, kind: string, page = ""): { status: number; body: any } {
@@ -2968,6 +3004,14 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
       }
       // a GitHub sign-up, signed in on the web, adds a friend in one tap (the hub holds their key and signs for them)
       // Add friend / Accept from the hub's own pages (cookie + same origin): signed now for GitHub sign-ups, queued for Obsidian
+      if (req.method === "GET" && p === "/go/share") {   // Share my city: count the tap, then the network's share page (built here: no open redirect)
+        const n = String(url.searchParams.get("n") || ""), h = String(url.searchParams.get("h") || "").toLowerCase(), ok = /^(copy|x|linkedin|sheet)$/.test(n) ? n : "?";
+        FUNNEL.track(req, "share_city_click", ok);
+        const pr = /^[a-z0-9][a-z0-9-]{0,39}$/.test(h) ? byHandle(h) : null, link = pr ? `${PUB()}/@${pr.handle}/?from=${pr.handle}` : PUB() + "/";
+        if (url.searchParams.get("b") === "1" || (ok !== "x" && ok !== "linkedin")) { res.writeHead(204, { "cache-control": "no-store", "x-robots-tag": "noindex" }); res.end(); return; }
+        const to = ok === "x" ? `https://twitter.com/intent/tweet?text=${encodeURIComponent(SHARE_CITY_X)}&url=${encodeURIComponent(link)}` : `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(link)}`;
+        res.writeHead(302, { location: to, "cache-control": "no-store", "x-robots-tag": "noindex" }); res.end(); return;
+      }
       if (req.method === "GET" && p === "/go/since") {   // a tap on a "Since you were here" row: counted, then the page
         const l = String(url.searchParams.get("l") || ""); FUNNEL.track(req, "since_strip_click", /^[fcm]$/.test(l) ? l : "?");
         res.writeHead(302, { location: sinceTarget(String(url.searchParams.get("to") || "")), "cache-control": "no-store", "x-robots-tag": "noindex" }); res.end(); return;
