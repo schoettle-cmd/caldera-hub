@@ -24,8 +24,12 @@ export const FLEET_MAX = 5000;
 const FEED_MAX_BYTES = 4 * 1024 * 1024;
 const esc = (v: unknown) => String(v ?? "").replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]!));
 
-export interface Fleet { handle: string; founding: boolean; linkedAt: string; agentsWeek: number; accounts: number; sessionsWeek: number; busiestDay: string | null; syncedAt: string | null }
-export interface FeedRow { id: string; handle: string; founding_fleet: boolean; linked_at: string; agents_week: number; accounts: number; sessions_week: number; busiest_day: string | null }
+/** Orpheus 67b9967 (12-01): the member picks what Caldera shows. agents_week always; the rest only when chosen.
+ *  `shown` = the optional fields present in the feed row; a field not in it shows nothing. */
+export type FleetField = "accounts" | "sessions_week" | "busiest_day" | "status";
+export const LEGACY_SHOWN: FleetField[] = ["accounts", "sessions_week", "busiest_day"];
+export interface Fleet { handle: string; founding: boolean; linkedAt: string; agentsWeek: number; accounts: number; sessionsWeek: number; busiestDay: string | null; syncedAt: string | null; status?: "active" | "quiet" | null; shown?: FleetField[] }
+export interface FeedRow { id: string; handle: string; founding_fleet: boolean; linked_at: string; agents_week: number; accounts: number | null; sessions_week: number | null; busiest_day: string | null; status: "active" | "quiet" | null; shown: FleetField[] }
 
 const count = (v: unknown) => typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 1e9;
 const isoish = (v: unknown, max = 40) => typeof v === "string" && v.length > 0 && v.length <= max && !Number.isNaN(Date.parse(v));
@@ -39,10 +43,14 @@ export function parseFeed(j: any): { generatedAt: string; week: { from: string; 
     if (!r || typeof r !== "object" || Array.isArray(r)) return null;
     if (typeof r.id !== "string" || !UUID.test(r.id) || ids.has(r.id.toLowerCase())) return null;
     if (typeof r.handle !== "string" || !ORPHEUS_HANDLE.test(r.handle) || typeof r.founding_fleet !== "boolean" || !isoish(r.linked_at)) return null;
-    if (!count(r.agents_week) || !count(r.accounts) || !count(r.sessions_week)) return null;
-    if (!(r.busiest_day === null || r.busiest_day === undefined || (typeof r.busiest_day === "string" && /^[A-Za-z0-9 ,:-]{1,32}$/.test(r.busiest_day)))) return null;
+    if (!count(r.agents_week)) return null;
+    const has = (k: string) => Object.prototype.hasOwnProperty.call(r, k) && r[k] !== undefined, shown: FleetField[] = [];
+    if (has("accounts")) { if (!count(r.accounts)) return null; shown.push("accounts"); }
+    if (has("sessions_week")) { if (!count(r.sessions_week)) return null; shown.push("sessions_week"); }
+    if (has("busiest_day")) { if (!(r.busiest_day === null || (typeof r.busiest_day === "string" && /^[A-Za-z0-9 ,:-]{1,32}$/.test(r.busiest_day)))) return null; shown.push("busiest_day"); }
+    if (has("status")) { if (r.status !== "active" && r.status !== "quiet") return null; shown.push("status"); }
     ids.add(r.id.toLowerCase());
-    fleet.push({ id: r.id.toLowerCase(), handle: r.handle, founding_fleet: r.founding_fleet, linked_at: r.linked_at, agents_week: r.agents_week, accounts: r.accounts, sessions_week: r.sessions_week, busiest_day: r.busiest_day ?? null });
+    fleet.push({ id: r.id.toLowerCase(), handle: r.handle, founding_fleet: r.founding_fleet, linked_at: r.linked_at, agents_week: r.agents_week, accounts: has("accounts") ? r.accounts : null, sessions_week: has("sessions_week") ? r.sessions_week : null, busiest_day: has("busiest_day") ? r.busiest_day : null, status: has("status") ? r.status : null, shown });
   }
   return { generatedAt: j.generated_at, week: { from: w.from, to: w.to }, fleet };
 }
@@ -64,6 +72,7 @@ export function orpheusTie(c: {
   const { q } = c, BASE = (c.base || "https://useorpheus.com").replace(/\/$/, "");
   q(`CREATE TABLE IF NOT EXISTS orpheus_links (id TEXT PRIMARY KEY, profile TEXT UNIQUE, handle TEXT, founding INTEGER, linked_at TEXT,
     agents_week INTEGER, accounts INTEGER, sessions_week INTEGER, busiest_day TEXT, week_from TEXT, week_to TEXT, synced_at TEXT)`).run();
+  for (const col of ["status TEXT", "shown TEXT"]) { try { q(`ALTER TABLE orpheus_links ADD COLUMN ${col}`).run(); } catch { /* already there */ } }
   q("CREATE TABLE IF NOT EXISTS orpheus_unlinked (id TEXT PRIMARY KEY, at TEXT, tries INTEGER)").run();
   q("CREATE TABLE IF NOT EXISTS hub_meta (k TEXT PRIMARY KEY, v TEXT)").run();
   const on = () => !!c.key();
@@ -96,7 +105,8 @@ export function orpheusTie(c: {
   const rowOf = (profileId: string) => q("SELECT * FROM orpheus_links WHERE profile=?").get(profileId) as any;
   const fleetFromRow = (r: any): Fleet => {
     const pr = c.profile(r.profile);
-    return { handle: pr?.handle || r.handle, founding: !!r.founding, linkedAt: r.linked_at, agentsWeek: r.agents_week ?? 0, accounts: r.accounts ?? 0, sessionsWeek: r.sessions_week ?? 0, busiestDay: r.busiest_day ?? null, syncedAt: r.synced_at ?? null };
+    return { handle: pr?.handle || r.handle, founding: !!r.founding, linkedAt: r.linked_at, agentsWeek: r.agents_week ?? 0, accounts: r.accounts ?? 0, sessionsWeek: r.sessions_week ?? 0, busiestDay: r.busiest_day ?? null, syncedAt: r.synced_at ?? null,
+      status: r.status === "active" || r.status === "quiet" ? r.status : null, shown: r.shown == null ? [...LEGACY_SHOWN] : String(r.shown).split(",").filter(Boolean) as FleetField[] };
   };
 
   /** the feed: add / update per link id, remove ids Orpheus no longer has; a bad feed changes nothing */
@@ -115,14 +125,14 @@ export function orpheusTie(c: {
     const tx = (fn: () => void) => { q("BEGIN").run(); try { fn(); q("COMMIT").run(); } catch (e) { q("ROLLBACK").run(); throw e; } };
     tx(() => {
       for (const x of f.fleet) {
-        const vals = [x.founding_fleet ? 1 : 0, x.linked_at, x.agents_week, x.accounts, x.sessions_week, x.busiest_day, f.week.from, f.week.to, now];
+        const vals = [x.founding_fleet ? 1 : 0, x.linked_at, x.agents_week, x.accounts, x.sessions_week, x.busiest_day, f.week.from, f.week.to, now, x.status, x.shown.join(",")];
         const have = q("SELECT id FROM orpheus_links WHERE id=?").get(x.id) as any;
-        if (have) { q("UPDATE orpheus_links SET founding=?, linked_at=?, agents_week=?, accounts=?, sessions_week=?, busiest_day=?, week_from=?, week_to=?, synced_at=? WHERE id=?").run(...vals, x.id); updated++; continue; }
+        if (have) { q("UPDATE orpheus_links SET founding=?, linked_at=?, agents_week=?, accounts=?, sessions_week=?, busiest_day=?, week_from=?, week_to=?, synced_at=?, status=?, shown=? WHERE id=?").run(...vals, x.id); updated++; continue; }
         // a link Orpheus has that we do not (a claim answered but not stored here): add it when the handle is a live member
         // without a link; never one we unlinked here and could not tell Orpheus yet
         if (gone.has(x.id)) continue;
         const pr = c.byHandle(x.handle.toLowerCase()); if (!pr?.id || c.hidden(pr) || rowOf(pr.id)) continue;
-        q("INSERT INTO orpheus_links VALUES (?,?,?,?,?,?,?,?,?,?,?,?)").run(x.id, pr.id, pr.handle, ...vals); added++;
+        q("INSERT INTO orpheus_links (id, profile, handle, founding, linked_at, agents_week, accounts, sessions_week, busiest_day, week_from, week_to, synced_at, status, shown) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)").run(x.id, pr.id, pr.handle, ...vals); added++;
       }
       // mass-drop guard (Orpheus Dev 11-24): with 4+ links before, a pull that keeps under half of them is held: the old pins
       // stay, the pull is tried again hourly, and the drop applies only when a pull on a LATER day says the same.
@@ -191,7 +201,7 @@ export function orpheusTie(c: {
       // one handle per account: a new link for this member replaces the old one here
       const old = rowOf(me); if (old && old.id !== id.toLowerCase()) q("DELETE FROM orpheus_links WHERE id=?").run(old.id);
       q("DELETE FROM orpheus_unlinked WHERE id=?").run(id.toLowerCase());
-      q(`INSERT INTO orpheus_links (id, profile, handle, founding, linked_at, agents_week, accounts, sessions_week, busiest_day) VALUES (?,?,?,?,?,0,0,0,NULL)
+      q(`INSERT INTO orpheus_links (id, profile, handle, founding, linked_at, agents_week, accounts, sessions_week, busiest_day, shown) VALUES (?,?,?,?,?,0,NULL,NULL,NULL,'status')
         ON CONFLICT(id) DO UPDATE SET profile=excluded.profile, handle=excluded.handle, founding=excluded.founding`).run(id.toLowerCase(), me, pr.handle, founding ? 1 : 0, new Date().toISOString());
       if (!c.own(me)) c.count("tie_link", "orpheus");
       try { c.onLink?.(me); } catch { /* never break the link */ }

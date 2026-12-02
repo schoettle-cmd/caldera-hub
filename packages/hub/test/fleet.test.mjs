@@ -36,7 +36,7 @@ async function boot({ key = KEY } = {}) {
   };
   const h = createHub({ dataDir: d, publicUrl: "http://hub.test", githubFetch: google, orpheusFetch: orph, orpheusKey: key, founder: "fran-founder", limits: { newProfilesPerDay: 100 }, email: { send: async m => { mails.push(m); } } });
   const base = "http://127.0.0.1:" + await h.listen(0);
-  return { h, st, mails, base, close: () => { h.server.closeAllConnections?.(); h.server.close(); } };
+  return { h, st, mails, base, dir: d, close: () => { h.server.closeAllConnections?.(); h.server.close(); } };
 }
 async function join(b, email, name) {
   const s = await fetch(b.base + "/auth/google", { redirect: "manual", headers: { "user-agent": UA } });
@@ -154,7 +154,7 @@ test("link page: signed-out note, Confirm, Linked (gold line for the Founding Fl
     const cf = await get(b, "/link/orpheus?t=tok-123", a);
     assert.match(cf, /<div data-orpheus-link="confirm"><div class="lk-pair" data-s="confirm" aria-hidden="true">/);
     assert.match(cf, /<h1>Link this Orpheus workspace to @ada-lovelace<\/h1>/);
-    assert.match(cf, /Counts only: agents run this week, accounts, sessions and the busiest day\./); assert.match(cf, /Account, project or machine names\. Limits, keys or costs\./);
+    assert.match(cf, /Agents run this week, and whether the week was active or quiet\. In Orpheus you can add accounts, sessions and the busiest day, or hide active or quiet\./); assert.match(cf, /Account, project or machine names\. Limits, keys or costs\./);
     assert.match(cf, /<button class="btn" type="submit">Link workspace<\/button><a class="btn ghost" href="\/@ada-lovelace\/">Not now<\/a>/);
     assert.match(cf, /<a class="lk-alt" href="\/signout\?back=%2Flink%2Forpheus">Use another account<\/a>/);
     assert.match(cf, /\.si \.lk-pair\{/); assert.match(cf, /lk-form/); assert.match(cf, /Linking&hellip;/, "the Linking state on submit");
@@ -307,5 +307,29 @@ test("email sign-up: the first-value card on the first page after the email, onc
     // the click beacon is accepted at email
     const r = await fetch(b.base + "/v1/tie", { method: "POST", headers: { "content-type": "text/plain", "user-agent": UA }, body: JSON.stringify({ ev: "tie_click", place: "first_value", at: "email" }) });
     assert.equal(r.status, 204);
+  } finally { b.close(); }
+});
+
+test("member's choice (Orpheus 67b9967): agents always; accounts, sessions, busiest day, status only when chosen; new links status only; old rows keep four counts", async () => {
+  const b = await boot();
+  try {
+    const a = await join(b, "ann@mail.test", "Ann Choice"); await link(b, a, ID1, false);
+    let p = await get(b, "/@ann-choice/");
+    assert.match(p, /agents run this week/); assert.doesNotMatch(p, />accounts</); assert.doesNotMatch(p, />sessions</); assert.doesNotMatch(p, />busiest day</);
+    const status = r => { const { accounts, sessions_week, busiest_day, ...o } = r; return o; };
+    b.st.reply["/api/tie/caldera/feed"] = { body: feed([status(fr(ID1, "ann-choice", { status: "active" }))]) };
+    assert.equal((await b.h.admin.orpheusPull()).ok, true);
+    p = await get(b, "/@ann-choice/");
+    assert.match(p, />3<\/b><span[^>]*>agents run this week</); assert.match(p, />Active<\/b><span[^>]*>this week</);
+    assert.doesNotMatch(p, />accounts</); assert.doesNotMatch(p, />sessions</); assert.doesNotMatch(p, />busiest day</); assert.doesNotMatch(p, />null</);
+    const { status: _s, ...nothing } = status(fr(ID1, "ann-choice"));
+    b.st.reply["/api/tie/caldera/feed"] = { body: feed([nothing]) }; await b.h.admin.orpheusPull();
+    p = await get(b, "/@ann-choice/"); assert.doesNotMatch(p, /Active|Quiet|>accounts<|>sessions<|busiest day/);
+    b.st.reply["/api/tie/caldera/feed"] = { body: feed([fr(ID1, "ann-choice", { sessions_week: 7, status: "quiet" })]) }; await b.h.admin.orpheusPull();
+    p = await get(b, "/@ann-choice/"); assert.match(p, />7<\/b><span[^>]*>sessions</); assert.match(p, />Quiet<\/b>/); assert.match(p, />accounts</);
+    b.st.reply["/api/tie/caldera/feed"] = { body: feed([fr(ID1, "ann-choice", { status: "busy" })]) }; assert.equal((await b.h.admin.orpheusPull()).ok, false, "bad status = bad feed");
+    const db = new (await import("node:sqlite")).DatabaseSync(path.join(b.dir, "hub.sqlite"));
+    db.prepare("UPDATE orpheus_links SET shown=NULL, status=NULL").run(); db.close();
+    p = await get(b, "/@ann-choice/"); assert.match(p, />accounts</); assert.match(p, />sessions</); assert.match(p, />busiest day</); assert.doesNotMatch(p, /Quiet|Active/);
   } finally { b.close(); }
 });

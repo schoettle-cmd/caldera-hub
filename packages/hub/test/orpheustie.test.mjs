@@ -80,7 +80,7 @@ test("link: signed out goes through sign-in with the token kept; signed in confi
     assert.equal(call.url, "https://useorpheus.com/api/tie/caldera/claim"); assert.equal(call.method, "POST"); assert.equal(call.auth, "Bearer " + KEY);
     assert.deepEqual(call.body, { t: "tok-123", handle: "ada-lovelace" });
     const pid = rows(b)[0].profile;
-    assert.deepEqual(b.h.orpheus.fleetOf(pid), { handle: "ada-lovelace", founding: true, linkedAt: rows(b)[0].linked_at, agentsWeek: 0, accounts: 0, sessionsWeek: 0, busiestDay: null, syncedAt: null });
+    assert.deepEqual(b.h.orpheus.fleetOf(pid), { handle: "ada-lovelace", founding: true, linkedAt: rows(b)[0].linked_at, agentsWeek: 0, accounts: 0, sessionsWeek: 0, busiestDay: null, syncedAt: null, status: null, shown: ["status"] }, "a new link shows status only (Orpheus 67b9967)");
     assert.equal(tieToday(b)["tie_link:orpheus"], 1);
     // Orpheus Dev 12-01: a profile made inside the tie flow counts as an "orpheus" sign-up (caldera-agg signups_by_method)
     assert.deepEqual(b.h.db.prepare("SELECT via FROM signup_via WHERE profile_id=?").all(pid).map(r => r.via), ["orpheus"]);
@@ -170,7 +170,7 @@ test("feed: add / update / remove per id; bad feeds change nothing", async () =>
     assert.deepEqual(p, { ok: true, added: 1, updated: 1, removed: 1, retried: 0 });
     const call = b.st.calls.at(-1); assert.equal(call.url, "https://useorpheus.com/api/tie/caldera/feed"); assert.equal(call.method, "GET"); assert.equal(call.auth, "Bearer " + KEY);
     const di = b.h.orpheus.fleetList().find(f => f.handle === "di-prima");
-    assert.deepEqual({ ...di, profileId: undefined, linkedAt: undefined, syncedAt: undefined }, { handle: "di-prima", founding: true, linkedAt: undefined, agentsWeek: 7, accounts: 3, sessionsWeek: 120, busiestDay: "Wed", syncedAt: undefined, profileId: undefined });
+    assert.deepEqual({ ...di, profileId: undefined, linkedAt: undefined, syncedAt: undefined }, { handle: "di-prima", founding: true, linkedAt: undefined, agentsWeek: 7, accounts: 3, sessionsWeek: 120, busiestDay: "Wed", syncedAt: undefined, status: null, shown: ["accounts", "sessions_week", "busiest_day"], profileId: undefined });
     assert.deepEqual(b.h.orpheus.fleetList().map(f => f.handle), ["flo-kennedy", "di-prima"], "newest first");
     assert.equal(rows(b).find(r => r.id === ID2), undefined);
     assert.ok(!("secret_thing" in rows(b)[0]));

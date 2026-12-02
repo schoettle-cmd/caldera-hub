@@ -109,16 +109,20 @@ export function busyDay(v: string | null | undefined): string {
   const t = /^\d{4}-\d{2}-\d{2}/.test(s) ? Date.parse(s.slice(0, 10) + "T12:00:00Z") : NaN;
   return Number.isNaN(t) ? "-" : DAYS[new Date(t).getUTCDay()]!;
 }
+/** status cell words (Fable 12-01, orpheus-choice/DESIGN.md): weekly state, pulled once a day, never "online" */
+export const STATUS_WORDS = { active: { v: "Active" }, quiet: { v: "Quiet" } } as const;
 /** linked: the card for every viewer; "" when the counts are older than 8 days (the badge stays) */
 export function fleetCard(f: Fleet & { syncedAt?: string | null }, now = Date.now()): string {
   const synced = f.syncedAt ? Date.parse(f.syncedAt) : NaN, first = Number.isNaN(synced);
   if (!first && now - synced > STALE_MS) return "";
   const n = (v: number) => first ? "-" : Number(v || 0).toLocaleString("en-US");
+  // the member's choice in Orpheus (67b9967): a field not chosen shows nothing; old stored rows keep the four counts
+  const shown = f.shown ?? ["accounts", "sessions_week", "busiest_day"], on = (k: string) => (shown as string[]).includes(k);
   const updated = first ? "First counts within a day" : "Updated " + new Date(synced).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "America/Los_Angeles" });
-  const cell = (v: string, label: string) => `<div style="flex:1 1 132px;min-width:0;padding:0 8px 12px"><b style="display:block;font:400 26px/1.15 var(--font-mono,'IBM Plex Mono',monospace);color:var(--text-strong,#F2F2F5);font-variant-numeric:tabular-nums">${esc(v)}</b><span style="font-size:12.5px;color:var(--text-muted,#8A8A93)">${label}</span></div>`;
+  const cell = (v: string, label: string, ink = "", title = "") => `<div${title ? ` title="${esc(title)}"` : ""} style="min-width:0;padding:0 8px 12px"><b style="display:block;font:400 26px/1.15 var(--font-mono,'IBM Plex Mono',monospace);color:${ink || "var(--text-strong,#F2F2F5)"};font-variant-numeric:tabular-nums">${esc(v)}</b><span style="font-size:12.5px;color:var(--text-muted,#8A8A93)">${label}</span></div>`;
   return `<section id="cb-fleet" data-tie="fleet" aria-label="Agent fleet" style="box-sizing:border-box;max-width:var(--content-width,760px);margin:20px 0 4px;padding:16px 18px 0;border:1px solid var(--line,#2A2A2E);border-radius:14px;background:var(--bg-raised,#232327);font:400 13.5px/1.45 var(--font-body,'IBM Plex Sans',Arial,sans-serif);color:var(--text,#DADADF);text-align:left">`
     + `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px"><span style="display:inline-flex;align-items:center;gap:7px;font:500 11.5px/1 var(--font-mono,'IBM Plex Mono',monospace);letter-spacing:.04em;text-transform:uppercase;color:var(--text-muted,#8A8A93)">${mark(14)}Agent fleet</span><span style="margin-left:auto;font-size:12px;color:var(--text-muted,#8A8A93)">${esc(updated)}</span></div>`
-    + `<div style="display:flex;flex-wrap:wrap;margin:14px -8px 0">${cell(n(f.agentsWeek), "agents run this week")}${cell(n(f.accounts), "accounts")}${cell(n(f.sessionsWeek), "sessions")}${cell(first ? "-" : busyDay(f.busiestDay), "busiest day")}</div>`
+    + `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));margin:14px -8px 0">${cell(n(f.agentsWeek), "agents run this week")}${on("status") && (first || f.status) ? cell(first ? "-" : STATUS_WORDS[f.status!].v, "this week", first || f.status === "quiet" ? "var(--text-muted,#8A8A93)" : "", "A weekly state from Orpheus. Updated once a day.") : ""}${on("accounts") ? cell(n(f.accounts), "accounts") : ""}${on("sessions_week") ? cell(n(f.sessionsWeek), "sessions") : ""}${on("busiest_day") ? cell(first ? "-" : busyDay(f.busiestDay), "busiest day") : ""}</div>`
     + `<div style="display:flex;justify-content:flex-end;margin:0 -18px;padding:0 10px;border-top:1px solid var(--line,#2A2A2E)"><a href="${esc(fleetHref("profile", f.handle))}" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:6px;min-height:42px;padding:0 8px;color:var(--accent-text,#B39DFA);font-weight:600;text-decoration:none">${mark(14)}Runs on Orpheus<span aria-hidden="true">&rarr;</span></a></div></section>`;
 }
 /** owner only, not linked */
@@ -170,7 +174,7 @@ export const FLEET_LINK_CSS = `.si .lk-pair{display:flex;align-items:flex-start;
 export type LinkState = "confirm" | "linked" | "handle_taken" | "taken_other" | "expired" | "missing" | "off" | "error";
 export interface LinkView { handle?: string | null; avatar?: string | null; token?: string; founding?: boolean; other?: string | null }
 const LEDE = "Your profile gets the Runs on Orpheus badge, an Agent fleet card and a pin on the world map.";
-const LIST = `<div class="card"><ul class="lk-list"><li><b>Shown</b><span>Counts only: agents run this week, accounts, sessions and the busiest day.</span></li><li><b>Never shown</b><span>Account, project or machine names. Limits, keys or costs.</span></li></ul></div>`;
+const LIST = `<div class="card"><ul class="lk-list"><li><b>Shown</b><span>Agents run this week, and whether the week was active or quiet. In Orpheus you can add accounts, sessions and the busiest day, or hide active or quiet. Updated once a day.</span></li><li><b>Never shown</b><span>Account, project or machine names. Limits, keys or costs.</span></li></ul></div>`;
 /** the body of a link page; the wrapper (signinPage) gives the 560px column. data-orpheus-link names the state */
 export function linkPage(st: LinkState, v: LinkView): { title: string; html: string } {
   const h = v.handle ? esc(v.handle) : "", pairS = st === "confirm" ? "confirm" : st === "linked" ? "linked" : "off";
