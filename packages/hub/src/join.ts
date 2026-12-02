@@ -47,12 +47,17 @@ export interface JoinCtx {
   ipOf: (req: http.IncomingMessage) => string;
   page: (res: http.ServerResponse, status: number, title: string, body: string) => void;
   memberOf: (req: http.IncomingMessage) => string | null;
-  track?: (req: http.IncomingMessage, step: string) => void;
+  track?: (req: http.IncomingMessage, step: string, detail?: string) => void;
+  /** /join people preview (joinpeople.ts): the public members to pick from, and the inviter's friends */
+  preview?: (from: string) => { all: JpPerson[]; inviterFriends: JpPerson[] };
+  /** a listed member's handle (the click route sends only these on) */
+  listedHandle?: (h: string) => string | null;
   /** developer-door test jd1: "a" GitHub first (control), "b" email first; null for crawlers */
   devArm?: (req: http.IncomingMessage) => "a" | "b" | null;
   byHandle: (h: string) => any;
 }
 
+import { jpPick, jpSection, JP_CSS, type JpPerson } from "./joinpeople";
 export function joinModule(c: JoinCtx) {
   const { q } = c;
   q(`CREATE TABLE IF NOT EXISTS gate_events (day TEXT, vid TEXT, tp TEXT, ev TEXT, ts TEXT, PRIMARY KEY (day, vid, tp, ev))`).run();
@@ -95,7 +100,7 @@ export function joinModule(c: JoinCtx) {
 .jn-ei:-webkit-autofill{-webkit-text-fill-color:#F2F2F5;box-shadow:0 0 0 99px #1B1A20 inset;caret-color:#F2F2F5}
 .jn-go{flex:none;border:0;border-left:1px solid rgba(255,255,255,.2);border-radius:0;background:rgba(255,255,255,.1);color:inherit;padding:0 16px;font:600 15px 'IBM Plex Sans',Arial,sans-serif;cursor:pointer}
 .jn-go:hover,.jn-go:focus-visible{background:rgba(255,255,255,.2)}
-.jn-sel{outline:3px solid currentColor;outline-offset:3px}.jn-gf .jn-b:not(:first-child){background:none!important;color:inherit!important;border:1px solid currentColor!important}</style>`;
+.jn-sel{outline:3px solid currentColor;outline-offset:3px}.jn-gf .jn-b:not(:first-child){background:none!important;color:inherit!important;border:1px solid currentColor!important}${JP_CSS}</style>`;
 
   const doorHref = (door: Door, tp: string, from: string, type = "") => `/join/go?door=${door}${tp ? `&tp=${tp}` : ""}${from ? `&from=${from}` : ""}${type ? `&type=${type}` : ""}`;
   function selectorPage(req: http.IncomingMessage, res: http.ServerResponse, tp: string, from: string, pre: string, url?: URL) {
@@ -105,13 +110,14 @@ export function joinModule(c: JoinCtx) {
     const emRow = (k: ProfileType) => `<form class="jn-em" method="get" action="/join/${k}">${from ? `<input type="hidden" name="invite" value="${esc(from)}">` : ""}<input class="jn-ei" type="email" name="email" required autocomplete="email" inputmode="email" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" placeholder="Your email" aria-label="Your email"><button class="jn-go" type="submit" aria-label="Start with email">Start</button></form>`;
     const who = from ? c.byHandle(from) : null, nm = who?.name || (from ? "@" + from : "");
     const T = TYPE_THEME;
+    let jp = ""; try { if (c.preview) { const d = c.preview(from), pick = jpPick(d.all, { type: pre, inviterFriends: d.inviterFriends }); jp = jpSection(pick, { type: pre, inviterName: nm }); if (jp) c.track?.(req, "join_preview_shown", `${pick.people.length}:${pick.basis}${pre ? ":" + pre : ""}`); } } catch (e: any) { console.error("join preview", e?.message); }
     const arm = c.devArm?.(req) || null, emailFirst = arm === "b"; if (arm) c.track?.(req, "jd-" + arm);
     const door = (k: ProfileType, title: string, body: string, steps: string[], icon: string, btns0: string, btns = gBtn(k, T[k].ink, T[k].ground) + btns0, stepsNow = gf ? ["Continue with Google", "Your page goes live right away", k === "developer" ? "Connect GitHub when you like: your repos become your city" : k === "designer" ? "Add your work: images, case studies, links" : "Add your companies and what you're looking for"] : steps) => `<div class="jn-door${pre === k ? " jn-sel" : ""}" id="door-${k}" style="background:${T[k].surface};border-color:${T[k].line};color:${T[k].ink}">
 <div class="jn-ic" style="background:${T[k].ground}">${icon}</div><h2>${title}</h2><p style="color:${T[k].mut}">${body}</p><ol>${stepsNow.map(s => `<li>${s}</li>`).join("")}</ol><div class="jn-btns${gf ? " jn-gf" : ""}">${btns}</div></div>`;
     const svg = (col: string, d: string) => `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="${col}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
     c.page(res, 200, "Create your profile", `${JOIN_CSS}<main class="jn"><div class="jn-head"><p class="jn-eb">Get your own page</p><h1>What do you make?</h1>
 <p class="jn-lede">Your answer sets your page's look, what it shows and how your city gets built. You can change it later.</p>${nm ? `<p class="jn-for">You'll be able to follow and message <b>${esc(nm)}</b> once your profile is up.</p>` : ""}</div>
-<div class="jn-grid">
+${jp}<div class="jn-grid">
 ${door("developer", "I write code", "Your repos become a city. Your activity, stack and agents show up on your page.", emailFirst ? ["Start with your email", "Your page goes live when you confirm", "Connect GitHub later and your repos become your city"] : ["Sign in with GitHub (read-only)", "We build your city from public repos", "Add Obsidian later for a living profile"],
       svg(T.developer.accent, '<polyline points="8 6 3 12 8 18"></polyline><polyline points="16 6 21 12 16 18"></polyline>'),
       gf ? emRow("developer") + `<a class="jn-b" rel="nofollow" href="${doorHref("code", tp, from)}" style="border:1px solid ${T.developer.accent};color:#CFC7FF">Sign up with GitHub</a><a class="jn-b" href="${doorHref("obsidian", tp, from)}" style="border:1px solid ${T.developer.accent};color:#CFC7FF">Install for Obsidian</a><a class="jn-alt" href="/start${from ? `?invite=${from}` : ""}">No GitHub? Use ChatGPT or Claude</a>` :
@@ -135,6 +141,11 @@ ${door("business", "I build companies", "Your companies become your city. Show w
       if (tp) { record(req, tp, "click"); res.setHeader("set-cookie", [`${TP_COOKIE}=${tp}; Path=/; Max-Age=${30 * 86400}; SameSite=Lax; Secure`, jv]); }
       else { res.setHeader("set-cookie", jv); if (!cookieTp(req)) record(req, "direct", "click"); }
       selectorPage(req, res, tp, from, pre, url); return true;
+    }
+    if (p === "/go/join-person" && req.method === "GET") {   // a tap on a /join member card: counted (with the join page's cookie), then the page
+      const h = okHandle(url.searchParams.get("h")), ok = h ? c.listedHandle?.(h) || null : null;
+      if (ok && /(?:^|;\s*)cal_(jv|tp)=/.test(String(req.headers.cookie || ""))) c.track?.(req, "join_preview_click", `${String(url.searchParams.get("b") || "").replace(/[^a-z]/g, "").slice(0, 8)}:${String(url.searchParams.get("i") || "").replace(/[^1-3]/g, "").slice(0, 1)}`);
+      res.writeHead(302, { location: ok ? `/@${ok}/` : "/join", "cache-control": "no-store", "x-robots-tag": "noindex" }); res.end(); return true;
     }
     if (p === "/join/go" && req.method === "GET") {
       const door = String(url.searchParams.get("door") || "") as Door, tp = okTp(url.searchParams.get("tp")) || cookieTp(req) || "direct", from = okHandle(url.searchParams.get("from"));

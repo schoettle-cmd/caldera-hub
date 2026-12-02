@@ -8,6 +8,7 @@ import { connectSourceCard } from "./homeconnect.js";
 import { peopleCard, pickPeople } from "./homepeople.js";
 import { orpheusHomeCard, orpheusCardDue } from "./homeorpheus.js";
 import { sinceStrip, sinceTarget, type SinceData, type SincePerson } from "./homesince.js";
+import type { JpPerson } from "./joinpeople.js";
 import http from "node:http";
 import { TRACK_JS } from "./hookpin.js";
 import { DatabaseSync } from "node:sqlite";
@@ -593,6 +594,20 @@ export function createHub(opts: HubOptions) {
     const city: Record<string, number> = {};
     for (const r of q("SELECT kind, COUNT(*) n FROM growth_events WHERE profile=? AND ts>? AND (void IS NULL OR void='') GROUP BY kind").all(id, since) as any[]) city[r.kind] = r.n;
     return { since, followers, members, city };
+  }
+  /** /join people preview: listed members (cached 1 h) and the inviter's friends */
+  let jpCache: { at: number; all: JpPerson[] } | null = null;
+  function jpPerson(p: any, friendOf = false): JpPerson | null {
+    if (!p?.handle || !listed(p) || modOf(p.handle, p.id)) return null; const b = body(p);
+    const k = memberKind(p.id) || "developer", kind = (k === "designer" || k === "business" ? k : "developer") as JpPerson["kind"];
+    let tags: string[] = []; try { tags = [...interests(p).topics].slice(0, 2); } catch { /* none */ }
+    return { handle: p.handle, name: String(p.name || "").trim(), headline: String(p.headline || "").trim(), kind, avatar: b.photos?.avatar ? `/@${p.handle}/${String(b.photos.avatar).replace(/^\.?\//, "")}` : null, tags, week: weekScore(p.manifest) || 0, updated: String(p.updated || p.created || ""), friendOf };
+  }
+  function joinPreviewPool(from: string): { all: JpPerson[]; inviterFriends: JpPerson[] } {
+    if (!jpCache || Date.now() - jpCache.at > 3600_000) jpCache = { at: Date.now(), all: (q("SELECT * FROM profiles WHERE handle IS NOT NULL").all() as any[]).map(p => jpPerson(p)).filter(Boolean) as JpPerson[] };
+    const inv = from ? byHandle(from) : null;
+    const inviterFriends = inv ? (q("SELECT b FROM friends WHERE a=?").all(inv.id) as any[]).map(r => jpPerson(profile(r.b), true)).filter(Boolean) as JpPerson[] : [];
+    return { all: jpCache.all.filter(p => p.handle !== inv?.handle), inviterFriends };
   }
   function suggestFor(id: string, n = 3) {
     const me = profile(id); if (!me) return [];
@@ -2538,7 +2553,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
 
   const emailPage = (res: http.ServerResponse, status: number, title: string, body: string) => { res.writeHead(status, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" });
     res.end(navify(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title} - Caldera</title><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono&display=swap"></head><body>${body}</body></html>`)); };
-  JOIN = joinModule({ googleFirst: (u) => !!EMP?.googleFirst(u), googleOn: () => !!EMP?.googleOn(), q, ipOf, page: emailPage, memberOf, byHandle, track: (req, step) => FUNNEL.track(req, step as any), devArm: (req) => { const v = FUNNEL.vid(req); return v ? devArm(v) : null; } });
+  JOIN = joinModule({ listedHandle: h => { const p = byHandle(h); return p?.handle && listed(p) && !modOf(p.handle, p.id) ? p.handle : null; }, preview: from => joinPreviewPool(from), googleFirst: (u) => !!EMP?.googleFirst(u), googleOn: () => !!EMP?.googleOn(), q, ipOf, page: emailPage, memberOf, byHandle, track: (req, step, detail) => FUNNEL.track(req, step as any, detail), devArm: (req) => { const v = FUNNEL.vid(req); return v ? devArm(v) : null; } });
   EMP = emailPages({ tie: (o, at) => { const t = TIE.take(o, at); if (!t) return ""; const x = tieW(); return tieCard(tieHref("first_value", x.camp), t.counted, at, x.w); },
     orpheus: o => { const pr = profile(o); if (!pr?.handle) return null; const f = ORPH.fleetOf(o); return { handle: pr.handle, fleet: f ? { founding: f.founding } : null }; }, asRemember: (r, e) => AS.remember(r, e), flows: { start: (r, m, d) => FLOWS.start(r, m, d), fail: (r, m) => FLOWS.fail(r, m), ok: (r, m, o, cr) => FLOWS.ok(r, m, o, cr), firstValue: (o) => FLOWS.firstValue(o), door: (r, u) => doorOf(r, u) }, googleFetch: (opts.githubFetch || fetch) as typeof fetch, ghRead: (l, r) => GHP.get(l, r ?? null) as any, ghMember: (l) => memberOfLogin(l), ghVerified: (id) => !!q("SELECT 1 FROM gh_links WHERE profile_id=?").get(id), q, seal, unseal, accept, dataDir: opts.dataDir, publicUrl: opts.publicUrl || "https://caldera.social", reserved: TAKEN, byHandle, profile,
     startOwner, memberOf, sameOrigin, allowNewProfile, tooMany, note: (m) => mail.note(m),
@@ -2709,7 +2724,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
       if (req.method === "GET" && p === "/me/city") {   // "your city" from an announcement: caldera.social/@<you>/city.html
         const me = memberOf(req), pr = me ? profile(me) : null;
         res.writeHead(302, { location: pr?.handle ? `/@${pr.handle}/city.html` : "/signin", "cache-control": "no-store" }); return res.end(); }
-      if (/^\/(join(\/go)?|v1\/gate\/ev)$/.test(p) && await JOIN!.route(req, res, url, p)) return;   // the profile-type selector + touchpoint counts
+      if (/^\/(join(\/go)?|go\/join-person|v1\/gate\/ev)$/.test(p) && await JOIN!.route(req, res, url, p)) return;   // the profile-type selector + touchpoint counts
       // crawlers never start OAuth (they ignore robots.txt's /auth/ rule and opened every member's Message gate, 11-02)
       if (/^\/auth\/(github|google)(\/callback)?$/.test(p) && AUTH_CRAWLER_UA.test(String(req.headers["user-agent"] || ""))) { res.writeHead(403, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" }); return res.end("Sign-in needs a browser."); }
       if (/^\/(v1\/page\/claim(\/confirm)?|v1\/home\/connect-(dismiss|click)|v1\/email\/nudge-off|auth\/google(\/callback)?|start(\/confirm)?|settings(\/page|\/photo|\/typed|\/typed\/img|\/obsidian)?|me|join\/(designer|business|developer))$/.test(p) && await EMP!.route(req, res, url, p)) return;   // email pages (falls through for everyone else)   // email pages (falls through for everyone else)

@@ -238,3 +238,15 @@ test("door clicks and form loads with neither a Referer nor Sec-Fetch navigation
   // (Node fetch always sends Sec-Fetch-Mode: cors, so the navigate path is checked live, not here)
   assert.equal(n("door-business"), d0 + 1); assert.equal(n("typed-form"), f0 + 1);
 });
+
+test("join people preview (12-02): nothing with fewer than 2 public members; the click route sends only listed handles", async () => {
+  const before = hub.db.prepare("SELECT COUNT(*) n FROM funnel_events WHERE step='join_preview_shown'").get().n;
+  hub.db.prepare("UPDATE profiles SET manifest=json_set(manifest,'$.body.listed',json('false'))").run();
+  const none = await (await get("/join")).text(); assert.doesNotMatch(none, /class="jp"/);
+  const rows = hub.db.prepare("SELECT id, handle FROM profiles WHERE handle IS NOT NULL LIMIT 3").all();
+  for (const r of rows) hub.db.prepare("UPDATE profiles SET manifest=json_set(manifest,'$.body.listed',json('true')), name=coalesce(nullif(name,''),'Name '||handle), headline=coalesce(nullif(headline,''),'Makes things') WHERE id=?").run(r.id);
+  const j = await get("/go/join-person?h=" + rows[0].handle + "&b=fill&i=1"); assert.equal(j.headers.get("location"), `/@${rows[0].handle}/`);
+  assert.equal((await get("/go/join-person?h=nobody-here&b=fill&i=1")).headers.get("location"), "/join");
+  assert.equal((await get("/go/join-person?h=%2F%2Fevil.test")).headers.get("location"), "/join");
+  void before;
+});
