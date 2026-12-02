@@ -7,6 +7,7 @@
 import { connectSourceCard } from "./homeconnect.js";
 import { peopleCard, pickPeople } from "./homepeople.js";
 import { orpheusHomeCard, orpheusCardDue } from "./homeorpheus.js";
+import { sinceStrip, sinceTarget, type SinceData, type SincePerson } from "./homesince.js";
 import http from "node:http";
 import { TRACK_JS } from "./hookpin.js";
 import { DatabaseSync } from "node:sqlite";
@@ -373,6 +374,7 @@ export function createHub(opts: HubOptions) {
       manifest TEXT, updated TEXT, created TEXT);
     CREATE TABLE IF NOT EXISTS friends (a TEXT, b TEXT, ts TEXT, PRIMARY KEY (a, b));
     CREATE TABLE IF NOT EXISTS signup_via (profile_id TEXT PRIMARY KEY, via TEXT NOT NULL, ts TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS home_visits (profile_id TEXT PRIMARY KEY, last INTEGER NOT NULL, prev INTEGER, dismissed INTEGER);
     CREATE TABLE IF NOT EXISTS orpheus_card (profile_id TEXT PRIMARY KEY, dismissed INTEGER NOT NULL DEFAULT 0, days INTEGER NOT NULL DEFAULT 0, last_day TEXT);
     CREATE TABLE IF NOT EXISTS gravity (sender TEXT, recipient TEXT, ts TEXT, reason TEXT, ask TEXT);
     CREATE TABLE IF NOT EXISTS asks (id TEXT PRIMARY KEY, author TEXT, title TEXT, detail TEXT, bounty INTEGER, tags TEXT,
@@ -533,6 +535,29 @@ export function createHub(opts: HubOptions) {
       words: words(`${pr.headline || ""} ${b.summary || ""}`), groups: new Set<string>((b.groups || []).map((g: any) => String(g))) }; };
   /** People worth meeting: shared topics, languages and groups first, then shared words in the headline, with a nudge for
    *  people who just joined (they have nobody yet) and people active this week. Never friends or pending requests. */
+  /** "Since you were here" (daily feature caldera-since-last-visit, homesince.ts): what changed for a member since the home view
+   *  before this one. A visit = a home view 30 min or more after the last; the first ever visit has nothing to show. */
+  function homeVisit(id: string, t = Date.now()): number | null {
+    const r = q("SELECT last, prev FROM home_visits WHERE profile_id=?").get(id) as any;
+    if (!r) { q("INSERT INTO home_visits (profile_id, last, prev) VALUES (?,?,NULL)").run(id, t); return null; }
+    if (t - r.last >= 30 * 60_000) { q("UPDATE home_visits SET prev=last, last=? WHERE profile_id=?").run(t, id); return r.last; }
+    q("UPDATE home_visits SET last=? WHERE profile_id=?").run(t, id); return r.prev ?? null;
+  }
+  function sinceFor(id: string, since: number): SinceData {
+    const iso = new Date(since).toISOString(), me = profile(id), seen = new Set<string>(), followers: SincePerson[] = [];
+    const person = (pid: string): SincePerson | null => { const p = profile(pid); if (!p?.handle || !listed(p)) return null; const b = body(p); return { handle: p.handle, name: p.name || "", avatar: b.photos?.avatar ? `/@${p.handle}/${String(b.photos.avatar).replace(/^\.?\//, "")}` : null }; };
+    for (const r of q("SELECT owner who, ts FROM friend_intents WHERE target=? AND ts>? UNION ALL SELECT b who, ts FROM friends WHERE a=? AND ts>? ORDER BY ts DESC").all(id, iso, id, iso) as any[]) {
+      if (seen.has(r.who) || r.who === id) continue; seen.add(r.who); const x = person(r.who); if (x) followers.push({ ...x, mutual: areFriends(id, r.who) });
+    }
+    const members: SincePerson[] = [];
+    if (me) for (const p of q("SELECT * FROM profiles WHERE handle IS NOT NULL AND created>? AND id<>? ORDER BY created DESC LIMIT 60").all(iso, id) as any[]) {
+      if (!listed(p) || seen.has(p.id)) continue; let both: { t: string }[] = []; try { both = B.shared(me, p); } catch { /* tags not ready */ }
+      if (!both.length) continue; const x = person(p.id); if (x) members.push({ ...x, tags: both.slice(0, 3).map(t => t.t) });
+    }
+    const city: Record<string, number> = {};
+    for (const r of q("SELECT kind, COUNT(*) n FROM growth_events WHERE profile=? AND ts>? AND (void IS NULL OR void='') GROUP BY kind").all(id, since) as any[]) city[r.kind] = r.n;
+    return { since, followers, members, city };
+  }
   function suggestFor(id: string, n = 3) {
     const me = profile(id); if (!me) return [];
     const skip = new Set<string>([id, ...(q("SELECT b FROM friends WHERE a=?").all(id) as any[]).map(r => r.b)]);
@@ -1061,7 +1086,7 @@ p{color:var(--muted)}ul{padding-left:18px}li{margin:6px 0}.card{border:1px solid
     try { q("DELETE FROM merged_sites WHERE key IN (SELECT key FROM traffic_sites WHERE owner=?)").run(id); } catch { /* no merges yet */ }
     q("DELETE FROM traffic_sites WHERE owner=?").run(id); q("DELETE FROM client_versions WHERE owner=?").run(id); q("DELETE FROM agent_keys WHERE owner=?").run(id); q("DELETE FROM agents WHERE owner=?").run(id);
     q("DELETE FROM owner_private WHERE owner=?").run(id); q("DELETE FROM owner_sessions WHERE owner=?").run(id); q("DELETE FROM owner_links WHERE owner=?").run(id); q("DELETE FROM signin_links WHERE owner=?").run(id); q("DELETE FROM pair_codes WHERE owner=?").run(id);
-    for (const sql of ["DELETE FROM profiles WHERE id=?", "DELETE FROM signup_via WHERE profile_id=?", "DELETE FROM orpheus_card WHERE profile_id=?", "DELETE FROM friends WHERE a=? OR b=?", "DELETE FROM repo_tombstones WHERE a=? OR b=?", "DELETE FROM gh_circle WHERE member=?", "DELETE FROM asks WHERE author=?", "DELETE FROM offers WHERE author=?",
+    for (const sql of ["DELETE FROM profiles WHERE id=?", "DELETE FROM signup_via WHERE profile_id=?", "DELETE FROM orpheus_card WHERE profile_id=?", "DELETE FROM home_visits WHERE profile_id=?", "DELETE FROM friends WHERE a=? OR b=?", "DELETE FROM repo_tombstones WHERE a=? OR b=?", "DELETE FROM gh_circle WHERE member=?", "DELETE FROM asks WHERE author=?", "DELETE FROM offers WHERE author=?",
       "DELETE FROM gravity WHERE sender=? OR recipient=?", "DELETE FROM ledger WHERE who=?", "DELETE FROM envelopes WHERE sender=? OR recipient=?", "DELETE FROM tokens WHERE id=?", "DELETE FROM garden_notes WHERE owner=?", "DELETE FROM garden_links WHERE owner=?", "DELETE FROM kudos WHERE sender=? OR recipient=?", "DELETE FROM friend_intents WHERE owner=? OR target=?",
       // a deleted member gets no more email, and no trace of who invited whom (their inviter keeps the credits earned)
       "DELETE FROM email_subs WHERE owner=?", "DELETE FROM email_suggest WHERE owner=?", "DELETE FROM email_prompt WHERE owner=?", "DELETE FROM referrals WHERE invitee=? OR inviter=?", "DELETE FROM invites_sent WHERE inviter=?"]) {
@@ -2448,6 +2473,10 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
         } catch { /* never break a page */ }
         try {   // "Last night's battle" under the hero (LOOP.md b, homebattle.ts): the same block in every arm of hometest.ts
           const pn = (() => { try { return new URL(req.url || "/", "http://hub").pathname; } catch { return ""; } })();
+          if ((pn === "/" || pn === "/index.html") && out.includes("<!--home-battle-->")) { try {   // "Since you were here" first (homesince.ts)
+            const me = memberOf(req), mp = me ? profile(me) : null;
+            if (mp?.handle) { const since = homeVisit(me!); if (since != null) { const st = sinceStrip(sinceFor(me!, since), mp.handle); if (st.html) { out = out.replace("<!--home-battle-->", () => st.html + "<!--home-battle-->"); FUNNEL.track(req, "since_strip_shown", st.detail); } } }
+          } catch (e: any) { console.error("since strip", e?.message); } }
           if ((pn === "/" || pn === "/index.html") && out.includes("<!--home-battle-->")) { try { const cc = connectSourceCard(EMP?.connectCard(memberOf(req)) || null); if (cc) { out = out.replace("<!--home-battle-->", () => cc + "<!--home-battle-->"); FUNNEL.track(req, "connect_source_card_shown", /Don.t show again/.test(cc) ? "again" : "first"); } } catch (e: any) { console.error("connect card", e?.message); } }
           if ((pn === "/" || pn === "/index.html") && out.includes("<!--home-battle-->")) { try { const me = memberOf(req), mp = me ? profile(me) : null; if (mp) { const ppl = pickPeople(suggestFor(me!, 30), memberKind(me!) || "developer", 3, me + new Date().toISOString().slice(0, 10)); const pc = peopleCard(ppl); if (pc) { out = out.replace("<!--home-battle-->", () => pc + "<!--home-battle-->"); FUNNEL.track(req, "suggest_shown", String(ppl.length)); } } } catch (e: any) { console.error("people card", e?.message); } }
           if ((pn === "/" || pn === "/index.html") && out.includes("<!--home-battle-->") && !out.includes('id="connect-source"')) { try {   // Orpheus strip for developers (homeorpheus.ts)
@@ -2939,6 +2968,10 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
       }
       // a GitHub sign-up, signed in on the web, adds a friend in one tap (the hub holds their key and signs for them)
       // Add friend / Accept from the hub's own pages (cookie + same origin): signed now for GitHub sign-ups, queued for Obsidian
+      if (req.method === "GET" && p === "/go/since") {   // a tap on a "Since you were here" row: counted, then the page
+        const l = String(url.searchParams.get("l") || ""); FUNNEL.track(req, "since_strip_click", /^[fcm]$/.test(l) ? l : "?");
+        res.writeHead(302, { location: sinceTarget(String(url.searchParams.get("to") || "")), "cache-control": "no-store", "x-robots-tag": "noindex" }); res.end(); return;
+      }
       if (req.method === "POST" && p === "/v1/home/orpheus-dismiss") {   // "Not now" on the Orpheus strip: hidden for good
         if (!sameOrigin(req)) return json(res, 403, { error: "wrong origin" });
         const me = memberOf(req); if (!me) return json(res, 401, { error: "Sign in first." });
