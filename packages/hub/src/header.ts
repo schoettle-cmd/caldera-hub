@@ -110,6 +110,7 @@ font:500 15px/1.2 'IBM Plex Sans','Helvetica Neue',Arial,sans-serif;color:var(--
 .ch-pop{position:absolute;right:0;top:calc(100% + 8px);z-index:90;min-width:260px;background:var(--ch-pop);border:1px solid var(--ch-pop-line);border-radius:14px;box-shadow:0 16px 40px rgba(0,0,0,.5);padding:6px;display:flex;flex-direction:column;gap:1px}
 .ch-pop a.ch-mi{display:flex;align-items:center;gap:10px;min-height:38px;padding:0 10px;border-radius:8px;color:var(--ch-text);font-size:14px}.ch-pop a.ch-mi:hover{background:#26232F;color:var(--ch-strong)}
 .ch-pop .ch-sep{height:1px;margin:4px 6px;background:var(--ch-line)}
+.ch-pop a.ch-xp{align-items:flex-start;min-height:52px;padding:8px 10px;line-height:1.3}.ch-pop a.ch-xp>svg{flex:none;margin-top:2px;color:var(--ch-muted)}.ch-xp span{display:block;max-width:220px;min-width:0}.ch-xp small{display:block;margin-bottom:2px;font-size:12px;color:var(--ch-muted)}.ch-pop a.ch-xp:hover small{color:var(--ch-dim)}
 .ch-who{display:flex;align-items:center;gap:10px;padding:10px}.ch-who .ch-av{width:40px;height:40px}.ch-who b{display:block;color:var(--ch-strong)}.ch-who span{color:var(--ch-muted);font:500 12px 'IBM Plex Mono',ui-monospace,monospace}
 .ch-conn{display:flex;gap:14px;padding:0 10px 8px;color:var(--ch-muted);font-size:12.5px}.ch-conn i{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px;vertical-align:1px}
 .ch-note{padding:2px 10px 8px;color:var(--ch-muted);font-size:12px;line-height:1.4}
@@ -273,6 +274,8 @@ export function appHeader(o: HeaderOpts): string {
     + mi("bell", "Alerts", `${hub}/alerts`)
     + mi("downloads", "Downloads", `${hub}/downloads`)
     + mi("guide", "Guide", `${hub}/guide`)
+    // Human Architecture cross-promo (Growth Engine HA order 12-03, rule 18 a; Opus design ha-menu/DESIGN.md): a sister product, quiet, new tab, no "free"
+    + `<div class="ch-sep"></div><a class="ch-mi ch-xp" href="https://humanarchitecture.ai/r/caldera/account" target="_blank" rel="noopener">${icon("ext", 17)}<span><small>Human Architecture</small>Take the personality and compatibility quiz</span></a>`
     + `<div class="ch-sep"></div>` + mi("out", "Sign out", `${hub}/signout?h=${encodeURIComponent(v.handle)}`, ' style="color:var(--ch-muted)"')
     + `</div></details>`;
   const items = (o.items || []).join("");
