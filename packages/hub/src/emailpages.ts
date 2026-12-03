@@ -125,6 +125,8 @@ export interface EmailCtx {
   note: (m: { to: string; subject: string; title: string; html: string; text: string; headers?: Record<string, string>; src?: string }) => Promise<boolean>;
   page: (res: http.ServerResponse, status: number, title: string, body: string) => void;
   hasFollower: (id: string) => boolean;
+  /** "Show me on my city's page" (citypage.ts): the Settings form and its save */
+  cityPref?: { form: (owner: string) => string; set: (owner: string, place: string, on: boolean, req?: any) => string | null };
   /** remember the confirmed address so message alerts and the daily summary can reach them */
   rememberEmail: (owner: string, email: string) => void;
   /** count a sign-up funnel step (funnel.ts) */
@@ -306,7 +308,7 @@ ${pr.kind ? "" : `<section class="card" id="update"><h2>What's new? Update your 
 `}<section class="card" id="photo"><h2>Your photo</h2><div class="row" style="align-items:center;gap:14px">${photoOf(acct.profile_id) ? `<img src="/@${esc(acct.handle)}/img/photo.${photoOf(acct.profile_id)!.ext}?v=${Date.now()}" alt="" width="64" height="64" style="border-radius:50%;object-fit:cover;border:1px solid var(--line)">` : ""}
 <label class="btn small" style="cursor:pointer">${photoOf(acct.profile_id) ? "Replace photo" : "Upload a photo"}<input type="file" accept="image/jpeg,image/png,image/webp" id="ph-in" style="display:none"></label><span class="mut" id="ph-st">JPG, PNG or WebP, up to 3 MB. Shows on your page and next to your messages.</span></div>
 <script>(function(){var i=document.getElementById('ph-in'),st=document.getElementById('ph-st');i.addEventListener('change',function(){var f=i.files&&i.files[0];if(!f)return;if(f.size>3*1024*1024){st.textContent='That image is over 3 MB.';return;}st.textContent='Uploading\u2026';var r=new FileReader();r.onload=function(){fetch('/settings/photo',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({data:String(r.result).split(',')[1]})}).then(function(x){return x.json()}).then(function(j){if(j.ok){location.href='/settings?photo=1#photo'}else st.textContent=j.error||'Upload failed.'}).catch(function(){st.textContent='Upload failed.'})};r.readAsDataURL(f)})})();</script></section>
-<section class="card"><h2>Weekly reminder</h2><form method="post" action="/settings/page"><input type="hidden" name="do" value="nudge"><label><input type="checkbox" name="on" ${acct.nudge_off ? "" : "checked"} onchange="this.form.submit()"> Email me the update prompt when I haven't updated in a week</label></form></section>
+${c.cityPref ? c.cityPref.form(acct.profile_id) : ""}<section class="card"><h2>Weekly reminder</h2><form method="post" action="/settings/page"><input type="hidden" name="do" value="nudge"><label><input type="checkbox" name="on" ${acct.nudge_off ? "" : "checked"} onchange="this.form.submit()"> Email me the update prompt when I haven't updated in a week</label></form></section>
 <section class="card"><h2>Make your city live</h2><p class="mut">Got a website? Put its line in your site's shared layout (or ask your AI to) and real visitors walk into that project's building as they arrive. Call <code>caldera('signup')</code> when someone signs up and the building lights up.</p>
 ${(q("SELECT key, project FROM traffic_sites WHERE owner=? ORDER BY project").all(acct.profile_id) as any[]).map(x => `<p class="mut" style="margin:10px 0 2px"><b>${esc(x.project)}</b></p><pre id="s-${esc(x.key)}">${esc(trackTag(pub, x.key))}</pre><button type="button" class="btn small ghost" data-copy="s-${esc(x.key)}">Copy</button>`).join("") || `<p class="mut">Add a project in an update and its snippet appears here.</p>`}
 ${obsCard ? "" : `<p class="mut" style="margin-top:12px">Use GitHub or Obsidian? Connecting them later fills your city from your real work.</p>`}</section>${obsCard ? `
@@ -716,6 +718,7 @@ ${(o => o ? `${SETTINGS_CSS}<div class="conn" id="connections">${fleetSettingsRo
         if (!f.get("sure")) { settingsPage(res, acct, "Tick \"I'm sure\" to delete."); return true; }
         c.eraseProfile(acct.profile_id); erase(acct.profile_id);
         c.page(res, 200, "Deleted", `${STYLE}<main class="ep"><h1>Your page is deleted</h1><p class="lede">Your page, city and data are gone, and we've forgotten your email.</p></main>`); return true; }
+      if (act === "city" && c.cityPref) { const m = c.cityPref.set(acct.profile_id, String(f.get("place") || ""), f.get("show") === "1", req) || "Saved."; settingsPage(res, acct, "ok:" + m); return true; }
       if (act === "nudge") { q("UPDATE email_accounts SET nudge_off=? WHERE profile_id=?").run(f.get("on") ? 0 : 1, acct.profile_id); settingsPage(res, q("SELECT * FROM email_accounts WHERE profile_id=?").get(acct.profile_id), f.get("on") ? "ok:Weekly reminder is on." : "ok:Weekly reminder is off."); return true; }
       if (c.tooMany("emailupdate:" + acct.profile_id, 30)) { settingsPage(res, acct, "That's a lot of updates for one hour."); return true; }
       const up = parseProfile(String(f.get("text") || ""));

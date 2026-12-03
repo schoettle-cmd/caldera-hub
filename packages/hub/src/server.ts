@@ -7,6 +7,7 @@
 import { connectSourceCard } from "./homeconnect.js";
 import { peopleCard, pickPeople } from "./homepeople.js";
 import { p3Card, p3Chips, p3Parse } from "./homeprofile3.js";
+import { cySlug, cyCities, cyRef, cyMain, cyHead, type CyMember } from "./citypage.js";
 import { orpheusHomeCard, orpheusCardDue } from "./homeorpheus.js";
 import { sinceStrip, sinceTarget, type SinceData, type SincePerson } from "./homesince.js";
 import type { JpPerson } from "./joinpeople.js";
@@ -18,7 +19,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { rekeyOld, ID_KEEP_DAYS } from "./rekey";
 import * as C from "@caldera/core";
-import { github } from "./github";
+import { github, cityForm } from "./github";
 import { connDots, type Conn } from "./settings";
 import { alertsStore, bellHtml, type PostAlert, type Audience } from "./alerts";
 import { appHeader, currentFor, swapHeader, swapFooter, setSiteFooter, HEADER_MARK, type HeaderItem, type HeaderViewer } from "./header";
@@ -452,6 +453,7 @@ export function createHub(opts: HubOptions) {
   // how two people became friends: request (accepted), invite (accepted request from an invitee), founder (the welcome
   // friendship every new profile gets), repo (both work on the same public GitHub repo; why = owner/repo)
   try { db.exec("ALTER TABLE traffic ADD COLUMN host TEXT"); } catch { /* already there */ }
+  try { db.exec("ALTER TABLE profile3 ADD COLUMN city_optin INTEGER NOT NULL DEFAULT 0"); } catch { /* already there */ }   // "Show me on my city's page" (citypage.ts), default off
   try { db.exec("ALTER TABLE agents ADD COLUMN d TEXT"); } catch { /* already there */ }   // the agent's district, resolved when it reports   // which of the district's sites was visited
   for (const col of ["kind TEXT DEFAULT 'request'", "why TEXT"]) { try { db.exec(`ALTER TABLE friends ADD COLUMN ${col}`); } catch { /* already there */ } }
   if (!db.prepare("SELECT 1 FROM friend_meta WHERE k='kinds_v1'").get()) {   // one-time backfill of kinds for rows made before they existed
@@ -608,6 +610,21 @@ export function createHub(opts: HubOptions) {
     const k = memberKind(p.id) || "developer", kind = (k === "designer" || k === "business" ? k : "developer") as JpPerson["kind"];
     let tags: string[] = []; try { tags = [...interests(p).topics].slice(0, 2); } catch { /* none */ }
     return { handle: p.handle, name: String(p.name || "").trim(), headline: String(p.headline || "").trim(), kind, avatar: b.photos?.avatar ? `/@${p.handle}/${String(b.photos.avatar).replace(/^\.?\//, "")}` : null, tags, week: weekScore(p.manifest) || 0, updated: String(p.updated || p.created || ""), friendOf };
+  }
+  /** City pages (citypage.ts): members who ticked "Show me on my city's page", with a public, searchable page. Read on each request, so an untick drops at once. */
+  /** "Show me on my city's page" (citypage.ts), for both Settings pages (GitHub/Obsidian and email/Google members) */
+  const CITY_PREF = { get: (o: string) => { const r = q("SELECT place, city_optin FROM profile3 WHERE profile_id=?").get(o) as any; return { place: String(r?.place || ""), on: !!r?.city_optin }; },
+    set: (o: string, place: string, on: boolean, req?: any) => { const pl = String(place || "").trim().replace(/\s+/g, " ").slice(0, 60), yes = on && !!pl;
+      q("INSERT INTO profile3 (profile_id, place, city_optin, skipped) VALUES (?,?,?,1) ON CONFLICT(profile_id) DO UPDATE SET place=excluded.place, city_optin=excluded.city_optin").run(o, pl, yes ? 1 : 0);
+      if (yes && req) FUNNEL.track(req, "city_optin_saved", "settings:" + cySlug(pl));
+      return yes ? "Saved. You're on your city's page once 3 or more members there tick the box." : on && !pl ? "Add a place to be listed on a city page." : "Saved. You're not on a city page."; } };
+  function cyMembers(): CyMember[] {
+    const rows = q("SELECT p3.profile_id, p3.place, p3.build, pr.* FROM profile3 p3 JOIN profiles pr ON pr.id=p3.profile_id WHERE p3.city_optin=1 AND p3.place<>''").all() as any[];
+    const out: CyMember[] = [];
+    for (const r of rows) { try { if (!searchable(r) || modOf(r.handle, r.id)) continue; const j = jpPerson(r); if (!j) continue;
+      let build: string[] = []; try { build = JSON.parse(r.build || "[]"); } catch { /* none */ }
+      out.push({ id: r.id, handle: j.handle, name: j.name, headline: j.headline, place: String(r.place), build, kind: j.kind, avatar: j.avatar, updated: j.updated }); } catch { /* skip */ } }
+    return out.sort((a, b) => String(b.updated || "").localeCompare(String(a.updated || "")));
   }
   function joinPreviewPool(from: string): { all: JpPerson[]; inviterFriends: JpPerson[] } {
     if (!jpCache || Date.now() - jpCache.at > 3600_000) jpCache = { at: Date.now(), all: (q("SELECT * FROM profiles WHERE handle IS NOT NULL").all() as any[]).map(p => jpPerson(p)).filter(Boolean) as JpPerson[] };
@@ -1943,7 +1960,7 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
     // Settings > Activity (LOOP e): the season in progress (battle.ts season(); 42 days back when the battles are off)
     activity: GROWTH ? (id => GROWTH.store.activity(id, BATTLE ? BATTLE.seasonStart() : Date.now() - WAR.seasonDays * DAY)) : undefined, firstValue: (o) => FLOWS.firstValue(o), listings: () => LISTINGS, track: (req, step, detail, owner) => { FUNNEL.track(req, step, detail); if (step === "created") JOIN?.signup(req);
     if (step === "click") { let u: URL | undefined; try { u = new URL(req.url || "/", "http://x"); } catch { /* none */ } FLOWS.start(req, "github", doorOf(req, u)); } else if (step === "fail") FLOWS.fail(req, "github"); else if (step === "signin" || step === "created") { FLOWS.ok(req, "github", owner, step === "created"); if (step === "created") FLOWS.firstValue(owner); }
-    const a = AUTH_OF[step]; if (a) FUNNEL.track(req, a, step === "fail" ? detail : "github"); }, accountOk: ext.githubAccountOk, privateMode: PM, searchPref: { on: searchable, set: (o: string, on: boolean) => q("INSERT OR REPLACE INTO search_prefs VALUES (?,?,?)").run(o, on ? 1 : 0, now()) }, q, seal, unseal, accept, erase, dataDir: opts.dataDir, publicUrl: opts.publicUrl || "https://caldera.social", privateUrl: opts.privateUrl,
+    const a = AUTH_OF[step]; if (a) FUNNEL.track(req, a, step === "fail" ? detail : "github"); }, accountOk: ext.githubAccountOk, privateMode: PM, searchPref: { on: searchable, set: (o: string, on: boolean) => q("INSERT OR REPLACE INTO search_prefs VALUES (?,?,?)").run(o, on ? 1 : 0, now()) }, cityPref: CITY_PREF, q, seal, unseal, accept, erase, dataDir: opts.dataDir, publicUrl: opts.publicUrl || "https://caldera.social", privateUrl: opts.privateUrl,
     json, readBody, allowNewProfile, byHandle, reserved: TAKEN, fetch: opts.githubFetch,
     verifyPublicCity: (id: string, login: string) => !!EMP?.verifyPublicCity(id, login), republishEmail: (id: string) => EMP?.republish(id), connectEmailGitHub: async (id: string, login: string) => !!(await EMP?.connectGitHub(id, login)), emailPageHandle: (id: string) => EMP?.handleOf(id) || null, merge: (from: string, into: string, reason: string) => mergeProfiles(from, into, reason), memberByEmail: (e: string) => memberByEmail(e), freshenMs: opts.githubFetch ? 0 : undefined,
     siteNav: () => siteHeader(),
@@ -2572,7 +2589,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
   const emailPage = (res: http.ServerResponse, status: number, title: string, body: string) => { res.writeHead(status, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" });
     res.end(navify(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title} - Caldera</title><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono&display=swap"></head><body>${body}</body></html>`)); };
   JOIN = joinModule({ listedHandle: h => { const p = byHandle(h); return p?.handle && listed(p) && !modOf(p.handle, p.id) ? p.handle : null; }, preview: from => joinPreviewPool(from), googleFirst: (u) => !!EMP?.googleFirst(u), googleOn: () => !!EMP?.googleOn(), q, ipOf, page: emailPage, memberOf, byHandle, track: (req, step, detail) => FUNNEL.track(req, step as any, detail), devArm: (req) => { const v = FUNNEL.vid(req); return v ? devArm(v) : null; } });
-  EMP = emailPages({ tie: (o, at) => { const t = TIE.take(o, at); if (!t) return ""; const x = tieW(); return tieCard(tieHref("first_value", x.camp), t.counted, at, x.w); },
+  EMP = emailPages({ cityPref: { form: (o: string) => cityForm(CITY_PREF.get(o), "/settings/page"), set: CITY_PREF.set }, tie: (o, at) => { const t = TIE.take(o, at); if (!t) return ""; const x = tieW(); return tieCard(tieHref("first_value", x.camp), t.counted, at, x.w); },
     orpheus: o => { const pr = profile(o); if (!pr?.handle) return null; const f = ORPH.fleetOf(o); return { handle: pr.handle, fleet: f ? { founding: f.founding } : null }; }, asRemember: (r, e) => AS.remember(r, e), flows: { start: (r, m, d) => FLOWS.start(r, m, d), fail: (r, m) => FLOWS.fail(r, m), ok: (r, m, o, cr) => FLOWS.ok(r, m, o, cr), firstValue: (o) => FLOWS.firstValue(o), door: (r, u) => doorOf(r, u) }, googleFetch: (opts.githubFetch || fetch) as typeof fetch, ghRead: (l, r) => GHP.get(l, r ?? null) as any, ghMember: (l) => memberOfLogin(l), ghVerified: (id) => !!q("SELECT 1 FROM gh_links WHERE profile_id=?").get(id), q, seal, unseal, accept, dataDir: opts.dataDir, publicUrl: opts.publicUrl || "https://caldera.social", reserved: TAKEN, byHandle, profile,
     startOwner, memberOf, sameOrigin, allowNewProfile, tooMany, note: (m) => mail.note(m),
     page: emailPage,
@@ -2817,12 +2834,20 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
         if (ma && (req.method === "GET" || req.method === "HEAD") && !byHandle(ma[1])) { const al = aliasOf(ma[1]), to = al ? profile(al.id) : null;
           if (to?.handle && to.handle !== ma[1]) { res.writeHead(302, { location: `/@${to.handle}${ma[2] || "/"}${url.search}`, "cache-control": "no-cache" }); return res.end(); } } }
       { const mb = p.match(/^\/@([a-z0-9-]+)\/badge\.svg$/); if (req.method === "GET" && mb) { await GHP.memberBadge(res, mb[1], url.searchParams.get("style") === "card" ? "card" : "flat"); return; } }
+      { const mc = p.match(/^\/city\/([a-z0-9][a-z0-9-]{0,58})\/?$/); if (req.method === "GET" && mc) {   // public city page (citypage.ts): only at 3+ opted-in members, else the plain 404
+        const all = cyMembers(), c = cyCities(all).find(x => x.slug === mc[1]);
+        if (!c) { res.writeHead(404, { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache", "x-robots-tag": "noindex" }); return res.end(notFoundPage()); }
+        const me = memberOf(req); let unlisted = false;
+        if (me && !c.members.some(m => m.id === me)) { const a3 = p3Of(me); unlisted = !!a3?.place && cySlug(a3.place) === c.slug; }
+        FUNNEL.track(req, "city_landing", `${c.slug}:${cyRef(req.headers.referer, String(req.headers.host || "").split(":")[0])}${me ? ":member" : ""}`);
+        const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><link rel="icon" href="/favicon.svg" type="image/svg+xml">${cyHead(c, PUB())}</head><body>${siteHeader("/people")}${cyMain(c, { signedIn: !!me, viewerUnlisted: unlisted })}<footer class="footer"></footer></body></html>`;
+        res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" }); return res.end(navify(html, "/people")); } }
       // every indexable member page and city, for search engines (robots.txt points here)
       if (req.method === "GET" && p === "/sitemap-profiles.xml") {
         const rows = (q("SELECT * FROM profiles WHERE handle IS NOT NULL ORDER BY updated DESC").all() as any[]).filter(searchable);
         const u = (loc: string, mod: string) => `<url><loc>${loc}</loc><lastmod>${String(mod || now()).slice(0, 10)}</lastmod></url>`;
         res.writeHead(200, { "content-type": "application/xml; charset=utf-8", "cache-control": "public, max-age=3600" });
-        return res.end(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${GH_SITEMAP.map(l => u(`${PUB()}/gh/${l}`, now())).join("")}${rows.map(r => u(`${PUB()}/@${r.handle}/`, r.updated) + (cityOf(r.handle)?.buildings ? u(`${PUB()}/@${r.handle}/city.html`, r.updated) : "")).join("")}</urlset>\n`);
+        return res.end(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${GH_SITEMAP.map(l => u(`${PUB()}/gh/${l}`, now())).join("")}${rows.map(r => u(`${PUB()}/@${r.handle}/`, r.updated) + (cityOf(r.handle)?.buildings ? u(`${PUB()}/@${r.handle}/city.html`, r.updated) : "")).join("")}${(() => { try { return cyCities(cyMembers()).map(c => u(`${PUB()}/city/${c.slug}`, c.members.map(m => String(m.updated || "")).sort().pop() || now())).join(""); } catch { return ""; } })()}</urlset>\n`);
       }
       if (req.method === "GET" && p === "/world/preview.png") { const png = await worldPreview(); res.writeHead(200, { "content-type": "image/png", "cache-control": "public, max-age=600" }); return res.end(png); }
       const m0 = p.match(/^\/watch\/@([a-z0-9-]+)\/?$/);
@@ -3058,12 +3083,13 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
           if (wantsJson) { res.writeHead(204); res.end(); return; } res.writeHead(303, { location: "/" }); res.end(); return;
         }
         let raw = ""; for await (const c of req) { raw += c; if (raw.length > 4000) break; }
-        const f = new URLSearchParams(raw), r = p3Parse({ build: f.get("build") || "", place: f.get("place") || "", meet: f.getAll("meet[]") });
+        const f = new URLSearchParams(raw), r = p3Parse({ build: f.get("build") || "", place: f.get("place") || "", meet: f.getAll("meet[]"), show: f.get("show") });
         if ("error" in r) { if (wantsJson) return json(res, 200, { ok: false, error: r.error }); res.writeHead(303, { location: "/?p3err=" + r.error }); res.end(); return; }
         const a = r.ok;
-        q("INSERT INTO profile3 (profile_id, build, place, meet, skipped, saved) VALUES (?,?,?,?,0,?) ON CONFLICT(profile_id) DO UPDATE SET build=excluded.build, place=excluded.place, meet=excluded.meet, saved=excluded.saved")
-          .run(me, JSON.stringify(a.build), a.place, JSON.stringify(a.meet), new Date().toISOString());
-        FUNNEL.track(req, "profile3_saved", [a.build.length ? "b" : "", a.place ? "c" : "", a.meet.length ? "m" : ""].filter(Boolean).join(","));
+        q("INSERT INTO profile3 (profile_id, build, place, meet, skipped, saved, city_optin) VALUES (?,?,?,?,0,?,?) ON CONFLICT(profile_id) DO UPDATE SET build=excluded.build, place=excluded.place, meet=excluded.meet, saved=excluded.saved, city_optin=excluded.city_optin")
+          .run(me, JSON.stringify(a.build), a.place, JSON.stringify(a.meet), new Date().toISOString(), a.city ? 1 : 0);
+        if (a.city) FUNNEL.track(req, "city_optin_saved", "card:" + cySlug(a.place));
+        FUNNEL.track(req, "profile3_saved", [a.build.length ? "b" : "", a.place ? "c" : "", a.meet.length ? "m" : "", a.city ? "s" : ""].filter(Boolean).join(","));
         if (wantsJson) return json(res, 200, { ok: true }); res.writeHead(303, { location: "/" }); res.end(); return;
       }
       if (req.method === "POST" && p === "/v1/home/orpheus-dismiss") {   // "Not now" on the Orpheus strip: hidden for good

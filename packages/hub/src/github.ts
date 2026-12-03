@@ -62,6 +62,8 @@ export interface GhCtx {
   /** how private repos show on a member's public city (privatemode.ts) */
   /** search engines: may this member's page be indexed (listed members, after the notice period), and their choice */
   searchPref?: { on: (pr: any) => boolean; set: (owner: string, on: boolean) => void };
+  /** "Show me on my city's page" (citypage.ts): the place answer and the opt-in, default off */
+  cityPref?: { get: (owner: string) => { place: string; on: boolean }; set: (owner: string, place: string, on: boolean, req?: any) => string | null };
   privateMode?: { modeFor: (pr: any) => "show" | "anonymous" | "hidden" | "named"; chosen: (pr: any) => string | undefined; set: (owner: string, mode: unknown) => boolean; since: string };
   /** one person, one profile: fold a GitHub sign-up page into the profile its GitHub account was just linked to */
   merge?: (fromId: string, intoId: string, reason: string) => unknown;
@@ -75,6 +77,15 @@ export interface EmailHooks { status: (owner: string) => { email: string; confir
   suggest?: (owner: string, email: string, verified: boolean, source: string) => void; promptFor?: (owner: string) => { suggestion: { email: string; verified: boolean } | null } | null; dismissPrompt?: (owner: string) => void }
 const GROUP = /^[a-z0-9][a-z0-9-]{1,29}$/;
 /** Settings > Privacy: how private repos show on the public city (one form, both kinds of member). */
+export function cityForm(c: { place: string; on: boolean }, action = ""): string {
+  const e = (v: string) => v.replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]!));
+  return `<form method="post"${action ? ` action="${action}"` : ""} class="card" id="city-page"><input type="hidden" name="do" value="city"><b>Where you're based</b>
+<p class="mut" style="margin:4px 0 10px">A city or region. Members based in the same place may see it in their suggestions. It goes on a public page only if you tick the box below.</p>
+<input type="text" name="place" value="${e(c.place)}" maxlength="60" autocomplete="address-level2" placeholder="e.g. Berlin" aria-label="Where you're based" style="box-sizing:border-box;width:100%;max-width:360px;min-height:44px">
+<label style="display:flex;align-items:center;gap:10px;min-height:44px;margin-top:8px"><input type="checkbox" name="show" value="1" ${c.on ? "checked" : ""}> Show me on my city's page</label>
+<p class="mut" style="margin:0">Anyone can see that page. It lists only members who tick this box, and only once 3 or more in your city do.</p>
+<div class="row" style="margin-top:12px"><button class="btn small" type="submit">Save</button></div></form>`;
+}
 function searchForm(on: boolean): string {
   return `<form method="post" class="card" id="search-engines"><input type="hidden" name="do" value="search"><b>Search engines and AI assistants</b>
 <p class="mut" style="margin:4px 0 10px">Let Google, Bing, ChatGPT, Claude and Perplexity find and cite your public page and city (only while you're listed in People). Your private view and anything not already public are never indexed.</p>
@@ -559,7 +570,7 @@ ${sectionHead("privacy", "Privacy")}<div class="card"><b>&#128274; What Caldera 
 <label><input type="checkbox" name="listed" ${edits.listed === false ? "" : "checked"}> Show me in the <a href="/people">People</a> directory and on the World map</label>
 <label><input type="checkbox" name="autoConnectRepos" ${edits.autoConnectRepos === false ? "" : "checked"}> Connect me automatically with people I know from GitHub (shared repos, mutual follows)</label>
 <div class="row" style="margin-top:12px"><button class="btn small" type="submit">Save</button></div></form>
-${ctx.privateMode && pr ? privateReposForm(ctx.privateMode.modeFor(pr), !!ctx.privateMode.chosen(pr)) : ""}${ctx.searchPref && pr ? searchForm(ctx.searchPref.on(pr)) : ""}
+${ctx.privateMode && pr ? privateReposForm(ctx.privateMode.modeFor(pr), !!ctx.privateMode.chosen(pr)) : ""}${ctx.searchPref && pr ? searchForm(ctx.searchPref.on(pr)) : ""}${ctx.cityPref ? cityForm(ctx.cityPref.get(a.profile_id)) : ""}
 ${sectionHead("account", "Account")}<div class="card danger-zone"><div class="row" style="justify-content:space-between"><form method="post"><input type="hidden" name="do" value="logout"><button class="btn small ghost" type="submit">Sign out</button></form>
 <form method="post" onsubmit="return this.querySelector('[name=sure]').checked"><input type="hidden" name="do" value="delete"><label class="mut" style="display:inline"><input type="checkbox" name="sure"> I'm sure</label> <button class="btn small ghost danger" type="submit">Delete my Caldera profile</button></form></div>
 <p class="mut" style="margin-top:8px">Deleting removes your page, city and data, and revokes Caldera's access to your GitHub.</p></div>`, ctx.owner?.bar?.(a.profile_id) || "");
@@ -596,7 +607,7 @@ ${sectionHead("page", "Your page", "Edited from Obsidian (<code>Caldera/profile.
 ${(() => { const t = C.editPrompt({ hubUrl: pub, handle }); return `<pre id="pr-edit" style="max-height:120px">${esc(t)}</pre><button class="btn small" type="button" data-copy-text="pr-edit">Copy prompt for my AI</button>`; })()}</div>
 ${sectionHead("people", "People")}${growthCards({ profile_id: owner, handle }, {})}
 ${activitySection(owner)}${sectionHead("notifications", "Notifications")}${emailCard({ profile_id: owner, handle }, {})}${ctx.battleSettings?.(owner) || ""}
-${sectionHead("privacy", "Privacy", "Set in Obsidian: Settings &rarr; Caldera, or in <code>Caldera/profile.md</code>.")}<div class="card">${yes(b.listed !== false, "Listed in People and on the World map")}${yes(b.showViews !== false, "View count shown on your page")}${yes(b.autoConnectGithub !== false && b.autoConnectRepos !== false, "Connect automatically with people you know from GitHub")}</div>${ctx.privateMode ? privateReposForm(ctx.privateMode.modeFor(pr), !!ctx.privateMode.chosen(pr)) : ""}${ctx.searchPref ? searchForm(ctx.searchPref.on(pr)) : ""}
+${sectionHead("privacy", "Privacy", "Set in Obsidian: Settings &rarr; Caldera, or in <code>Caldera/profile.md</code>.")}<div class="card">${yes(b.listed !== false, "Listed in People and on the World map")}${yes(b.showViews !== false, "View count shown on your page")}${yes(b.autoConnectGithub !== false && b.autoConnectRepos !== false, "Connect automatically with people you know from GitHub")}</div>${ctx.privateMode ? privateReposForm(ctx.privateMode.modeFor(pr), !!ctx.privateMode.chosen(pr)) : ""}${ctx.searchPref ? searchForm(ctx.searchPref.on(pr)) : ""}${ctx.cityPref ? cityForm(ctx.cityPref.get(owner)) : ""}
 ${sectionHead("account", "Account")}<div class="card danger-zone"><a class="btn small ghost" href="/signout?h=${encodeURIComponent(handle)}">Sign out of this browser</a>
 <p class="mut" style="margin-top:10px">To delete your Caldera profile, run <b>Caldera: Delete my profile from the hub</b> in Obsidian. Your vault is never touched.</p></div>`, ctx.owner?.bar?.(owner) || "");
   }
@@ -964,6 +975,7 @@ ${sug.length ? `<p style="margin:.8em 0 .3em">People you might know:</p>${sug.ma
         if (act === "email-dismiss" && ctx.social?.email) { ctx.social.email.dismissPrompt?.(me); pre = "No problem. You can turn on the daily summary any time under Notifications."; }
         if (act === "private-repos" && ctx.privateMode) pre = ctx.privateMode.set(me, f.get("mode")) ? "Saved. Your public city follows it right away (your private view still shows everything)." : "Pick one of the three options.";
         if (act === "search" && ctx.searchPref) { ctx.searchPref.set(me, !!f.get("on")); pre = f.get("on") ? "Saved. Search engines and AI assistants can find your page." : "Saved. Your page asks search engines not to index it."; }
+        if (act === "city" && ctx.cityPref) pre = esc(ctx.cityPref.set(me, f.get("place") || "", f.get("show") === "1", req) || "Saved.");
         vaultPage(res, q("SELECT * FROM profiles WHERE id=?").get(me), pre); return true;
       }
       const acct = who.acct;
@@ -1001,6 +1013,7 @@ ${sug.length ? `<p style="margin:.8em 0 .3em">People you might know:</p>${sug.ma
         }
         if (act === "private-repos" && ctx.privateMode) ctx.privateMode.set(acct.profile_id, f.get("mode"));
         if (act === "search" && ctx.searchPref) ctx.searchPref.set(acct.profile_id, !!f.get("on"));
+        if (act === "city" && ctx.cityPref) ctx.cityPref.set(acct.profile_id, f.get("place") || "", f.get("show") === "1", req);
         if (act === "privacy") { const prev = JSON.parse(acct.edits || "{}"); q("UPDATE gh_accounts SET edits=? WHERE gh_id=?").run(JSON.stringify({ ...prev, listed: f.get("listed") === "on", autoConnectRepos: f.get("autoConnectRepos") === "on" }), acct.gh_id); }
         if (act === "remove-banner") { for (const ext of ["jpg", "png", "webp"]) fs.rmSync(path.join(upDir(acct.gh_id), `banner.${ext}`), { force: true }); }
         let claimCode = "";

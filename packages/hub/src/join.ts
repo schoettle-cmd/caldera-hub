@@ -15,7 +15,7 @@ import { BOT_UA, funnelDay } from "./funnel";
 
 /** every touchpoint we place; anything else is ignored */
 export const TOUCHPOINTS = ["header", "home-designer", "home-business", "home", "profile-blur", "follow", "message", "kudos", "comment", "reply", "help", "post", "join",
-  "gift", "invite", "people-blur", "bar-feed", "bar-people", "bar-world", "bar-city", "bar-gardens", "bar-group", "world-card", "people-cta", "link-messages", "link-install", "link-github", "messages", "signin-page", "battle", "replay_end", "direct"] as const;   // battle: the home battle block; replay_end: the end of the battle replay (11-27)
+  "gift", "invite", "people-blur", "bar-feed", "bar-people", "bar-world", "bar-city", "bar-gardens", "bar-group", "world-card", "people-cta", "link-messages", "link-install", "link-github", "messages", "signin-page", "battle", "replay_end", "city-page", "direct"] as const;   // battle: the home battle block; replay_end: the end of the battle replay (11-27)
 export const okTp = (v: unknown) => (TOUCHPOINTS as readonly string[]).includes(String(v)) ? String(v) : "";
 export const EVENTS = ["shown", "click", "door", "signup"] as const;
 export type Door = "google" | "code" | "obsidian" | "designer" | "business" | "email";

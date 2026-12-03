@@ -34,7 +34,9 @@ const { p3Parse, p3Chips, p3Card } = await mod("homeprofile3.ts");
 const post = (b, p, cookie, body, json = true) => fetch(b.base + p, { method: "POST", redirect: "manual", headers: { "user-agent": UA, cookie, origin: b.pub, "content-type": "application/x-www-form-urlencoded", ...(json ? { accept: "application/json" } : {}) }, body });
 
 test("parse, chips and card words", () => {
-  assert.deepEqual(p3Parse({ build: " Rust, rust ,AI agents,", place: "  Berlin  ", meet: ["designer", "x"] }), { ok: { build: ["rust", "ai agents"], place: "Berlin", meet: ["designer"] } });
+  assert.deepEqual(p3Parse({ build: " Rust, rust ,AI agents,", place: "  Berlin  ", meet: ["designer", "x"] }), { ok: { build: ["rust", "ai agents"], place: "Berlin", meet: ["designer"], city: false } });
+  assert.equal(p3Parse({ place: "Austin", show: "1" }).ok.city, true); assert.equal(p3Parse({ build: "rust", show: "1" }).ok.city, false);   // the opt-in needs a place
+  assert.deepEqual(p3Parse({ show: "1" }), { error: "empty" });
   assert.deepEqual(p3Parse({}), { error: "empty" }); assert.deepEqual(p3Parse({ build: "a,b,c,d,e,f" }), { error: "tags" });
   assert.deepEqual(p3Parse({ build: "x".repeat(33) }), { error: "long" }); assert.deepEqual(p3Parse({ place: "y".repeat(61) }), { error: "long" });
   assert.deepEqual(p3Chips(["rust", "go", "zig", "wasm"], "designer"), ["rust", "go", "zig", "Product design", "UI design", "Brand"]);

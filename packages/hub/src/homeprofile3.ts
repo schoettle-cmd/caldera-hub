@@ -1,20 +1,20 @@
 /** Home card "Who should you meet here" (order caldera-profile-three-fields-prompt, PS slot 12-02 h21). Design: Opus sub-agent in place of
  *  Fable (out of quota; MB 12-03, memory opus_when_fable_limit), scratchpad profile-three/DESIGN.md. 3 optional answers that feed
  *  Builders to meet: what you build (tags), where you're based (place), who you want to meet (member kinds). */
-export interface P3Answers { build: string[]; place: string; meet: string[] }
+export interface P3Answers { build: string[]; place: string; meet: string[]; city: boolean }
 const p3Esc = (s: string) => String(s).replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]!));
 export const P3_KINDS = ["developer", "designer", "business"];
-const P3_CHIPS: Record<string, string[]> = { developer: ["AI agents", "Developer tools", "Web apps", "iOS apps", "Open source", "Games"], designer: ["Product design", "UI design", "Brand", "Design systems", "Motion", "Illustration"], business: ["SaaS", "AI products", "E-commerce", "Marketplaces", "Consumer apps", "Fintech"] };
+export const P3_CHIPS: Record<string, string[]> = { developer: ["AI agents", "Developer tools", "Web apps", "iOS apps", "Open source", "Games"], designer: ["Product design", "UI design", "Brand", "Design systems", "Motion", "Illustration"], business: ["SaaS", "AI products", "E-commerce", "Marketplaces", "Consumer apps", "Fintech"] };
 export const P3_ERR: Record<string, string> = { empty: "Fill in at least one, or tap Skip.", tags: "Use 5 or fewer, separated by commas.", long: "Each answer can be up to 32 characters. Places up to 60.", server: "That did not save. Try again." };
 /** check and clean a POST; error code or the answers */
-export function p3Parse(f: { build?: string; place?: string; meet?: string[] }): { error: string } | { ok: P3Answers } {
+export function p3Parse(f: { build?: string; place?: string; meet?: string[]; show?: string | null }): { error: string } | { ok: P3Answers } {
   const raw = String(f.build || "").split(",").map(s => s.trim()).filter(Boolean), seen = new Set<string>(), build: string[] = [];
   for (const t of raw) { if (t.length > 32) return { error: "long" }; const k = t.toLowerCase(); if (!seen.has(k)) { seen.add(k); build.push(k); } }
   if (build.length > 5) return { error: "tags" };
   const place = String(f.place || "").trim().replace(/\s+/g, " "); if (place.length > 60) return { error: "long" };
   const meet = [...new Set((f.meet || []).map(String).filter(k => P3_KINDS.includes(k)))];
   if (!build.length && !place && !meet.length) return { error: "empty" };
-  return { ok: { build, place, meet } };
+  return { ok: { build, place, meet, city: !!place && String(f.show || "") === "1" } };   // the city page opt-in counts only with a place
 }
 /** the 6 chips: up to 3 of the member's own topics, then the list for the kind */
 export function p3Chips(own: string[], kind: string): string[] {
@@ -22,7 +22,7 @@ export function p3Chips(own: string[], kind: string): string[] {
   for (const t of [...own.slice(0, 3), ...(P3_CHIPS[kind] || P3_CHIPS.developer)]) { const k = t.toLowerCase(); if (!t || seen.has(k)) continue; seen.add(k); out.push(t); if (out.length >= 6) break; }
   return out;
 }
-export function p3Card(o: { chips: string[]; err?: string; v?: { build: string; place: string; meet: string[] } }): string {
+export function p3Card(o: { chips: string[]; err?: string; v?: { build: string; place: string; meet: string[]; show?: boolean } }): string {
   const chips = o.chips.map(t => `<button type="button" class="p3-c" aria-pressed="false" data-t="${p3Esc(t)}">${p3Esc(t)}</button>`).join("");
   const err = o.err ? p3Esc(P3_ERR[o.err] || P3_ERR.server) : "";
   const v = { build: p3Esc(o.v?.build || ""), place: p3Esc(o.v?.place || ""), meet: o.v?.meet || [] };
@@ -36,7 +36,9 @@ export function p3Card(o: { chips: string[]; err?: string; v?: { build: string; 
 <div class="p3-chips" role="group" aria-label="Suggestions" hidden>${chips}</div></div>
 <div class="p3-q"><label for="p3-place">Where you're based</label>
 <input id="p3-place" name="place" type="text" value="${v.place}" maxlength="60" autocomplete="address-level2" placeholder="e.g. Berlin" aria-describedby="p3-place-h">
-<p class="p3-h" id="p3-place-h">A city or region. Only members based in the same place see it.</p></div>
+<p class="p3-h" id="p3-place-h">A city or region. Members based in the same place may see it in their suggestions. It goes on a public page only if you tick the box below.</p>
+<label class="p3-opt"><input type="checkbox" id="p3-show" name="show" value="1"${o.v?.show ? " checked" : ""} aria-describedby="p3-show-h"><span>Show me on my city's page</span></label>
+<p class="p3-h p3-opt-h" id="p3-show-h">Anyone can see that page. It lists only members who tick this box, and only once 3 or more in your city do.</p></div>
 <fieldset class="p3-q"><legend>Who you want to meet</legend><div class="p3-m">
 <label><input type="checkbox" name="meet[]" value="developer"${v.meet.includes("developer")?" checked":""}><span>Developers</span></label>
 <label><input type="checkbox" name="meet[]" value="designer"${v.meet.includes("designer")?" checked":""}><span>Designers</span></label>
@@ -83,8 +85,14 @@ export const P3_CSS = `<style>.p3{position:relative;margin:-24px 0 40px;padding:
 .p3 :is(a,button):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .p3-done p{margin:0;font-size:14.5px;line-height:1.5;color:var(--text)}.p3-done a{color:var(--accent-text,var(--accent))}
 .p3-live{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.p3-opt{display:flex;align-items:center;gap:10px;min-height:44px;margin:8px 0 0;cursor:pointer;font-size:14.5px;line-height:1.35;color:var(--text-strong)}
+.p3-opt input{flex:none;width:20px;height:20px;margin:0;accent-color:var(--accent);cursor:pointer}
+.p3-opt input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.p3-opt-h{margin-top:0;padding-left:30px}
+.p3-opt.p3-off{cursor:default;color:var(--text-muted)}
+.p3-opt.p3-off input{cursor:default}
 @media (max-width:900px){.p3{margin-top:0}}
-@media (max-width:620px){.p3{padding:18px 16px 16px}.p3 h2{font-size:19px}.p3-f{grid-template-columns:minmax(0,1fr)}.p3 input[type=text]{font-size:16px}
+@media (max-width:620px){.p3-opt-h{padding-left:0}.p3{padding:18px 16px 16px}.p3 h2{font-size:19px}.p3-f{grid-template-columns:minmax(0,1fr)}.p3 input[type=text]{font-size:16px}
 .p3-no{top:8px;right:4px}.p3-foot{flex-direction:column;align-items:stretch;text-align:center}.p3-foot .btn{width:100%}}
 @media (prefers-reduced-motion:reduce){.p3-c,.p3-m span{transition:none}}</style>`;
 export const P3_JS = `<script>(function(){if(!window.fetch)return;var c=document.getElementById('profile-three');if(!c)return;
@@ -92,6 +100,9 @@ var f=c.querySelector('.p3-f'),inp=c.querySelector('#p3-build'),box=c.querySelec
 function tags(){return inp.value.split(',').map(function(s){return s.trim()}).filter(Boolean)}
 function sync(){var t=tags().map(function(s){return s.toLowerCase()});box.querySelectorAll('.p3-c').forEach(function(b){b.setAttribute('aria-pressed',t.indexOf(b.getAttribute('data-t').toLowerCase())>-1?'true':'false')})}
 box.hidden=false;sync();inp.addEventListener('input',sync);
+var pl=f.querySelector('#p3-place'),sh=f.querySelector('#p3-show'),opt=sh&&sh.closest('.p3-opt');
+function gate(){if(!sh)return;var on=!!pl.value.trim();sh.disabled=!on;if(!on)sh.checked=false;opt.classList.toggle('p3-off',!on)}
+gate();pl.addEventListener('input',gate);
 box.addEventListener('click',function(ev){var b=ev.target.closest('.p3-c');if(!b)return;var t=tags(),k=b.getAttribute('data-t'),i=t.map(function(s){return s.toLowerCase()}).indexOf(k.toLowerCase());
 if(i>-1)t.splice(i,1);else if(t.length>=5){err.textContent='Up to 5. Remove one first.';return}else t.push(k);
 err.textContent='';inp.value=t.join(', ');sync()});
