@@ -49,6 +49,8 @@ export function building(c: BuildingCtx) {
   q(`CREATE TABLE IF NOT EXISTS tag_repo_cache (repo TEXT PRIMARY KEY, pushed TEXT, signals TEXT, ts TEXT)`).run();
   q(`CREATE TABLE IF NOT EXISTS tag_edits (member TEXT PRIMARY KEY, added TEXT, hidden TEXT, auto INTEGER DEFAULT 1, ts TEXT)`).run();
   q(`CREATE TABLE IF NOT EXISTS intros (a TEXT, b TEXT, tag TEXT, status TEXT, ts TEXT, decided TEXT, PRIMARY KEY (a, b, ts))`).run();
+  // "Ask for an intro" on the home card (homeintro.ts, 12-03): an optional short note, where it came from (src 'home' is in-app only: never in the daily email), first shown on the home
+  for (const col of ["note TEXT", "src TEXT", "seen TEXT"]) { try { q(`ALTER TABLE intros ADD COLUMN ${col}`).run(); } catch { /* already there */ } }
   q(`CREATE INDEX IF NOT EXISTS intros_b ON intros(b, status)`).run();
 
   const arr = (v: unknown): string[] => Array.isArray(v) ? v.map(String).filter(Boolean).slice(0, 30) : typeof v === "string" ? v.split(",").map(s => s.trim()).filter(Boolean).slice(0, 30) : [];
@@ -158,7 +160,7 @@ export function building(c: BuildingCtx) {
     if (q("SELECT 1 FROM intros WHERE a=? AND b=? AND ts > ?").get(me, other, new Date(Date.now() - 30 * DAY).toISOString())) return "sent";
     return "none";
   };
-  function requestIntro(fromId: string, to: any): { status: number; body: any } {
+  function requestIntro(fromId: string, to: any, o: { note?: string; src?: string } = {}): { status: number; body: any } {
     const me = c.profile(fromId);
     if (!me?.handle || c.modOf(me.handle, me.id)) return { status: 401, body: { error: "Sign in to do that." } };
     if (!to?.handle || c.modOf(to.handle, to.id) || !c.listed(to)) return { status: 404, body: { error: "unknown profile" } };
@@ -170,7 +172,7 @@ export function building(c: BuildingCtx) {
     const day = new Date(Date.now() - DAY).toISOString();
     if ((q("SELECT COUNT(*) n FROM intros WHERE a=? AND ts > ?").get(fromId, day) as any).n >= 5) return { status: 429, body: { error: "That's 5 intros today. Try again tomorrow." } };
     const sh = shared(me, to)[0]?.t || "";
-    q("INSERT INTO intros VALUES (?,?,?,?,?,?)").run(fromId, to.id, sh, "pending", c.now(), null);
+    q("INSERT INTO intros (a, b, tag, status, ts, decided, note, src) VALUES (?,?,?,?,?,?,?,?)").run(fromId, to.id, sh, "pending", c.now(), null, o.note || null, o.src || null);
     return { status: 200, body: { ok: true, state: "sent", tag: sh } };
   }
   /** B answers A: Accept -> friends (kind intro); Not now -> closed (A isn't told) */
@@ -182,9 +184,11 @@ export function building(c: BuildingCtx) {
     return { status: 200, body: { ok: true, state: yes ? "friends" : "closed" } };
   }
   /** open intros waiting on this member, newest first */
-  const pendingFor = (id: string, since = "") => (q(`SELECT i.a, i.tag, i.ts, p.handle, p.name, p.headline FROM intros i JOIN profiles p ON p.id=i.a
+  const pendingFor = (id: string, since = "") => (q(`SELECT i.a, i.tag, i.ts, i.note, i.src, i.seen, p.handle, p.name, p.headline FROM intros i JOIN profiles p ON p.id=i.a
       WHERE i.b=? AND i.status='pending' AND i.ts > ? ORDER BY i.ts DESC LIMIT 30`).all(id, since) as any[])
-    .filter(r => r.handle && !c.modOf(r.handle, r.a)).map(r => ({ id: r.a as string, handle: r.handle as string, name: r.name || "", headline: r.headline || "", tag: r.tag || "", ts: r.ts as string }));
+    .filter(r => r.handle && !c.modOf(r.handle, r.a)).map(r => ({ id: r.a as string, handle: r.handle as string, name: r.name || "", headline: r.headline || "", tag: r.tag || "", ts: r.ts as string, note: String(r.note || ""), src: String(r.src || ""), seen: r.seen as string | null }));
+  /** the home card showed these open intros: the ones shown for the first time (intro_seen) */
+  const markSeen = (me: string, fromIds: string[]): number => { let n = 0; for (const a of fromIds) n += Number((q("UPDATE intros SET seen=? WHERE a=? AND b=? AND status='pending' AND seen IS NULL").run(c.now(), a, me) as any).changes || 0); return n; };
 
   // ---------------------------------------------------------------- HTML bits
   /** "Building:" chips under the headline (problem spaces first), each a People search; the owner gets "Edit tags" */
@@ -319,5 +323,5 @@ ${hiddenList.length ? `<p class="mut" style="margin-top:12px">Hidden: ${hiddenLi
     return false;
   }
 
-  return { tagsOf, problemOf, shared, topTags, similarStacks, stackCard, invalidateStacks: () => { stackMemo = null; }, relevance, introState, requestIntro, decide, pendingFor, chips, CHIP_CSS, route, job, tagSoon, schedule };
+  return { tagsOf, problemOf, shared, topTags, similarStacks, stackCard, invalidateStacks: () => { stackMemo = null; }, relevance, introState, requestIntro, decide, pendingFor, markSeen, chips, CHIP_CSS, route, job, tagSoon, schedule };
 }

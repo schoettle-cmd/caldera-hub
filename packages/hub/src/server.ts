@@ -6,6 +6,7 @@
  */
 import { connectSourceCard } from "./homeconnect.js";
 import { peopleCard, pickPeople } from "./homepeople.js";
+import { iaCard, iaNote, type IaState } from "./homeintro.js";
 import { p3Card, p3Chips, p3Parse } from "./homeprofile3.js";
 import { cySlug, cyCities, cyRef, cyMain, cyHead, type CyMember } from "./citypage.js";
 import { orpheusHomeCard, orpheusCardDue } from "./homeorpheus.js";
@@ -1816,7 +1817,7 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
       credits: (q("SELECT COALESCE(SUM(delta),0) s FROM ledger WHERE who=? AND reason LIKE 'invited%' AND ts > ?").get(owner, since) as any).s,
       suggestions: suggestFor(owner, 3).map(x => ({ handle: x.handle, name: x.name, why: x.why, joined: !!byHandle(x.handle)?.created && byHandle(x.handle).created > since })),
       kudos: kudosFor(owner, since).map(k => ({ handle: k.from || "someone", name: k.name, emoji: k.emoji })), viewsAll: viewsOf(h),
-      intros: B.pendingFor(owner, since).map(i => ({ handle: i.handle, name: i.name, tag: i.tag })),
+      intros: B.pendingFor(owner, since).filter(i => i.src !== "home").map(i => ({ handle: i.handle, name: i.name, tag: i.tag })),
       messages: MSG ? MSG.digestFor(owner, since) : undefined,
       ...(() => { if (!FEED) return {}; const n = FEED.noticesFor(owner, since);
         return { lookingFor: FEED.lookingFor(owner, 2), recommends: FEED.recsFor(owner, 2),
@@ -2554,6 +2555,11 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
             const me = memberOf(req), mp = me ? profile(me) : null;
             if (mp?.handle) { const since = homeVisit(me!); if (since != null) { const st = sinceStrip(sinceFor(me!, since), mp.handle); if (st.html) { out = out.replace("<!--home-battle-->", () => st.html + "<!--home-battle-->"); FUNNEL.track(req, "since_strip_shown", st.detail); } } }
           } catch (e: any) { console.error("since strip", e?.message); } }
+          if ((pn === "/" || pn === "/index.html") && out.includes("<!--home-battle-->")) { try {   // "Ask for an intro": open asks to this member (homeintro.ts)
+            const me = memberOf(req), asks = me ? B.pendingFor(me).filter(a => !q("SELECT 1 FROM msg_blocks WHERE blocker=? AND blocked=?").get(me, a.id)).slice(0, 3) : [];
+            if (asks.length) { const rows = asks.map(a => { const pr = profile(a.id), j = pr ? jpPerson(pr) : null; return { id: a.handle, handle: a.handle, name: a.name, headline: a.headline, avatar: j?.avatar || null, note: a.note, ts: a.ts }; });
+              const ic = iaCard(rows); if (ic) { out = out.replace("<!--home-battle-->", () => ic + "<!--home-battle-->"); const n = B.markSeen(me!, asks.map(a => a.id)); for (let k = 0; k < n; k++) FUNNEL.track(req, "intro_seen", String(asks.length)); } }
+          } catch (e: any) { console.error("intro card", e?.message); } }
           if ((pn === "/" || pn === "/index.html") && out.includes("<!--home-battle-->")) { try {   // "Who should you meet here" (homeprofile3.ts): one ask at a time, so .cs/.pm/.oc wait
             const me = memberOf(req), mp = me ? profile(me) : null, a3 = me ? p3Of(me) : null;
             if (mp && !a3 && Date.now() - Date.parse(mp.created) < 14 * DAY) {
@@ -2564,7 +2570,8 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
             }
           } catch (e: any) { console.error("profile3 card", e?.message); } }
           if ((pn === "/" || pn === "/index.html") && out.includes("<!--home-battle-->") && !out.includes('id="profile-three"')) { try { const cc = connectSourceCard(EMP?.connectCard(memberOf(req)) || null); if (cc) { out = out.replace("<!--home-battle-->", () => cc + "<!--home-battle-->"); FUNNEL.track(req, "connect_source_card_shown", (/Don.t show again/.test(cc) ? "again" : "first") + (p3Of(memberOf(req)!) ? ":p3" : "")); } } catch (e: any) { console.error("connect card", e?.message); } }
-          if ((pn === "/" || pn === "/index.html") && out.includes("<!--home-battle-->") && !out.includes('id="profile-three"')) { try { const me = memberOf(req), mp = me ? profile(me) : null; if (mp) { const ppl = pickPeople(suggestFor(me!, 30), memberKind(me!) || "developer", 3, me + new Date().toISOString().slice(0, 10)); const pc = peopleCard(ppl); if (pc) { out = out.replace("<!--home-battle-->", () => pc + "<!--home-battle-->"); FUNNEL.track(req, "suggest_shown", String(ppl.length)); } } } catch (e: any) { console.error("people card", e?.message); } }
+          if ((pn === "/" || pn === "/index.html") && out.includes("<!--home-battle-->") && !out.includes('id="profile-three"')) { try { const me = memberOf(req), mp = me ? profile(me) : null; if (mp) { const ppl = pickPeople(suggestFor(me!, 30), memberKind(me!) || "developer", 3, me + new Date().toISOString().slice(0, 10)); const fl = (() => { try { const u = new URL(req.url || "/", "http://hub"); return { st: u.searchParams.get("ia") || "", h: u.searchParams.get("ih") || "" }; } catch { return { st: "", h: "" }; } })();
+              const pc = peopleCard(ppl, { state: (h: string): IaState => fl.h === h && /^(sent|pending|cap|new|err)$/.test(fl.st) ? fl.st as IaState : (() => { const t = byHandle(h); return t && B.introState(me!, t.id) === "sent" ? "pending" : ""; })() }); if (pc) { out = out.replace("<!--home-battle-->", () => pc + "<!--home-battle-->"); FUNNEL.track(req, "suggest_shown", String(ppl.length)); } } } catch (e: any) { console.error("people card", e?.message); } }
           if ((pn === "/" || pn === "/index.html") && out.includes("<!--home-battle-->") && !out.includes('id="connect-source"') && !out.includes('id="profile-three"')) { try {   // Orpheus strip for developers (homeorpheus.ts)
             const me = memberOf(req), mp = me ? profile(me) : null, day = funnelDay();
             if (mp?.handle && !memberKind(me!) && !ORPH.fleetOf(me!) && Date.now() - Date.parse(mp.created || "") >= DAY) {
@@ -3074,6 +3081,30 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
         const l = String(url.searchParams.get("l") || ""); FUNNEL.track(req, "since_strip_click", /^[fcm]$/.test(l) ? l : "?");
         res.writeHead(302, { location: sinceTarget(String(url.searchParams.get("to") || "")), "cache-control": "no-store", "x-robots-tag": "noindex" }); res.end(); return;
       }
+      { const mi = p.match(/^\/v1\/home\/intro\/([a-z0-9-]{1,64})(\/dismiss)?$/); if (req.method === "POST" && mi) {   // "Ask for an intro" on the home (homeintro.ts; the intros of building.ts)
+        if (!sameOrigin(req)) return json(res, 403, { error: "wrong origin" });
+        const me = memberOf(req); if (!me) return json(res, 401, { error: "Sign in first." });
+        const wantsJson = /application\/json/.test(String(req.headers.accept || "")), other = byHandle(mi[1]);
+        if (mi[2]) { const r = other ? B.decide(me, other.id, false) : { status: 404 }; if (r.status === 200) FUNNEL.track(req, "intro_dismiss");
+          if (wantsJson) return json(res, 200, { ok: true }); res.writeHead(303, { location: "/" }); res.end(); return; }
+        let raw = ""; for await (const c of req) { raw += c; if (raw.length > 4000) break; }
+        const note = String(new URLSearchParams(raw).get("note") || "").trim();
+        const mp = profile(me), young = !mp || !(Date.parse(mp.created) < Date.now() - 2 * DAY || !!cityOf(mp.handle)?.buildings);   // the message-request rule
+        let code: string;
+        if (note.length > 140) code = "long";
+        else if (!other || other.id === me) code = "server";
+        else if (young) code = "new";
+        else { const st = B.introState(me, other.id);
+          if (st === "sent") code = "pending";
+          else if (q("SELECT 1 FROM msg_blocks WHERE blocker=? AND blocked=?").get(me, other.id)) code = "server";
+          else if (q("SELECT 1 FROM msg_blocks WHERE blocker=? AND blocked=?").get(other.id, me)) code = "sent";   // blocked by them: looks sent, never stored or shown
+          else { const r = B.requestIntro(me, other, { note: iaNote(note), src: "home" }); code = r.status === 200 ? "sent" : r.status === 429 ? "cap" : "server";
+            if (r.status === 200) FUNNEL.track(req, "intro_ask", (note ? "note" : "plain") + (r.body?.state === "friends" ? ":mutual" : "")); } }
+        if (wantsJson) return json(res, 200, code === "sent" ? { ok: true } : { ok: false, error: code });
+        res.writeHead(303, { location: `/?ia=${code === "server" || code === "long" ? "err" : code}&ih=${encodeURIComponent(mi[1])}#people-to-meet` }); res.end(); return; } }
+      { const mg = p.match(/^\/go\/intro\/([a-z0-9-]{1,64})$/); if (req.method === "GET" && mg) {   // "Reply in Messages": the intro is a yes (friends, so the reply lands), then the conversation
+        const me = memberOf(req), from = byHandle(mg[1]); if (me && from && B.decide(me, from.id, true).status === 200) FUNNEL.track(req, "intro_reply");
+        res.writeHead(302, { location: from?.handle ? `/messages/@${from.handle}` : "/messages", "cache-control": "no-store", "x-robots-tag": "noindex" }); res.end(); return; } }
       if (req.method === "POST" && (p === "/v1/home/profile3" || p === "/v1/home/profile3-skip")) {   // the 3 home answers (homeprofile3.ts)
         if (!sameOrigin(req)) return json(res, 403, { error: "wrong origin" });
         const me = memberOf(req); if (!me) return json(res, 401, { error: "Sign in first." });

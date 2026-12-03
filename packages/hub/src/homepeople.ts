@@ -1,5 +1,6 @@
 /** Home card "Builders to meet" (daily feature caldera-people-to-meet, 12-01; Fable design scratchpad people-to-meet/DESIGN.md).
  *  Up to 3 suggested members with a one-tap Follow. The server logs suggest_shown (render) and suggest_connect (POST ?src=home). */
+import { iaRowParts, PM_IA_CSS, PM_IA_JS, type IaState } from "./homeintro.js";
 export interface PmCand { id: string; handle: string; name?: string | null; headline?: string | null; avatar?: string | null; why?: string; score?: number; tags?: string[]; kind?: string }
 export interface PmPerson { handle: string; label: string; initial: string; reason: string; avatar: string | null }
 const esc = (s: string) => String(s).replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]!));
@@ -63,12 +64,13 @@ b.textContent=fr?'Friends':'Following';b.setAttribute('aria-label',(fr?'Friends 
 y.textContent=fr?'You follow each other now':'Friends when they follow back';
 live.textContent=fr?'You and @'+h+' are friends now.':'You follow @'+h+'. You are friends when they follow back.'})
 .catch(fail)})})();</script>`;
-export function peopleCard(people: PmPerson[]): string {
+/** ia: "Ask for an intro" per row (homeintro.ts); state per handle (an open ask, or the no-JS 303 flash) */
+export function peopleCard(people: PmPerson[], ia?: { state: (handle: string) => IaState }): string {
   if (!people.length) return "";
-  const rows = people.map(p => { const u = encodeURIComponent(p.handle), lab = esc(p.label);
-    return `<li class="pm-p" data-h="${esc(p.handle)}"><a class="pm-av" href="/@${u}/" aria-hidden="true" tabindex="-1">${esc(p.initial)}${p.avatar ? `<img src="${esc(p.avatar)}" alt="" width="44" height="44" loading="lazy" onerror="this.remove()">` : ""}</a>
-<div class="pm-t"><a class="pm-n" href="/@${u}/" title="${lab}">${lab}</a><p class="pm-y">${esc(p.reason)}</p></div>
-<form class="pm-f" method="post" action="/v1/friend/${u}?src=home"><button class="pm-b" type="submit" aria-label="Follow ${lab}">Follow</button></form></li>`; }).join("\n");
+  const rows = people.map((p, n) => { const u = encodeURIComponent(p.handle), lab = esc(p.label), st = ia ? ia.state(p.handle) : "", ip = ia ? iaRowParts({ handle: p.handle, n, state: st }) : { ask: "", tail: "" };
+    return `<li class="pm-p" data-h="${esc(p.handle)}"${st ? ` data-ia="${st}"` : ""}><a class="pm-av" href="/@${u}/" aria-hidden="true" tabindex="-1">${esc(p.initial)}${p.avatar ? `<img src="${esc(p.avatar)}" alt="" width="44" height="44" loading="lazy" onerror="this.remove()">` : ""}</a>
+<div class="pm-t"><a class="pm-n" href="/@${u}/" title="${lab}">${lab}</a><p class="pm-y">${esc(p.reason)}</p>${ip.ask}</div>
+<form class="pm-f" method="post" action="/v1/friend/${u}?src=home"><button class="pm-b" type="submit" aria-label="Follow ${lab}">Follow</button></form>${ip.tail}</li>`; }).join("\n");
   return `${PM_CSS}<section class="pm" id="people-to-meet" aria-labelledby="pm-h">
 <h2 id="pm-h">${people.length === 1 ? "A builder to meet" : "Builders to meet"}</h2>
 <p class="pm-sub">Follow each other and you're friends.</p>
@@ -76,5 +78,5 @@ export function peopleCard(people: PmPerson[]): string {
 ${rows}
 </ul>
 <p class="pm-live" role="status" aria-live="polite"></p>
-</section>${PM_JS}`;
+</section>${PM_JS}${ia ? `<style>${PM_IA_CSS}</style>${PM_IA_JS}` : ""}`;
 }
