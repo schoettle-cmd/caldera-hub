@@ -15,9 +15,9 @@ import { BOT_UA, funnelDay } from "./funnel";
 
 /** every touchpoint we place; anything else is ignored */
 export const TOUCHPOINTS = ["header", "home-designer", "home-business", "home", "profile-blur", "follow", "message", "kudos", "comment", "reply", "help", "post", "join",
-  "gift", "invite", "people-blur", "bar-feed", "bar-people", "bar-world", "bar-city", "bar-gardens", "bar-group", "world-card", "people-cta", "link-messages", "link-install", "link-github", "messages", "signin-page", "battle", "replay_end", "city-page", "direct"] as const;   // battle: the home battle block; replay_end: the end of the battle replay (11-27)
+  "gift", "invite", "people-blur", "bar-feed", "bar-people", "bar-world", "bar-city", "bar-gardens", "bar-group", "world-card", "people-cta", "link-messages", "link-install", "link-github", "messages", "signin-page", "battle", "replay_end", "city-page", "world", "direct"] as const;   // battle: the home battle block; replay_end: the end of the battle replay (11-27); world: /world itself (visit = a signed-out page view, the base for its join rate, 12-03)
 export const okTp = (v: unknown) => (TOUCHPOINTS as readonly string[]).includes(String(v)) ? String(v) : "";
-export const EVENTS = ["shown", "click", "door", "signup"] as const;
+export const EVENTS = ["shown", "click", "door", "signup", "visit"] as const;   // visit: counted by the server only (never from /v1/gate/ev)
 export type Door = "google" | "code" | "obsidian" | "designer" | "business" | "email";
 export const PROFILE_TYPES = ["developer", "designer", "business"] as const;
 export type ProfileType = typeof PROFILE_TYPES[number];
@@ -79,8 +79,8 @@ export function joinModule(c: JoinCtx) {
   function report(days = 7) {
     const since = funnelDay(Date.now() - (days - 1) * 86_400_000);
     const rows = q("SELECT tp, ev, COUNT(*) n FROM gate_events WHERE day >= ? GROUP BY tp, ev").all(since) as { tp: string; ev: string; n: number }[];
-    const by: Record<string, { tp: string; shown: number; click: number; door: number; signup: number; clickRate: string; signupRate: string }> = {};
-    for (const r of rows) { const o = by[r.tp] ||= { tp: r.tp, shown: 0, click: 0, door: 0, signup: 0, clickRate: "", signupRate: "" }; (o as any)[r.ev] = r.n; }
+    const by: Record<string, { tp: string; shown: number; click: number; door: number; signup: number; visit: number; clickRate: string; signupRate: string }> = {};
+    for (const r of rows) { const o = by[r.tp] ||= { tp: r.tp, shown: 0, click: 0, door: 0, signup: 0, visit: 0, clickRate: "", signupRate: "" }; (o as any)[r.ev] = r.n; }
     const pct = (a: number, b: number) => b ? (100 * a / b).toFixed(1) + "%" : "";
     return { since, days, touchpoints: Object.values(by).map(o => ({ ...o, clickRate: pct(o.click, o.shown), signupRate: pct(o.signup, o.click || o.shown) })).sort((a, b) => b.signup - a.signup || b.click - a.click || b.shown - a.shown) };
   }

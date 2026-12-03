@@ -2820,6 +2820,8 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
       if (req.method === "GET" && (p === "/world" || p === "/world/")) {
         // embed=1 (LOOP.md b.6): only the map, for the homepage block's muted in-place replay; framed by our own pages only, sandboxed, not indexed
         const embed = url.searchParams.get("embed") === "1" && url.searchParams.get("view") === "battle";
+        // world_visit (order caldera-world-join-bar-and-count, 12-03): one per signed-out visitor a day, bots and the home replay frame out; the base for joins from /world
+        if (url.searchParams.get("embed") !== "1" && !memberOf(req)) JOIN?.record(req, "world", "visit");
         if (embed) res.setHeader("x-frame-options", "SAMEORIGIN");
         res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache", ...(embed ? { "x-robots-tag": "noindex" } : {}),
           "content-security-policy": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'self' 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'self'; " + (embed ? "frame-ancestors 'self'; sandbox allow-scripts allow-same-origin" : "frame-ancestors 'none'") });

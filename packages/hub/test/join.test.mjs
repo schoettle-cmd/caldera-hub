@@ -30,6 +30,7 @@ before(async () => {
 after(() => { hub.server.close(); fs.rmSync(dir, { recursive: true, force: true }); });
 
 /** sign up through a typed form and confirm; returns the owner cookie and where the confirm sent them */
+let memberCookie = "";
 async function signUp(kind, body, h = {}) {
   mails.length = 0;
   const stamp = (await (await get(`/join/${kind}`, h)).text()).match(/name="stamp" value="([^"]+)"/)[1];
@@ -125,7 +126,7 @@ test("signed-out visitors get the profile blur; members, owners and crawlers don
   const bot = await (await get("/@noor-test/", { "user-agent": BOT })).text();
   assert.doesNotMatch(bot, /__calGate2/, "crawlers see the whole page, no gate");
   assert.match(bot, /Northwind identity/);
-  const { cookie } = await signUp("designer", { name: "Viewer Test", email: "test-viewer@example.com" });
+  const { cookie } = await signUp("designer", { name: "Viewer Test", email: "test-viewer@example.com" }); memberCookie = cookie;
   const member = await (await get("/@noor-test/", { cookie })).text();
   assert.doesNotMatch(member, /__calGate2/, "members see everything");
   const city = await (await get("/@noor-test/city.html")).text(); assert.match(city, /"kind":"city"/);
@@ -249,4 +250,16 @@ test("join people preview (12-02): nothing with fewer than 2 public members; the
   assert.equal((await get("/go/join-person?h=nobody-here&b=fill&i=1")).headers.get("location"), "/join");
   assert.equal((await get("/go/join-person?h=%2F%2Fevil.test")).headers.get("location"), "/join");
   void before;
+});
+
+test("world_visit (12-03): /world counts one visit per signed-out visitor a day; bots, the home replay frame, members and pages never count", async () => {
+  const before = rows("world", "visit"), V = { "user-agent": CHROME + " wv" };
+  await get("/world", V); await get("/world?view=battle", V); await get("/world", { "user-agent": BOT }); await get("/world?embed=1&view=battle", { "user-agent": CHROME + " frame" });
+  assert.equal(rows("world", "visit") - before, 1, "one per visitor a day; no bot, no embed");
+  await fetch(base + "/v1/gate/ev", { method: "POST", headers: { "content-type": "text/plain", "user-agent": CHROME + " spoof" }, body: "world:visit" });
+  assert.equal(rows("world", "visit") - before, 1, "pages cannot report a visit");
+  assert.ok(memberCookie);
+  await get("/world", { cookie: memberCookie, "user-agent": CHROME + " member" });
+  assert.equal(rows("world", "visit") - before, 1, "members are not counted");
+  assert.match(await (await get("/world", { "user-agent": CHROME + " gate" })).text(), /bar-world/, "the signed-out join bar stays on /world");
 });
