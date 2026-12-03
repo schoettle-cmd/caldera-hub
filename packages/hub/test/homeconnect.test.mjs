@@ -26,7 +26,9 @@ async function google(b, email, name, kind = "") {
   return r.headers.get("set-cookie").split(";")[0];
 }
 const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36";
-const home = async (b, cookie) => (await fetch(b.base + "/", { headers: { "user-agent": UA, ...(cookie ? { cookie } : {}) } })).text();
+// 12-03: new members first get the 3-answers card (homeprofile3.ts), which holds back this card; these tests start after it
+const p3done = b => { try { const x = new (process.getBuiltinModule("node:sqlite").DatabaseSync)(path.join(b.d, "hub.sqlite")); x.exec("CREATE TABLE IF NOT EXISTS profile3 (profile_id TEXT PRIMARY KEY, build TEXT, place TEXT, meet TEXT, skipped INTEGER NOT NULL DEFAULT 0, saved TEXT)"); x.prepare("INSERT OR IGNORE INTO profile3 (profile_id, skipped) SELECT id, 1 FROM profiles").run(); x.close(); } catch { /* no db yet */ } };
+const home = async (b, cookie) => (p3done(b), await fetch(b.base + "/", { headers: { "user-agent": UA, ...(cookie ? { cookie } : {}) } })).text();
 const db = b => new (process.getBuiltinModule("node:sqlite").DatabaseSync)(path.join(b.d, "hub.sqlite"));
 
 test("the card: three variants by the server's facts, escaped, one filled button", () => {
@@ -65,7 +67,7 @@ test("live: a no-source member sees it on the home page; signed out sees nothing
 } finally { b.stop(); } });
 
 test("events: connect_source_card_shown on a home view with the card, connect_source_card_click from the card's script (11-30 order)", async () => { const b = await boot(); try {
-  const own = await google(b, "cara@example.com", "Cara Ev"), nav = { "user-agent": UA, "sec-fetch-mode": "navigate", "sec-fetch-site": "same-origin", cookie: own };
+  const own = await google(b, "cara@example.com", "Cara Ev"); p3done(b); const nav = { "user-agent": UA, "sec-fetch-mode": "navigate", "sec-fetch-site": "same-origin", cookie: own };
   const page = await (await fetch(b.base + "/", { headers: nav })).text();
   assert.match(page, /\/v1\/home\/connect-click/, "the card's script sends the tap");
   await fetch(b.base + "/", { headers: { ...nav, cookie: "" } });   // signed out: no card, no event
@@ -74,5 +76,5 @@ test("events: connect_source_card_shown on a home view with the card, connect_so
   assert.equal((await click("github", { cookie: "" })).status, 403, "signed out");
   assert.equal((await click("github", { origin: "https://evil.test" })).status, 403, "other site");
   const x = db(b), rows = x.prepare("SELECT step, detail, count(*) n FROM funnel_events WHERE step LIKE 'connect_source_card_%' GROUP BY 1,2 ORDER BY 1,2").all().map(r => `${r.step}:${r.detail}:${r.n}`); x.close();
-  assert.deepEqual(rows, ["connect_source_card_click:github:1", "connect_source_card_shown:first:1"], "the funnel counts people: one row per member per step per day (the first tap)");
+  assert.deepEqual(rows, ["connect_source_card_click:github:1", "connect_source_card_shown:first:p3:1"], "the funnel counts people: one row per member per step per day (the first tap)");
 } finally { b.stop(); } });

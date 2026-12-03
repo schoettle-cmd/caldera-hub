@@ -17,7 +17,7 @@ export function pickPeople(cands: PmCand[], myKind = "", n = 3, seed = ""): PmPe
   return picked.map(c => {
     const name = String(c.name || "").trim(), label = name || "@" + c.handle, head = String(c.headline || "").trim();
     const why = c.why && c.why !== "On Caldera" ? c.why : "", tag = (c.tags || []).find(t => !usedTags.has(t.toLowerCase()));
-    let reason = /^Also in /.test(why) ? why : tag ? `Also into ${tag}` : same(c) && KIND[c.kind!] ? KIND[c.kind!] : head || why || "@" + c.handle;
+    let reason = /^Also (in|based in) /.test(why) ? why : tag ? `Also into ${tag}` : same(c) && KIND[c.kind!] ? KIND[c.kind!] : head || why || "@" + c.handle;
     if (lines.has(reason)) reason = head && !lines.has(head) ? head : "@" + c.handle;
     if (reason === `Also into ${tag}`) usedTags.add(tag!.toLowerCase());
     lines.add(reason);

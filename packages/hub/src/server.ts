@@ -6,6 +6,7 @@
  */
 import { connectSourceCard } from "./homeconnect.js";
 import { peopleCard, pickPeople } from "./homepeople.js";
+import { p3Card, p3Chips, p3Parse } from "./homeprofile3.js";
 import { orpheusHomeCard, orpheusCardDue } from "./homeorpheus.js";
 import { sinceStrip, sinceTarget, type SinceData, type SincePerson } from "./homesince.js";
 import type { JpPerson } from "./joinpeople.js";
@@ -410,6 +411,7 @@ export function createHub(opts: HubOptions) {
     CREATE TABLE IF NOT EXISTS friends (a TEXT, b TEXT, ts TEXT, PRIMARY KEY (a, b));
     CREATE TABLE IF NOT EXISTS signup_via (profile_id TEXT PRIMARY KEY, via TEXT NOT NULL, ts TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS home_visits (profile_id TEXT PRIMARY KEY, last INTEGER NOT NULL, prev INTEGER, dismissed INTEGER);
+    CREATE TABLE IF NOT EXISTS profile3 (profile_id TEXT PRIMARY KEY, build TEXT, place TEXT, meet TEXT, skipped INTEGER NOT NULL DEFAULT 0, saved TEXT);
     CREATE TABLE IF NOT EXISTS orpheus_card (profile_id TEXT PRIMARY KEY, dismissed INTEGER NOT NULL DEFAULT 0, days INTEGER NOT NULL DEFAULT 0, last_day TEXT);
     CREATE TABLE IF NOT EXISTS gravity (sender TEXT, recipient TEXT, ts TEXT, reason TEXT, ask TEXT);
     CREATE TABLE IF NOT EXISTS asks (id TEXT PRIMARY KEY, author TEXT, title TEXT, detail TEXT, bounty INTEGER, tags TEXT,
@@ -567,8 +569,12 @@ export function createHub(opts: HubOptions) {
   }
   const STOP = new Set("the and for with that this from your you are was have has into about what when where who how all can will just more than then them they their our out not but get got use using also over under each make made like into onto very much many some any its it's i'm on in of to a an at by as is be or my me we us on github vault notes obsidian building builder".split(" "));
   const words = (s: unknown) => new Set(String(s || "").toLowerCase().split(/[^a-z0-9+#.]+/).map(w => w.replace(/^\.+|\.+$/g, "")).filter(w => w.length > 2 && !STOP.has(w)));
+  /** the 3 home answers (homeprofile3.ts): kept apart from the manifest, which the plugin rewrites */
+  const p3Of = (id: string): { build: string[]; place: string; meet: string[]; skipped: boolean; saved: string | null } | null => {
+    try { const r = q("SELECT * FROM profile3 WHERE profile_id=?").get(id) as any; if (!r) return null;
+      return { build: JSON.parse(r.build || "[]"), place: String(r.place || ""), meet: JSON.parse(r.meet || "[]"), skipped: !!r.skipped, saved: r.saved || null }; } catch { return null; } };
   const interests = (pr: any) => { const b = body(pr);
-    return { topics: new Set<string>([...(b.topics || []).map((t: any) => String(Array.isArray(t) ? t[0] : t).toLowerCase()), ...(b.languages || []).map((l: any) => String(l).toLowerCase())]),
+    return { topics: new Set<string>([...(p3Of(pr.id)?.build || []), ...(b.topics || []).map((t: any) => String(Array.isArray(t) ? t[0] : t).toLowerCase()), ...(b.languages || []).map((l: any) => String(l).toLowerCase())]),
       words: words(`${pr.headline || ""} ${b.summary || ""}`), groups: new Set<string>((b.groups || []).map((g: any) => String(g))) }; };
   /** People worth meeting: shared topics, languages and groups first, then shared words in the headline, with a nudge for
    *  people who just joined (they have nobody yet) and people active this week. Never friends or pending requests. */
@@ -614,12 +620,15 @@ export function createHub(opts: HubOptions) {
     const skip = new Set<string>([id, ...(q("SELECT b FROM friends WHERE a=?").all(id) as any[]).map(r => r.b)]);
     const rq = openRequests(id); for (const r of [...rq.incoming, ...rq.outgoing]) skip.add(r.id);
     for (const r of q("SELECT target FROM friend_intents WHERE owner=?").all(id) as any[]) skip.add(r.target);   // follows waiting to be signed
-    const mine = interests(me), wk = Date.now() - 7 * DAY;
+    const mine = interests(me), wk = Date.now() - 7 * DAY, myP3 = p3Of(id);
     const arr = (x: { topics: Set<string>; groups: Set<string>; words: Set<string> }) => ({ topics: [...x.topics], groups: [...x.groups], words: [...x.words] }), meI = arr(mine);
     return (q("SELECT * FROM profiles WHERE handle IS NOT NULL").all() as any[]).filter(p => !skip.has(p.id) && listed(p)).map(p => {
       let both: { t: string; w: number }[] = []; try { both = B.shared(me, p); } catch { /* tags not ready */ }
-      const { score, why } = ext.suggestScore(meI, { id: p.id, handle: p.handle, isNew: Date.parse(p.created) > wk, week: weekScore(p.manifest), gravity: gravityOf(p.id), interests: arr(interests(p)), building: both });
+      let { score, why } = ext.suggestScore(meI, { id: p.id, handle: p.handle, isNew: Date.parse(p.created) > wk, week: weekScore(p.manifest), gravity: gravityOf(p.id), interests: arr(interests(p)), building: both });
       const b = body(p), avatar = b.photos?.avatar ? `/@${p.handle}/${String(b.photos.avatar).replace(/^\.?\//, "")}` : null;
+      const theirs = p3Of(p.id), kind = memberKind(p.id) || "developer";   // the 3 home answers: same place, a wanted kind
+      if (myP3?.place && theirs?.place && myP3.place.toLowerCase() === theirs.place.toLowerCase()) { score += 4; why = `Also based in ${theirs.place}`; }
+      if (myP3?.meet.includes(kind)) score += 2;
       return { id: p.id, handle: p.handle, name: p.name, headline: p.headline, avatar, why, score, tags: both.slice(0, 3).map(t => t.t), kind: memberKind(p.id) || "developer" };
     }).sort((a, b) => b.score - a.score).slice(0, n);
   }
@@ -1137,7 +1146,7 @@ p{color:var(--muted)}ul{padding-left:18px}li{margin:6px 0}.card{border:1px solid
     try { q("DELETE FROM merged_sites WHERE key IN (SELECT key FROM traffic_sites WHERE owner=?)").run(id); } catch { /* no merges yet */ }
     q("DELETE FROM traffic_sites WHERE owner=?").run(id); q("DELETE FROM client_versions WHERE owner=?").run(id); q("DELETE FROM agent_keys WHERE owner=?").run(id); q("DELETE FROM agents WHERE owner=?").run(id);
     q("DELETE FROM owner_private WHERE owner=?").run(id); q("DELETE FROM owner_sessions WHERE owner=?").run(id); q("DELETE FROM owner_links WHERE owner=?").run(id); q("DELETE FROM signin_links WHERE owner=?").run(id); q("DELETE FROM pair_codes WHERE owner=?").run(id);
-    for (const sql of ["DELETE FROM profiles WHERE id=?", "DELETE FROM signup_via WHERE profile_id=?", "DELETE FROM orpheus_card WHERE profile_id=?", "DELETE FROM home_visits WHERE profile_id=?", "DELETE FROM friends WHERE a=? OR b=?", "DELETE FROM repo_tombstones WHERE a=? OR b=?", "DELETE FROM gh_circle WHERE member=?", "DELETE FROM asks WHERE author=?", "DELETE FROM offers WHERE author=?",
+    for (const sql of ["DELETE FROM profiles WHERE id=?", "DELETE FROM signup_via WHERE profile_id=?", "DELETE FROM orpheus_card WHERE profile_id=?", "DELETE FROM profile3 WHERE profile_id=?", "DELETE FROM home_visits WHERE profile_id=?", "DELETE FROM friends WHERE a=? OR b=?", "DELETE FROM repo_tombstones WHERE a=? OR b=?", "DELETE FROM gh_circle WHERE member=?", "DELETE FROM asks WHERE author=?", "DELETE FROM offers WHERE author=?",
       "DELETE FROM gravity WHERE sender=? OR recipient=?", "DELETE FROM ledger WHERE who=?", "DELETE FROM envelopes WHERE sender=? OR recipient=?", "DELETE FROM tokens WHERE id=?", "DELETE FROM garden_notes WHERE owner=?", "DELETE FROM garden_links WHERE owner=?", "DELETE FROM kudos WHERE sender=? OR recipient=?", "DELETE FROM friend_intents WHERE owner=? OR target=?",
       // a deleted member gets no more email, and no trace of who invited whom (their inviter keeps the credits earned)
       "DELETE FROM email_subs WHERE owner=?", "DELETE FROM email_suggest WHERE owner=?", "DELETE FROM email_prompt WHERE owner=?", "DELETE FROM referrals WHERE invitee=? OR inviter=?", "DELETE FROM invites_sent WHERE inviter=?"]) {
@@ -2528,9 +2537,18 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
             const me = memberOf(req), mp = me ? profile(me) : null;
             if (mp?.handle) { const since = homeVisit(me!); if (since != null) { const st = sinceStrip(sinceFor(me!, since), mp.handle); if (st.html) { out = out.replace("<!--home-battle-->", () => st.html + "<!--home-battle-->"); FUNNEL.track(req, "since_strip_shown", st.detail); } } }
           } catch (e: any) { console.error("since strip", e?.message); } }
-          if ((pn === "/" || pn === "/index.html") && out.includes("<!--home-battle-->")) { try { const cc = connectSourceCard(EMP?.connectCard(memberOf(req)) || null); if (cc) { out = out.replace("<!--home-battle-->", () => cc + "<!--home-battle-->"); FUNNEL.track(req, "connect_source_card_shown", /Don.t show again/.test(cc) ? "again" : "first"); } } catch (e: any) { console.error("connect card", e?.message); } }
-          if ((pn === "/" || pn === "/index.html") && out.includes("<!--home-battle-->")) { try { const me = memberOf(req), mp = me ? profile(me) : null; if (mp) { const ppl = pickPeople(suggestFor(me!, 30), memberKind(me!) || "developer", 3, me + new Date().toISOString().slice(0, 10)); const pc = peopleCard(ppl); if (pc) { out = out.replace("<!--home-battle-->", () => pc + "<!--home-battle-->"); FUNNEL.track(req, "suggest_shown", String(ppl.length)); } } } catch (e: any) { console.error("people card", e?.message); } }
-          if ((pn === "/" || pn === "/index.html") && out.includes("<!--home-battle-->") && !out.includes('id="connect-source"')) { try {   // Orpheus strip for developers (homeorpheus.ts)
+          if ((pn === "/" || pn === "/index.html") && out.includes("<!--home-battle-->")) { try {   // "Who should you meet here" (homeprofile3.ts): one ask at a time, so .cs/.pm/.oc wait
+            const me = memberOf(req), mp = me ? profile(me) : null, a3 = me ? p3Of(me) : null;
+            if (mp && !a3 && Date.now() - Date.parse(mp.created) < 14 * DAY) {
+              const err = (() => { try { return new URL(req.url || "/", "http://hub").searchParams.get("p3err") || ""; } catch { return ""; } })();
+              const kind = memberKind(me!) || "developer", own = [...interests(mp).topics];
+              out = out.replace("<!--home-battle-->", () => p3Card({ chips: p3Chips(own, kind), err: /^(empty|tags|long|server)$/.test(err) ? err : "" }) + "<!--home-battle-->");
+              FUNNEL.track(req, "profile3_shown", kind === "developer" ? "gh" : "email");
+            }
+          } catch (e: any) { console.error("profile3 card", e?.message); } }
+          if ((pn === "/" || pn === "/index.html") && out.includes("<!--home-battle-->") && !out.includes('id="profile-three"')) { try { const cc = connectSourceCard(EMP?.connectCard(memberOf(req)) || null); if (cc) { out = out.replace("<!--home-battle-->", () => cc + "<!--home-battle-->"); FUNNEL.track(req, "connect_source_card_shown", (/Don.t show again/.test(cc) ? "again" : "first") + (p3Of(memberOf(req)!) ? ":p3" : "")); } } catch (e: any) { console.error("connect card", e?.message); } }
+          if ((pn === "/" || pn === "/index.html") && out.includes("<!--home-battle-->") && !out.includes('id="profile-three"')) { try { const me = memberOf(req), mp = me ? profile(me) : null; if (mp) { const ppl = pickPeople(suggestFor(me!, 30), memberKind(me!) || "developer", 3, me + new Date().toISOString().slice(0, 10)); const pc = peopleCard(ppl); if (pc) { out = out.replace("<!--home-battle-->", () => pc + "<!--home-battle-->"); FUNNEL.track(req, "suggest_shown", String(ppl.length)); } } } catch (e: any) { console.error("people card", e?.message); } }
+          if ((pn === "/" || pn === "/index.html") && out.includes("<!--home-battle-->") && !out.includes('id="connect-source"') && !out.includes('id="profile-three"')) { try {   // Orpheus strip for developers (homeorpheus.ts)
             const me = memberOf(req), mp = me ? profile(me) : null, day = funnelDay();
             if (mp?.handle && !memberKind(me!) && !ORPH.fleetOf(me!) && Date.now() - Date.parse(mp.created || "") >= DAY) {
               const row = q("SELECT dismissed, days, last_day FROM orpheus_card WHERE profile_id=?").get(me) as any;
@@ -3030,6 +3048,23 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
       if (req.method === "GET" && p === "/go/since") {   // a tap on a "Since you were here" row: counted, then the page
         const l = String(url.searchParams.get("l") || ""); FUNNEL.track(req, "since_strip_click", /^[fcm]$/.test(l) ? l : "?");
         res.writeHead(302, { location: sinceTarget(String(url.searchParams.get("to") || "")), "cache-control": "no-store", "x-robots-tag": "noindex" }); res.end(); return;
+      }
+      if (req.method === "POST" && (p === "/v1/home/profile3" || p === "/v1/home/profile3-skip")) {   // the 3 home answers (homeprofile3.ts)
+        if (!sameOrigin(req)) return json(res, 403, { error: "wrong origin" });
+        const me = memberOf(req); if (!me) return json(res, 401, { error: "Sign in first." });
+        const wantsJson = /application\/json/.test(String(req.headers.accept || ""));
+        if (p.endsWith("-skip")) {
+          q("INSERT INTO profile3 (profile_id, skipped) VALUES (?,1) ON CONFLICT(profile_id) DO UPDATE SET skipped=1").run(me); FUNNEL.track(req, "profile3_skip");
+          if (wantsJson) { res.writeHead(204); res.end(); return; } res.writeHead(303, { location: "/" }); res.end(); return;
+        }
+        let raw = ""; for await (const c of req) { raw += c; if (raw.length > 4000) break; }
+        const f = new URLSearchParams(raw), r = p3Parse({ build: f.get("build") || "", place: f.get("place") || "", meet: f.getAll("meet[]") });
+        if ("error" in r) { if (wantsJson) return json(res, 200, { ok: false, error: r.error }); res.writeHead(303, { location: "/?p3err=" + r.error }); res.end(); return; }
+        const a = r.ok;
+        q("INSERT INTO profile3 (profile_id, build, place, meet, skipped, saved) VALUES (?,?,?,?,0,?) ON CONFLICT(profile_id) DO UPDATE SET build=excluded.build, place=excluded.place, meet=excluded.meet, saved=excluded.saved")
+          .run(me, JSON.stringify(a.build), a.place, JSON.stringify(a.meet), new Date().toISOString());
+        FUNNEL.track(req, "profile3_saved", [a.build.length ? "b" : "", a.place ? "c" : "", a.meet.length ? "m" : ""].filter(Boolean).join(","));
+        if (wantsJson) return json(res, 200, { ok: true }); res.writeHead(303, { location: "/" }); res.end(); return;
       }
       if (req.method === "POST" && p === "/v1/home/orpheus-dismiss") {   // "Not now" on the Orpheus strip: hidden for good
         if (!sameOrigin(req)) return json(res, 403, { error: "wrong origin" });
