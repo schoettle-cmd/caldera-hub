@@ -52,6 +52,14 @@ export function badgeSvg(o: { who: string; repos: number; commits: number; city?
   const sans = `-apple-system,'Segoe UI',Helvetica,Arial,'DejaVu Sans',sans-serif`;
   const nums = `${fmt(o.repos)} repo${o.repos === 1 ? "" : "s"} · ${fmt(o.commits)} commit${o.commits === 1 ? "" : "s"}/yr`;
   const logo = (x: number, y: number, s: number) => `<g transform="translate(${x} ${y}) scale(${s / 32})"><path d="M3 26 L11 10 L14 15 L17 8 L29 26 Z" fill="#A58BFA"/><circle cx="16" cy="21" r="2.4" fill="#4FB89A"/></g>`;
+  // see (order caldera-github-readme-badge, 12-04; Opus design readme-badge): a fixed "See my Caldera city" pill, no numbers (GitHub caches the image)
+  if (o.style === "see") {
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="196" height="32" viewBox="0 0 196 32" role="img" aria-label="See my Caldera city"><title>${esc(o.who)}'s city on Caldera</title>
+  <clipPath id="r"><rect width="196" height="32" rx="8"/></clipPath><g clip-path="url(#r)"><rect width="34" height="32" fill="#1C1730"/><rect x="34" width="162" height="32" fill="#6D4AE8"/></g>
+  <rect x="0.5" y="0.5" width="195" height="31" rx="7.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.16"/>
+  ${logo(8, 7, 18)}
+  <text x="115" y="20.5" text-anchor="middle" font-family="${sans}" font-size="13" font-weight="600" fill="#FFFFFF" textLength="134" lengthAdjust="spacingAndGlyphs">See my Caldera city</text></svg>`;
+  }
   if (o.style !== "card") {
     const left = "GitHub city", lw = Math.round(left.length * 6.6 + 34), rw = Math.round(nums.length * 6.3 + 20), W = lw + rw;
     return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="28" viewBox="0 0 ${W} 28" role="img" aria-label="${esc(left)}: ${esc(nums)}"><title>${esc(o.who)}'s GitHub city on Caldera: ${esc(nums)}</title>
@@ -239,7 +247,7 @@ ${tail}`}`;
 
   async function memberBadge(res: http.ServerResponse, handle: string, style: string): Promise<void> {
     const city = c.memberCity(handle);
-    if (!city) return send(res, 404, "image/svg+xml; charset=utf-8", badgeSvg({ who: "@" + handle, repos: 0, commits: 0, style }), "public, max-age=600");
+    if (!city) return send(res, style === "see" ? 200 : 404, "image/svg+xml; charset=utf-8", badgeSvg({ who: "@" + handle, repos: 0, commits: 0, style }), "public, max-age=600");   // see holds no data: 200, so a README never shows a broken image
     const st = cityStats(city);
     send(res, 200, "image/svg+xml; charset=utf-8", badgeSvg({ who: "@" + handle, repos: st.repos, commits: st.commits, city, style }), "public, max-age=3600", { "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'" });
   }

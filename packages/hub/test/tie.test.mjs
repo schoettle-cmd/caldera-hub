@@ -84,12 +84,12 @@ test("/v1/tie counts a person, drops robots and the founder, refuses unknown val
     // the founder (CALDERA_FOUNDER): their page shows the card but neither the show nor their clicks count
     const f = await join(b, "fran@mail.test", "Fran Founder");
     const page = await get(b, "/settings?new=1", f);
-    assert.match(page, /data-tie="settings"/); assert.doesNotMatch(page, /sendBeacon/, "no click beacon for our own session");
+    assert.match(page, /data-tie="settings"/); assert.doesNotMatch(page, /sendBeacon\([^)]*\/v1\/tie/, "no click beacon for our own session");
     assert.equal(await ev(b, { ev: "tie_click", place: "home" }, { cookie: f }), 204);
     t = today(b); assert.equal(t["tie_click:home"], 1, "founder click dropped"); assert.equal(t["tie_show:first_value"], undefined, "founder show not counted");
     // our own addresses (own.ts: example.com is reserved) are left out the same way
     const o = await join(b, "me@example.com", "Own Person");
-    const op = await get(b, "/@own-person/?welcome=1", o); assert.match(op, /id="cb-tie"/); assert.doesNotMatch(op, /sendBeacon/);
+    const op = await get(b, "/@own-person/?welcome=1", o); assert.match(op, /id="cb-tie"/); assert.doesNotMatch(op, /sendBeacon\([^)]*\/v1\/tie/);
     assert.equal(today(b)["tie_show:first_value"], undefined);
     for (const bad of [{ ev: "tie_show", place: "first_value" }, { ev: "tie_view", place: "home" }, { ev: "tie_click", place: "footer" }, { ev: "tie_click" }, "not json"])
       assert.equal(await ev(b, bad), 400, JSON.stringify(bad));

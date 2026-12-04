@@ -38,7 +38,7 @@ import { devArm, HOME_TEST, homeArm, armHome, SAVE_TEST, saveArm, CAREER_TEST, c
 import { GATE_CSS, GATE_JS, okGateKind } from "./signupgate";
 import { emailPages, GOOGLE_ICON } from "./emailpages";
 import { flows, doorOf as doorOfRaw, humanClick } from "./flows";
-import { joinModule, gateScript } from "./join";
+import { joinModule, gateScript, okTp } from "./join";
 import { signinCodes, codeMail } from "./signincode";
 import { messages } from "./messages";
 import { chat, CHAT_CSS, CHAT_JS } from "./chat";
@@ -208,7 +208,7 @@ function socialChips(base: string, handle: string, so: BarSocial): string {
     const tally = so.tally.filter(([, v]) => v > 0).map(([k, v]) => `${KUDOS[k] || ""}&nbsp;${compact(v)}`).join(" &nbsp;");
     if (tally) stats.push(`<span title="Kudos people sent you">${tally}</span>`);
     // Share my city (daily feature caldera-share-city-card, Fable design share-city): the owner's one share entry point, with the picture
-    return `<div class="cb-social"><div class="cb-stats">${stats.join('<i aria-hidden="true">&middot;</i>')}</div>${shareCityCard(base, handle, so.invited || 0)}</div>`;
+    return `<div class="cb-social"><div class="cb-stats">${stats.join('<i aria-hidden="true">&middot;</i>')}</div>${shareCityCard(base, handle, so.invited || 0)}${readmeBadgeBox(base, handle)}</div>`;
   }
   // everyone else: follow, message and kudos act right here on the page (signed-in members, with the action token)
   const v = so.viewer || null, sent = v?.sent || null;
@@ -255,6 +255,19 @@ export function shareCityCard(base: string, handle: string, invited: number): st
     + `<a class="sc-b" data-n="linkedin" href="${go("linkedin")}" target="_blank" rel="noopener nofollow">Share on LinkedIn</a><button type="button" class="sc-b sc-more" data-n="sheet" hidden>More</button></div>`
     + `<input class="sc-in" readonly hidden aria-label="Your city link"><span class="sc-ok" role="status" aria-live="polite"></span></section>`;
 }
+/** README badge copy box (order caldera-github-readme-badge, 12-04; Opus design readme-badge): owner view, under Share my city */
+export function readmeBadgeBox(base: string, handle: string): string {
+  const e = (v: string) => v.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
+  const md = `[![See my Caldera city](https://caldera.social/v1/badge/${handle}.svg)](https://caldera.social/c/${handle}?tp=badge)`;
+  return `<section class="rb" aria-labelledby="rb-h" data-api="${e(base)}" data-h="${e(handle)}">`
+    + `<div class="rb-body"><h2 class="rb-h" id="rb-h">Add your city to your GitHub README</h2>`
+    + `<p class="rb-p">People who visit your GitHub can open your city from it. Paste this into README.md in your <code>${e(handle)}/${e(handle)}</code> repo.</p></div>`
+    + `<img class="rb-img" src="${e(base)}/v1/badge/${e(handle)}.svg" width="196" height="32" alt="Preview of your See my Caldera city badge">`
+    + `<textarea class="rb-md" readonly rows="3" spellcheck="false" aria-label="Markdown for your GitHub README">${e(md)}</textarea>`
+    + `<div class="rb-acts"><button type="button" class="rb-b">Copy</button><span class="rb-ok" role="status" aria-live="polite"></span></div></section>`;
+}
+const RB_CSS = `.rb{box-sizing:border-box;display:grid;gap:12px;padding:12px;border:1px solid var(--line,rgba(128,128,128,.35));border-radius:12px;font-family:'IBM Plex Sans',Arial,sans-serif;color:var(--text-strong,inherit);max-width:100%;min-width:0}.sc+.rb{margin-top:12px}.rb-body{min-width:0}.rb-h{margin:0;font-weight:600;font-size:15px;line-height:1.3;font-family:inherit;color:inherit}.rb-p{margin:2px 0 0;font-weight:400;font-size:13px;line-height:1.45;font-family:inherit;color:var(--text-muted,inherit);overflow-wrap:anywhere}.rb-p code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px}.rb-img{display:block;width:196px;max-width:100%;height:auto}.rb-md{box-sizing:border-box;display:block;width:100%;min-width:0;margin:0;padding:8px 10px;border-radius:8px;border:1px solid var(--line,rgba(128,128,128,.45));background:var(--bg-sunken,rgba(128,128,128,.12));color:var(--text-strong,inherit);font-weight:400;font-size:12px;line-height:1.5;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-all;resize:none;overflow:auto;field-sizing:content;min-height:44px}.rb-md:focus-visible{outline:2px solid #8B6CF6;outline-offset:1px}.rb-acts{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.rb-b{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;min-width:104px;min-height:36px;padding:0 14px;border-radius:999px;border:1px solid #7A58F0;background:#7A58F0;color:#fff!important;font-weight:600;font-size:13px;line-height:1;font-family:'IBM Plex Sans',Arial,sans-serif;white-space:nowrap;transition:filter .15s}.rb-b:hover{filter:brightness(1.08)}.rb-b:focus-visible{outline:2px solid #8B6CF6;outline-offset:2px}.rb-ok{font-weight:500;font-size:12.5px;line-height:1.4;font-family:'IBM Plex Sans',Arial,sans-serif;color:var(--text-muted,inherit);min-width:0;overflow-wrap:anywhere}.rb-ok:empty{display:none}@media (max-width:519px){.rb-acts{display:grid;grid-template-columns:1fr}.rb-b{min-height:44px;width:100%}}@media (pointer:coarse){.rb-b{min-height:44px}}`;
+const RB_JS = `(function(){document.querySelectorAll('.rb').forEach(function(c){if(c.getAttribute('data-wired'))return;c.setAttribute('data-wired','1');var api=c.getAttribute('data-api')||'',h=c.getAttribute('data-h')||'',md=c.querySelector('.rb-md'),b=c.querySelector('.rb-b'),ok=c.querySelector('.rb-ok'),sent=false,tm=0;function ev(){if(sent)return;sent=true;var u=api+'/v1/badge/ev',d=JSON.stringify({ev:'copy',h:h});try{if(navigator.sendBeacon&&navigator.sendBeacon(u,new Blob([d],{type:'text/plain'})))return}catch(x){}try{fetch(u,{method:'POST',body:d,keepalive:true,mode:'no-cors',headers:{'content-type':'text/plain'}})['catch'](function(){})}catch(x){}}function done(){ev();b.textContent='Copied';ok.textContent='Copied. Paste it into your README.';clearTimeout(tm);tm=setTimeout(function(){b.textContent='Copy'},2000)}function manual(){md.focus();md.select();try{md.setSelectionRange(0,md.value.length)}catch(x){}ok.textContent='The text is selected. Copy it with your keyboard or the menu.'}b.addEventListener('click',function(){try{if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(md.value).then(done,manual);else manual()}catch(x){manual()}});function fit(){md.style.height='auto';md.style.height=(md.scrollHeight+2)+'px'}fit();window.addEventListener('resize',fit);md.addEventListener('focus',function(){md.select()});md.addEventListener('copy',function(){ev()})})})();`;
 const SHARE_CITY_CSS = `.sc{box-sizing:border-box;display:grid;grid-template-columns:132px minmax(0,1fr);align-items:center;gap:12px 16px;padding:12px;border:1px solid var(--line,rgba(128,128,128,.35));border-radius:12px;font-family:'IBM Plex Sans',Arial,sans-serif;color:var(--text-strong,inherit);max-width:100%}
 .sc-img{box-sizing:border-box;display:block;width:132px;height:auto;aspect-ratio:1200/630;object-fit:cover;border-radius:6px;border:1px solid var(--line,rgba(128,128,128,.35));background:var(--bg-sunken,rgba(128,128,128,.12))}
 .sc-body{min-width:0}.sc-h{margin:0;font-weight:600;font-size:15px;line-height:1.3;font-family:inherit;color:inherit}
@@ -290,7 +303,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 
 /** Member city pages on a phone: crumbs, title, then the city itself, then everything else in its usual order. */
 const CITY_PHONE_CSS = `<style>@media (max-width:600px){.c-main{display:flex;flex-direction:column}.c-main>*{order:4}.c-main>.c-crumbs{order:1}.c-main>.c-title{order:2}.c-main>.c-stage{order:3;margin-bottom:16px}.c-main>.c-stage:not(.c-full):not(:fullscreen){height:50vh;height:min(50svh,460px);min-height:300px}.c-live{max-height:55%!important}}</style>`;
-const BAR_ACT_CSS = `<style>/* Mike 11-20: no sideways scroll on any profile */html,body{overflow-x:clip}.cb-row,.cb-social,.cb-stats,.cb-acts{min-width:0;max-width:100%}${SHARE_CITY_CSS}.cb-social .cb-acts{flex-wrap:wrap}.cb-why{overflow-wrap:anywhere}.cb-sh{position:relative;display:inline-flex}.cb-social .cb-shb{all:unset;cursor:pointer;box-sizing:border-box;display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 14px;border-radius:999px;border:1px solid var(--line,#2A2A2E);color:var(--text-strong,#F2F2F5);font:600 12.5px 'IBM Plex Sans',Arial,sans-serif;white-space:nowrap}.cb-social .cb-shb:hover{border-color:var(--accent,#5B47B8)}.cb-social .cb-shb:focus-visible{outline:2px solid #8B6CF6;outline-offset:1px}
+const BAR_ACT_CSS = `<style>/* Mike 11-20: no sideways scroll on any profile */html,body{overflow-x:clip}.cb-row,.cb-social,.cb-stats,.cb-acts{min-width:0;max-width:100%}${SHARE_CITY_CSS}${RB_CSS}.cb-social .cb-acts{flex-wrap:wrap}.cb-why{overflow-wrap:anywhere}.cb-sh{position:relative;display:inline-flex}.cb-social .cb-shb{all:unset;cursor:pointer;box-sizing:border-box;display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 14px;border-radius:999px;border:1px solid var(--line,#2A2A2E);color:var(--text-strong,#F2F2F5);font:600 12.5px 'IBM Plex Sans',Arial,sans-serif;white-space:nowrap}.cb-social .cb-shb:hover{border-color:var(--accent,#5B47B8)}.cb-social .cb-shb:focus-visible{outline:2px solid #8B6CF6;outline-offset:1px}
 .cb-shp{position:absolute;left:0;top:calc(100% + 6px);z-index:90;min-width:200px;display:flex;flex-direction:column;padding:6px;background:#18171D;border:1px solid #2E2A40;border-radius:12px;box-shadow:0 12px 30px rgba(0,0,0,.45)}.cb-shp[hidden]{display:none}
 .cb-shp a,.cb-shp button{all:unset;cursor:pointer;box-sizing:border-box;display:block;padding:9px 10px;border-radius:8px;color:#E6E6EA!important;font:500 13.5px 'IBM Plex Sans',Arial,sans-serif;text-decoration:none!important}.cb-shp a:hover,.cb-shp button:hover,.cb-shp a:focus-visible,.cb-shp button:focus-visible{background:#26232F}
 .cb-shp input{box-sizing:border-box;width:100%;margin:2px 0 6px;padding:7px 9px;border-radius:8px;border:1px solid #2E2A40;background:#111113;color:#F2F2F5;font:500 12.5px 'IBM Plex Sans',Arial,sans-serif}.cb-row{margin:14px 0 20px}@media (max-width:520px){.cb-social .cb-stats{display:flex;flex-wrap:wrap;align-items:baseline;gap:0;line-height:1.7}.cb-social .cb-stats>span{white-space:nowrap}.cb-social .cb-stats>span.cb-why{white-space:normal;overflow-wrap:anywhere}.cb-social .cb-stats>i{margin:0 7px}}.cb-social{display:flex;flex-direction:column;gap:14px}.cb-stats{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;color:var(--text-muted,#9A9AA6);font:400 14px/1.4 'IBM Plex Sans',Arial,sans-serif;font-variant-numeric:tabular-nums}.cb-stats b{color:var(--text-strong,#F2F2F5);font-weight:600}.cb-stats>i{font-style:normal;opacity:.6}.cb-stats .cb-why{color:var(--accent-text,#B9A6FF)}.cb-acts{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.cb-social .cb-kd{display:inline-flex;gap:2px;margin-left:auto;padding:2px;border-radius:999px;border:1px solid var(--line,#2A2A2E)}
@@ -310,7 +323,7 @@ export function socialRow(hub: string, handle: string, so: BarSocial, back = "")
   // signed out: the sign-up panel is built in the browser (signupgate.ts), so the page carries no sign-up link for crawlers to follow
   const need = !so.owner && !so.viewer ? GATE_CSS + `<script>${GATE_JS}</script>` : "";
   const chips = socialChips(base, handle, so), bk = /^\/@[a-z0-9-]+\/[\w./-]*$/.test(back) ? back : "";
-  return BAR_ACT_CSS + `<div class="cb-row">${bk && need ? chips.replace('<div class="cb-social"', `<div class="cb-social" data-back="${bk}"`) : chips}</div>` + need + (so.owner ? "" : `<script>${BAR_ACT_JS}</script>`) + `<script>${SHARE_JS}</script>` + (so.owner ? `<script>${SHARE_CITY_JS}</script>` : "");
+  return BAR_ACT_CSS + `<div class="cb-row">${bk && need ? chips.replace('<div class="cb-social"', `<div class="cb-social" data-back="${bk}"`) : chips}</div>` + need + (so.owner ? "" : `<script>${BAR_ACT_JS}</script>`) + `<script>${SHARE_JS}</script>` + (so.owner ? `<script>${SHARE_CITY_JS}</script><script>${RB_JS}</script>` : "");
 }
 
 /** THE Caldera bar: one component on every page that has one. Anonymous: logo, Owner? Sign in, Get your own page. Owner
@@ -2842,6 +2855,27 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
       { const ma = p.match(/^\/@([a-z0-9-]+)(\/.*)?$/);
         if (ma && (req.method === "GET" || req.method === "HEAD") && !byHandle(ma[1])) { const al = aliasOf(ma[1]), to = al ? profile(al.id) : null;
           if (to?.handle && to.handle !== ma[1]) { res.writeHead(302, { location: `/@${to.handle}${ma[2] || "/"}${url.search}`, "cache-control": "no-cache" }); return res.end(); } } }
+      // README badge (order caldera-github-readme-badge, 12-04): /v1/badge/<handle>.svg is the image; /c/<handle>?tp=badge is its link.
+      // A visit counts as badge_visit (funnel, detail = handle) and gate_events tp=badge ev=visit; the cal_tp cookie credits a later sign-up to the badge.
+      { const vb = p.match(/^\/v1\/badge\/([a-z0-9-]+)\.svg$/); if ((req.method === "GET" || req.method === "HEAD") && vb) { await GHP.memberBadge(res, vb[1], ((st: string | null) => st === "card" || st === "flat" ? st : "see")(url.searchParams.get("style"))); return; } }
+      { const cb = p.match(/^\/c\/([a-z0-9-]{1,40})\/?$/); if ((req.method === "GET" || req.method === "HEAD") && cb) {
+        const al = byHandle(cb[1]) ? null : aliasOf(cb[1]), h = byHandle(cb[1])?.handle || (al ? profile(al.id)?.handle : null);
+        if (!h) { res.writeHead(302, { location: "/", "cache-control": "no-cache" }); return res.end(); }
+        const me = memberOf(req), own = !!me && profile(me)?.handle === h, tp = okTp(url.searchParams.get("tp"));
+        const hd: Record<string, any> = { location: `/@${h}/city.html`, "cache-control": "no-store", "x-robots-tag": "noindex" };
+        if (tp === "badge" && req.method === "GET" && !own) {
+          FUNNEL.track(req, "badge_visit", h); JOIN?.record(req, "badge", "visit");
+          if (!me) hd["set-cookie"] = `cal_tp=badge; Path=/; Max-Age=${30 * 86400}; SameSite=Lax; Secure`;
+        }
+        res.writeHead(302, hd); return res.end(); } }
+      if (req.method === "POST" && p === "/v1/badge/ev") {   // the owner's copy box: one "copy" per page; members only
+        let s0 = ""; for await (const x of req) { s0 += x; if (s0.length > 200) break; }
+        // the profile page may be sandboxed (Origin null, no cookie): the box sends its handle; only real handles count
+        let ev0 = "", hb = ""; try { const j = JSON.parse(s0); ev0 = String(j.ev || ""); hb = String(j.h || "").toLowerCase(); } catch { ev0 = s0.trim(); }
+        const me = memberOf(req), h = (me ? profile(me)?.handle : null) || (/^[a-z0-9-]{1,40}$/.test(hb) ? byHandle(hb)?.handle : null);
+        if (h && ev0 === "copy") FUNNEL.track(req, "badge_copy", h);
+        res.writeHead(204, { "cache-control": "no-store", "access-control-allow-origin": "*" }); return res.end();
+      }
       { const mb = p.match(/^\/@([a-z0-9-]+)\/badge\.svg$/); if (req.method === "GET" && mb) { await GHP.memberBadge(res, mb[1], url.searchParams.get("style") === "card" ? "card" : "flat"); return; } }
       { const mc = p.match(/^\/city\/([a-z0-9][a-z0-9-]{0,58})\/?$/); if (req.method === "GET" && mc) {   // public city page (citypage.ts): only at 3+ opted-in members, else the plain 404
         const all = cyMembers(), c = cyCities(all).find(x => x.slug === mc[1]);

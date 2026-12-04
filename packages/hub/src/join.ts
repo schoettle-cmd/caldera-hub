@@ -15,7 +15,7 @@ import { BOT_UA, funnelDay } from "./funnel";
 
 /** every touchpoint we place; anything else is ignored */
 export const TOUCHPOINTS = ["header", "home-designer", "home-business", "home", "profile-blur", "follow", "message", "kudos", "comment", "reply", "help", "post", "join",
-  "gift", "invite", "people-blur", "bar-feed", "bar-people", "bar-world", "bar-city", "bar-gardens", "bar-group", "world-card", "people-cta", "link-messages", "link-install", "link-github", "messages", "signin-page", "battle", "replay_end", "city-page", "world", "direct"] as const;   // battle: the home battle block; replay_end: the end of the battle replay (11-27); world: /world itself (visit = a signed-out page view, the base for its join rate, 12-03)
+  "gift", "invite", "people-blur", "bar-feed", "bar-people", "bar-world", "bar-city", "bar-gardens", "bar-group", "world-card", "people-cta", "link-messages", "link-install", "link-github", "messages", "signin-page", "battle", "replay_end", "city-page", "world", "badge", "direct"] as const;   // battle: the home battle block; replay_end: the end of the battle replay (11-27); world: /world itself (visit = a signed-out page view, the base for its join rate, 12-03)
 export const okTp = (v: unknown) => (TOUCHPOINTS as readonly string[]).includes(String(v)) ? String(v) : "";
 export const EVENTS = ["shown", "click", "door", "signup", "visit"] as const;   // visit: counted by the server only (never from /v1/gate/ev)
 export type Door = "google" | "code" | "obsidian" | "designer" | "business" | "email";
