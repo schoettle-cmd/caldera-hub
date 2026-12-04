@@ -255,20 +255,20 @@ export function shareCityCard(base: string, handle: string, invited: number): st
     + `<a class="sc-b" data-n="linkedin" href="${go("linkedin")}" target="_blank" rel="noopener nofollow">Share on LinkedIn</a><button type="button" class="sc-b sc-more" data-n="sheet" hidden>More</button></div>`
     + `<input class="sc-in" readonly hidden aria-label="Your city link"><span class="sc-ok" role="status" aria-live="polite"></span></section>`;
 }
-const SHARE_CITY_CSS = `.sc{box-sizing:border-box;display:grid;grid-template-columns:132px minmax(0,1fr) auto;align-items:center;gap:12px 16px;padding:12px;border:1px solid var(--line,rgba(128,128,128,.35));border-radius:12px;font-family:'IBM Plex Sans',Arial,sans-serif;color:var(--text-strong,inherit);max-width:100%}
-.sc-img{display:block;width:132px;height:auto;aspect-ratio:1200/630;object-fit:cover;border-radius:6px;border:1px solid var(--line,rgba(128,128,128,.35));background:var(--bg-sunken,rgba(128,128,128,.12))}
-.sc-body{min-width:0}.sc-h{margin:0;font:600 15px/1.3 inherit;font-family:inherit;color:inherit}
-.sc-p,.sc-n{margin:2px 0 0;font:400 13px/1.45 inherit;font-family:inherit;color:var(--text-muted,inherit);overflow-wrap:anywhere}
-.sc-p{opacity:.85}.sc-n{color:var(--accent-text,inherit);font-weight:600;font-variant-numeric:tabular-nums}
-.sc-acts{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+const SHARE_CITY_CSS = `.sc{box-sizing:border-box;display:grid;grid-template-columns:132px minmax(0,1fr);align-items:center;gap:12px 16px;padding:12px;border:1px solid var(--line,rgba(128,128,128,.35));border-radius:12px;font-family:'IBM Plex Sans',Arial,sans-serif;color:var(--text-strong,inherit);max-width:100%}
+.sc-img{box-sizing:border-box;display:block;width:132px;height:auto;aspect-ratio:1200/630;object-fit:cover;border-radius:6px;border:1px solid var(--line,rgba(128,128,128,.35));background:var(--bg-sunken,rgba(128,128,128,.12))}
+.sc-body{min-width:0}.sc-h{margin:0;font-weight:600;font-size:15px;line-height:1.3;font-family:inherit;color:inherit}
+.sc-p,.sc-n{margin:2px 0 0;font-weight:400;font-size:13px;line-height:1.45;font-family:inherit;color:var(--text-muted,inherit);overflow-wrap:anywhere}
+.sc-n{color:var(--accent-text,inherit);font-weight:600;font-variant-numeric:tabular-nums;text-wrap:balance}
+.sc-acts{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px}
 .sc-b{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;min-height:36px;padding:0 14px;border-radius:999px;border:1px solid var(--line,rgba(128,128,128,.45));color:var(--text-strong,inherit)!important;font:600 13px 'IBM Plex Sans',Arial,sans-serif;white-space:nowrap;text-decoration:none!important}
 .sc-b:hover{border-color:var(--accent,#7A58F0)}.sc-b:focus-visible{outline:2px solid #8B6CF6;outline-offset:2px}
-.sc-b1{background:#7A58F0;border-color:#7A58F0;color:#fff!important}.sc-b1:hover{filter:brightness(1.08)}
+.sc-b1{min-width:104px;background:#7A58F0;border-color:#7A58F0;color:#fff!important}.sc-b1:hover{filter:brightness(1.08)}
 .sc-b[hidden],.sc-in[hidden]{display:none}
 .sc-in{grid-column:1/-1;box-sizing:border-box;width:100%;min-height:44px;padding:0 10px;border-radius:8px;border:1px solid var(--line,rgba(128,128,128,.45));background:transparent;color:inherit;font:500 13px 'IBM Plex Sans',Arial,sans-serif}
 .sc-ok{grid-column:1/-1;font:500 12.5px 'IBM Plex Sans',Arial,sans-serif;color:var(--text-muted,inherit)}.sc-ok:empty{display:none}
 @media (max-width:760px){.sc{grid-template-columns:96px minmax(0,1fr)}.sc-img{width:96px}.sc-acts{grid-column:1/-1;justify-content:stretch}.sc-b{min-height:44px;flex:1 1 auto}}
-@media (max-width:420px){.sc-acts{display:grid;grid-template-columns:1fr 1fr}.sc-b1{grid-column:1/-1}}
+@media (max-width:519px){.sc-acts{display:grid;grid-template-columns:1fr 1fr}.sc-b{padding:0 10px}.sc-b1,.sc-more{grid-column:1/-1}}
 @media (pointer:coarse){.sc-b{min-height:44px}}`;
 const SHARE_CITY_JS = `(function(){document.querySelectorAll('.sc').forEach(function(c){if(c.dataset.wired)return;c.dataset.wired='1';var api=c.getAttribute('data-api'),h=c.getAttribute('data-h'),u=c.getAttribute('data-url'),ok=c.querySelector('.sc-ok'),inp=c.querySelector('.sc-in'),cp=c.querySelector('[data-n="copy"]'),mo=c.querySelector('.sc-more');
 function beacon(n){try{new Image().src=api+'/go/share?n='+n+'&h='+encodeURIComponent(h)+'&b=1'}catch(x){}}
