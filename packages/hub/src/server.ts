@@ -11,6 +11,7 @@ import { p3Card, p3Chips, p3Parse } from "./homeprofile3.js";
 import { cySlug, cyCities, cyRef, cyMain, cyHead, type CyMember } from "./citypage.js";
 import { orpheusHomeCard, orpheusCardDue } from "./homeorpheus.js";
 import { sinceStrip, sinceTarget, type SinceData, type SincePerson } from "./homesince.js";
+import { followStrip, type FollowRow } from "./followstrip.js";
 import type { JpPerson } from "./joinpeople.js";
 import http from "node:http";
 import { TRACK_JS } from "./hookpin.js";
@@ -30,7 +31,7 @@ export { effectiveTags, canonical, readmeSignal, depsOf } from "./tagkit";
 import { building } from "./building";
 import { cityArt, cardSvg, postCardSvg, toPng, groupPage, ogTags } from "./cards";
 import { cardFonts } from "./battlecard";
-import { feed, sentenceText, postTags } from "./feed";
+import { feed, sentenceText, postTags, sentence } from "./feed";
 import { newsToday } from "./news";
 import { gifts } from "./gifts";
 import { funnel, BOT_UA, funnelDay } from "./funnel";
@@ -430,6 +431,7 @@ export function createHub(opts: HubOptions) {
     CREATE TABLE IF NOT EXISTS friends (a TEXT, b TEXT, ts TEXT, PRIMARY KEY (a, b));
     CREATE TABLE IF NOT EXISTS signup_via (profile_id TEXT PRIMARY KEY, via TEXT NOT NULL, ts TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS a2hs (profile_id TEXT PRIMARY KEY, shown INTEGER, done TEXT, ts INTEGER);   -- add to home screen (12-04): done = dismiss | added; then never again
+    CREATE TABLE IF NOT EXISTS member_sessions (profile_id TEXT PRIMARY KEY, last INTEGER NOT NULL, prev INTEGER);   -- follow strip (12-04): a session = a page view 30 min or more after the last; prev = the last view before this session
     CREATE TABLE IF NOT EXISTS home_visits (profile_id TEXT PRIMARY KEY, last INTEGER NOT NULL, prev INTEGER, dismissed INTEGER);
     CREATE TABLE IF NOT EXISTS profile3 (profile_id TEXT PRIMARY KEY, build TEXT, place TEXT, meet TEXT, skipped INTEGER NOT NULL DEFAULT 0, saved TEXT);
     CREATE TABLE IF NOT EXISTS orpheus_card (profile_id TEXT PRIMARY KEY, dismissed INTEGER NOT NULL DEFAULT 0, days INTEGER NOT NULL DEFAULT 0, last_day TEXT);
@@ -606,6 +608,32 @@ export function createHub(opts: HubOptions) {
     if (!r) { q("INSERT INTO home_visits (profile_id, last, prev) VALUES (?,?,NULL)").run(id, t); return null; }
     if (t - r.last >= 30 * 60_000) { q("UPDATE home_visits SET prev=last, last=? WHERE profile_id=?").run(t, id); return r.last; }
     q("UPDATE home_visits SET last=? WHERE profile_id=?").run(t, id); return r.prev ?? null;
+  }
+  /** A member session (order caldera-follow-button, 12-04): a signed-in page view 30 min or more after the one before.
+   *  Returns the last view before this session (null on the very first); a new session of a returning member logs session_return. */
+  function memberSession(req: http.IncomingMessage, id: string, t = Date.now()): number | null {
+    const r = q("SELECT last, prev FROM member_sessions WHERE profile_id=?").get(id) as any;
+    if (!r) { q("INSERT INTO member_sessions (profile_id, last, prev) VALUES (?,?,NULL)").run(id, t); return null; }
+    if (t - r.last >= 30 * 60_000) { q("UPDATE member_sessions SET prev=last, last=? WHERE profile_id=?").run(t, id); FUNNEL.track(req, "session_return", ""); return r.last; }
+    q("UPDATE member_sessions SET last=? WHERE profile_id=?").run(t, id); return r.prev ?? null;
+  }
+  /** "From people you follow" on /world: what the people this member follows added since the last visit (public city growth and
+   *  feed posts only; listed members only), most recent first. */
+  function followedSince(id: string, since: number): FollowRow[] {
+    const ids = (q(`SELECT DISTINCT b x FROM (${FOLLOW_EDGES}) WHERE a=? UNION SELECT b x FROM friends WHERE a=?`).all(id, id) as any[]).map(r => r.x).filter(x => x && x !== id).slice(0, 500);
+    const iso = new Date(since).toISOString(), rows: FollowRow[] = [];
+    for (const pid of ids) {
+      const p = profile(pid); if (!p?.handle || !listed(p)) continue;
+      const city: Record<string, number> = {}; let last = 0;
+      for (const r of q("SELECT kind, COUNT(*) n, MAX(ts) t FROM growth_events WHERE profile=? AND ts>? AND kind IN ('commit','pr','release') AND (void IS NULL OR void='') GROUP BY kind").all(pid, since) as any[]) { city[r.kind] = r.n; last = Math.max(last, r.t || 0); }
+      const ps = q("SELECT fields, ts FROM posts WHERE author=? AND ts>? AND status IN ('open','closed') ORDER BY ts DESC LIMIT 20").all(pid, iso) as any[];
+      let post = "";
+      if (ps.length) { last = Math.max(last, Date.parse(ps[0].ts) || 0); try { post = sentence(JSON.parse(ps[0].fields || "{}")).map(x => x[0]).join("").trim(); } catch { post = ""; } }
+      if (!Object.keys(city).length && !ps.length) continue;
+      const b = body(p);
+      rows.push({ handle: p.handle, name: p.name || "", avatar: b.photos?.avatar ? `/@${p.handle}/${String(b.photos.avatar).replace(/^\.?\//, "")}` : null, city, posts: ps.length, post, last });
+    }
+    return rows.sort((x, y) => y.last - x.last);
   }
   function sinceFor(id: string, since: number): SinceData {
     const iso = new Date(since).toISOString(), me = profile(id), seen = new Set<string>(), followers: SincePerson[] = [];
@@ -2149,6 +2177,7 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
   /** THE header for one request on the public site: who is looking, and whether this is their own profile or city. */
   function headerFor(req: http.IncomingMessage, pathname: string): { header: string; signedIn: boolean } {
     const me = memberOf(req);
+    if (me) try { memberSession(req, me); } catch { /* never break a page */ }   // session_return (order caldera-follow-button)
     if (me && FEED && currentFor(pathname) === "feed") try { FEED.markSeen(me); } catch { /* never break a page */ }   // opening the feed clears its count
     const viewer = headerViewer(me);
     const pm = pathname.match(/^\/@([a-z0-9-]+)(\/.*)?$/), h = pm ? pm[1] : "";
@@ -2781,6 +2810,14 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
         } catch { /* best effort */ }
       }
       if (req.method === "GET" && url.searchParams.get("src") === "homescreen") FUNNEL.track(req, "homescreen_open", p.slice(0, 40));   // a launch from the home screen icon (manifest start_url)
+      // the /world strip "From people you follow" (order caldera-follow-button, 12-04): a row tap, detail = the followed handle
+      if (req.method === "POST" && p === "/v1/ff/ev") {
+        if (!sameOrigin(req)) return json(res, 403, { error: "cross-site request refused" });
+        const me = memberOf(req); let b0 = ""; for await (const x of req) { b0 += x; if (b0.length > 200) break; }
+        let j: any = {}; try { j = JSON.parse(b0); } catch { /* ignore */ }
+        if (me && j?.ev === "click" && typeof j.h === "string" && /^[a-z0-9-]{1,40}$/.test(j.h) && byHandle(j.h)) FUNNEL.track(req, "follow_strip_click", j.h);
+        res.writeHead(204, { "cache-control": "no-store" }); return res.end();
+      }
       if (req.method === "POST" && p === "/v1/a2hs/ev") {
         if (!sameOrigin(req)) return json(res, 403, { error: "cross-site request refused" });
         const me = memberOf(req); let b0 = ""; for await (const x of req) { b0 += x; if (b0.length > 20) break; }
@@ -2870,7 +2907,11 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
         let og: { image: string; alt: string } | null = null;
         if (BATTLE && url.searchParams.get("view") === "battle" && url.searchParams.get("replay") === "1") { try { og = BATTLE.og(url.searchParams.get("city")); } catch (e: any) { console.error("battle og", e?.message); } }
         const ea = (t: string) => t.replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]!));
-        return res.end(og ? wp.replace(/<meta property="og:image" content="[^"]*">/, `<meta property="og:image" content="${ea(og.image)}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="${ea(og.alt)}"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="${ea(og.image)}"><meta name="twitter:image:alt" content="${ea(og.alt)}">`) : wp);
+        // "From people you follow" (order caldera-follow-button, 12-04): a returning member sees what the people they follow added since their last session
+        let wpo = wp; const wme = embed ? null : memberOf(req);
+        if (wme) try { const since = memberSession(req, wme); if (since != null) { const rows = followedSince(wme, since), st = followStrip(rows, since);
+          if (st.html) { wpo = wpo.replace('<div class="w-maps">', () => st.html + '<div class="w-maps">'); FUNNEL.track(req, "follow_strip_view", st.detail); } } } catch (e: any) { console.error("follow strip", e?.message); }
+        return res.end(og ? wpo.replace(/<meta property="og:image" content="[^"]*">/, `<meta property="og:image" content="${ea(og.image)}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="${ea(og.alt)}"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="${ea(og.image)}"><meta name="twitter:image:alt" content="${ea(og.alt)}">`) : wpo);
       }
       if (req.method === "GET" && /^\/gh\/[A-Za-z0-9-]+\/?$/.test(p)) FUNNEL.track(req, "preview");
       if (req.method === "GET" && /^\/gh\/[A-Za-z0-9-]+\/career$/.test(p)) FUNNEL.track(req, "career");
@@ -3204,6 +3245,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
         const me = memberOf(req); if (!me) return json(res, 401, { error: "Sign in to follow people." });
         const ab = await readBody(req).catch(() => ({})) as any;
         const r = friendAct(me, byHandle(m[1]), ab?.action === "unfollow" ? "unfollow" : "friend");
+        if (ab?.action !== "unfollow" && r.status === 200 && r.body?.ok && !r.body.already) FUNNEL.track(req, "follow_click", String(url.searchParams.get("src") || "web").replace(/[^a-z0-9_-]/gi, "").slice(0, 20));
         if (url.searchParams.get("src") === "home") {   // the home card "Builders to meet" (homepeople.ts): count it; a form POST without JS goes back home
           if (r.status === 200 && r.body?.ok && !r.body.already) FUNNEL.track(req, "suggest_connect", String(r.body.state || ""));
           if (!/application\/json/.test(String(req.headers.accept || ""))) { res.writeHead(303, { location: "/" }); res.end(); return; }
@@ -3236,7 +3278,9 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
           try { return json(res, 200, { ok: true, message: await mail.subscribe(me.id, String((b as any).email || "").slice(0, 200)) }); } catch (e: any) { return json(res, 400, { error: e.message }); }
         }
         if (b.action === "kudos") { const r = sendKudos(me.id, to, String(b.kind || ""), "inline"); return json(res, r.status, r.body); }
-        if (b.action === "friend" || b.action === "accept" || b.action === "unfollow") { const r = friendAct(me.id, to, b.action === "unfollow" ? "unfollow" : "friend"); return json(res, r.status, r.body); }
+        if (b.action === "friend" || b.action === "accept" || b.action === "unfollow") { const r = friendAct(me.id, to, b.action === "unfollow" ? "unfollow" : "friend");
+          if (b.action !== "unfollow" && r.status === 200 && r.body?.ok && !r.body.already) FUNNEL.track(req, "follow_click", "profile");   // order caldera-follow-button: a new follow from a profile page
+          return json(res, r.status, r.body); }
         if (b.action === "intro") { const r = B.requestIntro(me.id, to); return json(res, r.status, r.body); }
         // the profile's posts card: only posts by this page's owner; Close / Delete only with the owner's own token
         if (/^post-(kudos|help|close|delete)$/.test(String(b.action))) {
