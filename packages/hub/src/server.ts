@@ -9,6 +9,7 @@ import { peopleCard, pickPeople } from "./homepeople.js";
 import { iaCard, iaNote, type IaState } from "./homeintro.js";
 import { p3Card, p3Chips, p3Parse, p3Prefill } from "./homeprofile3.js";
 import { meetupStore, muSection } from "./meetups.js";
+import { upgradeStore, workedOn, ugRow, upScript } from "./upgrades.js";
 import { cySlug, cyCities, cyRef, cyMain, cyHead, type CyMember } from "./citypage.js";
 import { orpheusHomeCard, orpheusCardDue } from "./homeorpheus.js";
 import { sinceStrip, sinceTarget, type SinceData, type SincePerson } from "./homesince.js";
@@ -184,7 +185,7 @@ export const KUDOS: Record<string, string> = { heart: "\u2764\uFE0F", up: "\u{1F
 /** Who's looking, for the inline kudos + friend controls: a signed-in member gets a short-lived action token. */
 export interface BarViewer { handle: string; token: string; sent: string | null; friend: FriendState; why?: string }
 export type FriendState = "self" | "friends" | "incoming" | "requested" | "queued" | "none";
-export interface BarSocial { /** owner only: people who joined from their links (Share my city) */ invited?: number; /** owner only: neighbour notes on/off (neighbourpush.ts) */ nb?: boolean; views: number; showViews: boolean; tally: [string, number][]; owner: boolean; viewer?: BarViewer | null; inPage?: boolean; name?: string; avatar?: string | null; counts?: { friends: number; followers: number; following: number } }
+export interface BarSocial { /** owner only: people who joined from their links (Share my city) */ invited?: number; /** owner only: neighbour notes on/off (neighbourpush.ts) */ nb?: boolean; /** owner only, city page: the daily-upgrade row (upgrades.ts) */ ug?: string; views: number; showViews: boolean; tally: [string, number][]; owner: boolean; viewer?: BarViewer | null; inPage?: boolean; name?: string; avatar?: string | null; counts?: { friends: number; followers: number; following: number } }
 export const FRIEND_LABEL: Record<FriendState, string> = { self: "", friends: "Friends \u2713", incoming: "Follow back", requested: "Following", queued: "Following", none: "+ Follow" };
 const compact = (n: number) => n < 1000 ? String(n) : n < 10_000 ? (n / 1000).toFixed(1).replace(/\.0$/, "") + "k" : Math.round(n / 1000) + "k";
 export interface OwnerNav { handle: string; current: "public" | "private"; publicHref: string; privateHref: string; privateExternal?: boolean; signout: string; note?: string; stale?: number; settings?: string; conn?: { github: boolean; obsidian: boolean } }
@@ -219,7 +220,7 @@ function socialChips(base: string, handle: string, so: BarSocial): string {
     const tally = so.tally.filter(([, v]) => v > 0).map(([k, v]) => `${KUDOS[k] || ""}&nbsp;${compact(v)}`).join(" &nbsp;");
     if (tally) stats.push(`<span title="Kudos people sent you">${tally}</span>`);
     // Share my city (daily feature caldera-share-city-card, Fable design share-city): the owner's one share entry point, with the picture
-    return `<div class="cb-social"><div class="cb-stats">${stats.join('<i aria-hidden="true">&middot;</i>')}</div>${shareCityCard(base, handle, so.invited || 0)}${readmeBadgeBox(base, handle)}${so.nb !== undefined ? nbRow(base, so.nb) + `<script>${NB2_JS}</script>` : ""}</div>`;
+    return `<div class="cb-social"><div class="cb-stats">${stats.join('<i aria-hidden="true">&middot;</i>')}</div>${so.ug || ""}${shareCityCard(base, handle, so.invited || 0)}${readmeBadgeBox(base, handle)}${so.nb !== undefined ? nbRow(base, so.nb) + `<script>${NB2_JS}</script>` : ""}</div>`;
   }
   // everyone else: follow, message and kudos act right here on the page (signed-in members, with the action token)
   const v = so.viewer || null, sent = v?.sent || null;
@@ -2173,6 +2174,17 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
   }
   /** Is this request from the owner of `handle`? Returns the bar's "back to private" target, or null. */
   const MEET = meetupStore(q);
+  // Daily upgrades (upgrades.ts, ret-caldera-daily-upgrade-claim): one per member per day they push public work
+  const UPS = upgradeStore(q as any);
+  const upCount = (owner: string, step: string, detail: string) => { try { q("INSERT OR IGNORE INTO funnel_events VALUES (?,?,?,?,?)").run(funnelDay(), "up:" + owner.slice(-12), step, detail.slice(0, 40), now()); } catch { /* counting never breaks a run */ } };
+  const upRun = () => { let n = 0; const day = funnelDay();
+    for (const g of q("SELECT DISTINCT g.profile_id id, p.handle FROM gh_accounts g JOIN profiles p ON p.id=g.profile_id WHERE g.claimed IS NULL").all() as any[]) { try {
+      const html = fs.readFileSync(path.join(opts.dataDir, "profiles", g.handle, "city.html"), "utf8");
+      const m = html.match(/<script type="application\/json" id="city-data">([\s\S]{1,3000000}?)<\/script>/); if (!m) continue;
+      const u = UPS.earn(g.id, day, workedOn(JSON.parse(m[1]), Date.now())); if (u) { n++; upCount(g.id, "ret_upgrade_pending", u.kind); }
+    } catch { /* no city yet */ } }
+    return n; };
+  { const t = setInterval(() => { try { const n = upRun(); if (n) console.log(`[upgrades] ${n} earned`); } catch (e: any) { console.error("[upgrades]", e?.message); } }, 3600_000); (t as any).unref?.(); }
   const PUB = () => (opts.publicUrl || "https://caldera.social").replace(/\/$/, "");
   /** The alerts bell for a signed-in member (owner bar, or the member bar on someone else's page). */
   const alertKind = (owner: string): "github" | "obsidian" => hostedOf(owner) ? "github" : "obsidian";
@@ -3065,6 +3077,11 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
         q("INSERT INTO public_profile VALUES (?,?,?,?) ON CONFLICT(owner) DO UPDATE SET on_=excluded.on_, show=excluded.show, ts=excluded.ts").run(me, st.on ? 1 : 0, JSON.stringify(st.show), now());
         heroCache = null;
         return json(res, 200, { ok: true, on: st.on, title: ppView(ppData(pr), st.show).h1 }); }
+      // the claim from the sandboxed city page (upgrades.ts): no cookie reaches here, so the page carries a one-time key
+      if (req.method === "POST" && p === "/v1/upgrades/claim") { let b0 = ""; for await (const x of req) { b0 += x; if (b0.length > 2000) break; }
+        let k = ""; try { k = String(JSON.parse(b0).k || ""); } catch { /* bad body */ }
+        const r = /^[\w-]{16,40}$/.test(k) ? UPS.claim(k) : null; if (r && r.n) upCount(r.owner, "ret_upgrade_claim", String(r.n));
+        res.writeHead(204, { "cache-control": "no-store", "access-control-allow-origin": "*" }); return res.end(); }
       // Meetup posts (meetups.ts, caldera-meetup-posts): plain form posts (303 back to /world#mu) or fetch (json)
       if (req.method === "POST" && /^\/v1\/meetups(\/\d{1,9}\/(in|close))?$/.test(p)) {
         if (!sameOrigin(req)) return json(res, 403, { error: "cross-site request refused" });
@@ -3255,6 +3272,12 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
             html = html.replace(/<title>Untitled/g, `<title>${nm}`).replace(/>Untitled</g, `>${nm}<`).replace(/Untitled\.md/g, `${nm}.md`).replace(/Untitled's/g, `${nm}'s`).replace(/(<h1 class="title">)Untitled/g, `$1${nm}`)
               .replace(/Notes connected to Untitled/g, `Notes connected to ${nm}`).replace(/%0A%0AUntitled"/g, `%0A%0A${encodeURIComponent(String(prS.name))}"`); }
           const soc: BarSocial | undefined = prS ? { ...barSocial(prS, !!own), viewer } : undefined;
+          if (prS && rel === "city.html") try {   // daily upgrades: claimed pieces stand in the city; the owner gets the claim row
+            const sc = upScript(UPS.claimed(prS.id)); if (sc) html = html.replace(/<\/head>/i, () => sc + "</head>");
+            if (own && soc && q("SELECT 1 FROM gh_accounts WHERE profile_id=? LIMIT 1").get(prS.id)) { const pend = UPS.pending(prS.id);
+              soc.ug = ugRow({ handle: prS.handle, api: PUB(), token: pend.length ? UPS.token(prS.id, () => crypto.randomBytes(18).toString("base64url")) : "", pending: pend });
+              if (pend.length) upCount(prS.id, "ret_return_with_pending", String(pend.length)); }
+          } catch (e: any) { console.error("upgrades row", e?.message); }
           // views, kudos and Add friend sit under the person's name (profile) or the city title; other pages keep the bar clean
           const rowAt = rel === "index.html" ? (/<p class="lede">[\s\S]*?<\/p>/.test(html) ? /<p class="lede">[\s\S]*?<\/p>/ : /<h1 class="title">[\s\S]*?<\/h1>/) : rel === "city.html" ? /<h1 class="c-title">[\s\S]*?<\/h1>/ : null;
           const inPage = !!(soc && rowAt && rowAt.test(html));
@@ -4143,7 +4166,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
   const reconnectStats = () => { const rows = q("SELECT profile_id FROM gh_accounts WHERE reconnect IS NOT NULL AND reconnect_mailed IS NULL AND claimed IS NULL").all() as any[];
     return { flagged: rows.length, reachable: rows.filter(r => mail.reconnectTo(r.profile_id)).length }; };
 
-  return { orpheus: ORPH, connectReport: (from?: string, weeks?: number) => EMP!.connectReport(from, weeks), stuckClaim: (o: any) => EMP.stuckClaim(o), emailPagesDaily: () => EMP.daily(), reconnect: { sweep: (max?: number) => reconnectOn ? reconnectSweep(max) : Promise.resolve(0), stats: reconnectStats, compose: mail.reconnectCompose }, ext, server, privateServer, db, admin, mail, featureMail: FEATURE, feed: FEED!, messages: MSG!, guide: GUIDE, offerNamed: () => offerNamed(), digestFor, networkFor, feedReady, headerItems, privateModes: PM, promptPrivateChoice, act: { token: (v: string, h: string, ttl?: number) => actToken(v, h, ttl), read: readAct },
+  return { upgradesRun: upRun, orpheus: ORPH, connectReport: (from?: string, weeks?: number) => EMP!.connectReport(from, weeks), stuckClaim: (o: any) => EMP.stuckClaim(o), emailPagesDaily: () => EMP.daily(), reconnect: { sweep: (max?: number) => reconnectOn ? reconnectSweep(max) : Promise.resolve(0), stats: reconnectStats, compose: mail.reconnectCompose }, ext, server, privateServer, db, admin, mail, featureMail: FEATURE, feed: FEED!, messages: MSG!, guide: GUIDE, offerNamed: () => offerNamed(), digestFor, networkFor, feedReady, headerItems, privateModes: PM, promptPrivateChoice, act: { token: (v: string, h: string, ttl?: number) => actToken(v, h, ttl), read: readAct },
     listen: (port = opts.port || 8787, host = process.env.CALDERA_HOST || "127.0.0.1") => new Promise<number>(r => server.listen(port, host, () => r((server.address() as any).port))),
     listenPrivate: (port = opts.privatePort || 0) => new Promise<number>(r => privateServer.listen(port, "127.0.0.1", () => r((privateServer.address() as any).port))) };
 }
