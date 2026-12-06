@@ -7,7 +7,7 @@
 import { connectSourceCard } from "./homeconnect.js";
 import { peopleCard, pickPeople } from "./homepeople.js";
 import { iaCard, iaNote, type IaState } from "./homeintro.js";
-import { p3Card, p3Chips, p3Parse } from "./homeprofile3.js";
+import { p3Card, p3Chips, p3Parse, p3Prefill } from "./homeprofile3.js";
 import { cySlug, cyCities, cyRef, cyMain, cyHead, type CyMember } from "./citypage.js";
 import { orpheusHomeCard, orpheusCardDue } from "./homeorpheus.js";
 import { sinceStrip, sinceTarget, type SinceData, type SincePerson } from "./homesince.js";
@@ -2654,8 +2654,10 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
             if (mp && !a3 && Date.now() - Date.parse(mp.created) < 14 * DAY) {
               const err = (() => { try { return new URL(req.url || "/", "http://hub").searchParams.get("p3err") || ""; } catch { return ""; } })();
               const kind = memberKind(me!) || "developer", own = [...interests(mp).topics];
-              out = out.replace("<!--home-battle-->", () => p3Card({ chips: p3Chips(own, kind), err: /^(empty|tags|long|server)$/.test(err) ? err : "" }) + "<!--home-battle-->");
+              const pf = !err && q("SELECT 1 FROM gh_accounts WHERE profile_id=? LIMIT 1").get(me!) ? p3Prefill(body(mp).properties, own) : null;   // GitHub members: fields filled from the public profile, member reviews and saves
+              out = out.replace("<!--home-battle-->", () => p3Card({ chips: p3Chips(own, kind), err: /^(empty|tags|long|server)$/.test(err) ? err : "", ...(pf ? { v: pf, gh: true } : {}) }) + "<!--home-battle-->");
               FUNNEL.track(req, "profile3_shown", kind === "developer" ? "gh" : "email");
+              if (pf) FUNNEL.track(req, "gh_prefill_view", [pf.build ? "b" : "", pf.place ? "c" : ""].filter(Boolean).join(","));
             }
           } catch (e: any) { console.error("profile3 card", e?.message); } }
           if ((pn === "/" || pn === "/index.html") && out.includes("<!--home-battle-->") && !out.includes('id="profile-three"')) { try { const cc = connectSourceCard(EMP?.connectCard(memberOf(req)) || null); if (cc) { out = out.replace("<!--home-battle-->", () => cc + "<!--home-battle-->"); FUNNEL.track(req, "connect_source_card_shown", (/Don.t show again/.test(cc) ? "again" : "first") + (p3Of(memberOf(req)!) ? ":p3" : "")); } } catch (e: any) { console.error("connect card", e?.message); } }
@@ -3346,6 +3348,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
         q("INSERT INTO profile3 (profile_id, build, place, meet, skipped, saved, city_optin) VALUES (?,?,?,?,0,?,?) ON CONFLICT(profile_id) DO UPDATE SET build=excluded.build, place=excluded.place, meet=excluded.meet, saved=excluded.saved, city_optin=excluded.city_optin")
           .run(me, JSON.stringify(a.build), a.place, JSON.stringify(a.meet), new Date().toISOString(), a.city ? 1 : 0);
         if (a.city) FUNNEL.track(req, "city_optin_saved", "card:" + cySlug(a.place));
+        if (f.get("prefill") === "gh") FUNNEL.track(req, "gh_prefill_saved", [a.build.length ? "b" : "", a.place ? "c" : "", a.meet.length ? "m" : ""].filter(Boolean).join(","));
         FUNNEL.track(req, "profile3_saved", [a.build.length ? "b" : "", a.place ? "c" : "", a.meet.length ? "m" : "", a.city ? "s" : ""].filter(Boolean).join(","));
         if (wantsJson) return json(res, 200, { ok: true }); res.writeHead(303, { location: "/" }); res.end(); return;
       }

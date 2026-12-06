@@ -69,3 +69,13 @@ test("live: new member sees the card (not .cs/.pm); save stores and hides it; pl
   assert.doesNotMatch(await home(b, three), /id="profile-three"/);
   r = await post(b, "/v1/home/profile3", three, "build=" + "x".repeat(40), false); assert.equal(r.headers.get("location"), "/?p3err=long");
 } finally { b.stop(); } });
+
+test("GitHub prefill (caldera-github-prefill-profile): place from the GitHub location, build from top topics, marked for gh_prefill_saved", async () => {
+  const { p3Prefill, p3Card } = await mod("homeprofile3.ts");
+  assert.deepEqual(p3Prefill([["Company", "X"], ["Location", "  Berlin,   Germany "]], ["ai agents", "typescript", "cli", "games"]), { build: "ai agents, typescript, cli", place: "Berlin, Germany", meet: [] });
+  assert.equal(p3Prefill([], []), null);
+  assert.equal(p3Prefill(null, ["rust"]).place, "");
+  const c = p3Card({ chips: [], v: { build: "rust", place: "Oslo <x>", meet: [] }, gh: true });
+  assert.ok(c.includes("Filled in from your GitHub profile") && c.includes('name="prefill" value="gh"') && c.includes('value="Oslo &lt;x&gt;"'));
+  assert.ok(!p3Card({ chips: [] }).includes('name="prefill"'));
+});

@@ -22,14 +22,14 @@ export function p3Chips(own: string[], kind: string): string[] {
   for (const t of [...own.slice(0, 3), ...(P3_CHIPS[kind] || P3_CHIPS.developer)]) { const k = t.toLowerCase(); if (!t || seen.has(k)) continue; seen.add(k); out.push(t); if (out.length >= 6) break; }
   return out;
 }
-export function p3Card(o: { chips: string[]; err?: string; v?: { build: string; place: string; meet: string[]; show?: boolean } }): string {
+export function p3Card(o: { chips: string[]; err?: string; v?: { build: string; place: string; meet: string[]; show?: boolean }; gh?: boolean }): string {
   const chips = o.chips.map(t => `<button type="button" class="p3-c" aria-pressed="false" data-t="${p3Esc(t)}">${p3Esc(t)}</button>`).join("");
   const err = o.err ? p3Esc(P3_ERR[o.err] || P3_ERR.server) : "";
   const v = { build: p3Esc(o.v?.build || ""), place: p3Esc(o.v?.place || ""), meet: o.v?.meet || [] };
   return P3_CSS + `<section class="p3" id="profile-three" aria-labelledby="p3-h">
 <h2 id="p3-h">Who should you meet here</h2>
 <p class="p3-sub">Answer any of these and Builders to meet picks people who share them. Each one is optional.</p>
-<form class="p3-f" method="post" action="/v1/home/profile3" novalidate>
+<form class="p3-f" method="post" action="/v1/home/profile3" novalidate>${o.gh ? `<p class="p3-gh p3-wide">Filled in from your GitHub profile. Change anything, then save.</p><input type="hidden" name="prefill" value="gh">` : ""}
 <div class="p3-q p3-wide"><label for="p3-build">What you build</label>
 <input id="p3-build" name="build" type="text" value="${v.build}" maxlength="200" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="e.g. AI agents, iOS apps" aria-describedby="p3-build-h">
 <p class="p3-h" id="p3-build-h">Up to 5, separated by commas</p>
@@ -56,6 +56,7 @@ export const P3_CSS = `<style>.p3{position:relative;margin:-24px 0 40px;padding:
 .p3-sub{margin:0 0 20px;max-width:60ch;font-size:14.5px;line-height:1.5;color:var(--text)}
 .p3-f{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 28px;margin:0}
 .p3-wide,.p3-err,.p3-foot{grid-column:1/-1}
+.p3-gh{margin:0;font-size:13.5px;line-height:1.45;color:var(--text-muted)}
 .p3-q{min-width:0;margin:0;padding:0;border:0}
 .p3 label[for],.p3 legend{display:block;margin:0 0 8px;padding:0;font-size:14.5px;font-weight:600;color:var(--text-strong)}
 .p3 input[type=text]{box-sizing:border-box;width:100%;min-height:44px;padding:10px 12px;border:1px solid var(--line-strong);border-radius:10px;background:var(--bg);color:var(--text-strong);font:15px/1.4 var(--font-body)}
@@ -119,3 +120,10 @@ c.querySelector('h2').focus()})
 .catch(function(){f.submit()})});
 if(sk)sk.addEventListener('submit',function(ev){ev.preventDefault();
 fetch(sk.action,{method:'POST',headers:{accept:'application/json'},credentials:'same-origin'}).then(function(){var b=document.getElementById('battle');c.remove();if(b){b.setAttribute('tabindex','-1');b.focus()}}).catch(function(){sk.submit()})})})();</script>`;
+
+/** GitHub prefill (order caldera-github-prefill-profile, 12-06): place from the public GitHub location, build from the top repo topics */
+export function p3Prefill(props: unknown, topics: string[]): { build: string; place: string; meet: string[] } | null {
+  const loc = Array.isArray(props) ? String((props.find((x: any) => Array.isArray(x) && x[0] === "Location") || [])[1] || "").trim().replace(/\s+/g, " ").slice(0, 60) : "";
+  const build = topics.map(t => String(t).trim()).filter(t => t && t.length <= 32).slice(0, 3).join(", ");
+  return loc || build ? { build, place: loc, meet: [] } : null;
+}
