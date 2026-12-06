@@ -64,6 +64,8 @@ export interface GhCtx {
   searchPref?: { on: (pr: any) => boolean; set: (owner: string, on: boolean) => void };
   /** "Show me on my city's page" (citypage.ts): the place answer and the opt-in, default off */
   cityPref?: { get: (owner: string) => { place: string; on: boolean }; set: (owner: string, place: string, on: boolean, req?: any) => string | null };
+  /** the "Public profile page" card (publicprofile.ts) */
+  ppForm?: (owner: string) => string;
   privateMode?: { modeFor: (pr: any) => "show" | "anonymous" | "hidden" | "named"; chosen: (pr: any) => string | undefined; set: (owner: string, mode: unknown) => boolean; since: string };
   /** one person, one profile: fold a GitHub sign-up page into the profile its GitHub account was just linked to */
   merge?: (fromId: string, intoId: string, reason: string) => unknown;
@@ -570,7 +572,7 @@ ${sectionHead("privacy", "Privacy")}<div class="card"><b>&#128274; What Caldera 
 <label><input type="checkbox" name="listed" ${edits.listed === false ? "" : "checked"}> Show me in the <a href="/people">People</a> directory and on the World map</label>
 <label><input type="checkbox" name="autoConnectRepos" ${edits.autoConnectRepos === false ? "" : "checked"}> Connect me automatically with people I know from GitHub (shared repos, mutual follows)</label>
 <div class="row" style="margin-top:12px"><button class="btn small" type="submit">Save</button></div></form>
-${ctx.privateMode && pr ? privateReposForm(ctx.privateMode.modeFor(pr), !!ctx.privateMode.chosen(pr)) : ""}${ctx.searchPref && pr ? searchForm(ctx.searchPref.on(pr)) : ""}${ctx.cityPref ? cityForm(ctx.cityPref.get(a.profile_id)) : ""}
+${ctx.privateMode && pr ? privateReposForm(ctx.privateMode.modeFor(pr), !!ctx.privateMode.chosen(pr)) : ""}${ctx.searchPref && pr ? searchForm(ctx.searchPref.on(pr)) : ""}${ctx.cityPref ? cityForm(ctx.cityPref.get(a.profile_id)) : ""}${ctx.ppForm ? ctx.ppForm(a.profile_id) : ""}
 ${sectionHead("account", "Account")}<div class="card danger-zone"><div class="row" style="justify-content:space-between"><form method="post"><input type="hidden" name="do" value="logout"><button class="btn small ghost" type="submit">Sign out</button></form>
 <form method="post" onsubmit="return this.querySelector('[name=sure]').checked"><input type="hidden" name="do" value="delete"><label class="mut" style="display:inline"><input type="checkbox" name="sure"> I'm sure</label> <button class="btn small ghost danger" type="submit">Delete my Caldera profile</button></form></div>
 <p class="mut" style="margin-top:8px">Deleting removes your page, city and data, and revokes Caldera's access to your GitHub.</p></div>`, ctx.owner?.bar?.(a.profile_id) || "");
@@ -879,10 +881,10 @@ ${sug.length ? `<p style="margin:.8em 0 .3em">People you might know:</p>${sug.ma
         if (ck.cal_inv) setCookie(res, "cal_inv", "", 0);
         if (ck.cal_grp) setCookie(res, "cal_grp", "", 0);
         // the first build reads the whole GitHub account (slow): send them to /me now, build in the background
-        const acct0 = acct, inv = ck.cal_inv;
+        const acct0 = acct, inv = ck.cal_inv, viaTp = ck.cal_tp;
         void queuedBuild(acct0).catch((e: any) => console.error("github first build", e.message)).finally(() => {
           // joined from a friend's invite: thank the inviter, and the new member follows them
-          const inviter = inv ? ctx.social?.recordReferral(id.id, inv, "github") : null;
+          const inviter = inv ? ctx.social?.recordReferral(id.id, inv, viaTp === "colleague" ? "colleague" : "github") : null;
           if (inviter) try { ctx.accept(C.sign(id, "friend.request", { to: inviter, note: "I joined Caldera from your invite." })); } catch { /* best effort */ }
         });
         ctx.track?.(req, "created", held ? "held (brand-new GitHub)" : "", id.id); done("/me?welcome=1" + (backTo ? "&back=" + encodeURIComponent(backTo) : "")); return true;

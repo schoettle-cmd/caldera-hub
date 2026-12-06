@@ -36,8 +36,10 @@ import { newsToday } from "./news";
 import { gifts } from "./gifts";
 import { funnel, BOT_UA, funnelDay } from "./funnel";
 import { heroPick, heroSwap, type HeroPick } from "./homehero";
-import { pushModule, SW_JS } from "./neighbourpush";
+import { pushModule, SW_JS, nbRow, nbPage, NB2_CSS, NB2_JS } from "./neighbourpush";
 import { inviteLanding, inviteTitle } from "./invitelanding";
+import { colleagueCard } from "./colleaguecard";
+import { ppPage, ppSettings, ppView, ppDefaults, PP_FIELDS, type PpData, type PpField, type PpShow } from "./publicprofile";
 import { devArm, HOME_TEST, homeArm, armHome, SAVE_TEST, saveArm, CAREER_TEST, careerArm, PRIMARY_TEST, primaryArm, primaryHome } from "./hometest";
 import { GATE_CSS, GATE_JS, okGateKind } from "./signupgate";
 import { emailPages, GOOGLE_ICON } from "./emailpages";
@@ -181,7 +183,7 @@ export const KUDOS: Record<string, string> = { heart: "\u2764\uFE0F", up: "\u{1F
 /** Who's looking, for the inline kudos + friend controls: a signed-in member gets a short-lived action token. */
 export interface BarViewer { handle: string; token: string; sent: string | null; friend: FriendState; why?: string }
 export type FriendState = "self" | "friends" | "incoming" | "requested" | "queued" | "none";
-export interface BarSocial { /** owner only: people who joined from their links (Share my city) */ invited?: number; views: number; showViews: boolean; tally: [string, number][]; owner: boolean; viewer?: BarViewer | null; inPage?: boolean; name?: string; avatar?: string | null; counts?: { friends: number; followers: number; following: number } }
+export interface BarSocial { /** owner only: people who joined from their links (Share my city) */ invited?: number; /** owner only: neighbour notes on/off (neighbourpush.ts) */ nb?: boolean; views: number; showViews: boolean; tally: [string, number][]; owner: boolean; viewer?: BarViewer | null; inPage?: boolean; name?: string; avatar?: string | null; counts?: { friends: number; followers: number; following: number } }
 export const FRIEND_LABEL: Record<FriendState, string> = { self: "", friends: "Friends \u2713", incoming: "Follow back", requested: "Following", queued: "Following", none: "+ Follow" };
 const compact = (n: number) => n < 1000 ? String(n) : n < 10_000 ? (n / 1000).toFixed(1).replace(/\.0$/, "") + "k" : Math.round(n / 1000) + "k";
 export interface OwnerNav { handle: string; current: "public" | "private"; publicHref: string; privateHref: string; privateExternal?: boolean; signout: string; note?: string; stale?: number; settings?: string; conn?: { github: boolean; obsidian: boolean } }
@@ -216,7 +218,7 @@ function socialChips(base: string, handle: string, so: BarSocial): string {
     const tally = so.tally.filter(([, v]) => v > 0).map(([k, v]) => `${KUDOS[k] || ""}&nbsp;${compact(v)}`).join(" &nbsp;");
     if (tally) stats.push(`<span title="Kudos people sent you">${tally}</span>`);
     // Share my city (daily feature caldera-share-city-card, Fable design share-city): the owner's one share entry point, with the picture
-    return `<div class="cb-social"><div class="cb-stats">${stats.join('<i aria-hidden="true">&middot;</i>')}</div>${shareCityCard(base, handle, so.invited || 0)}${readmeBadgeBox(base, handle)}</div>`;
+    return `<div class="cb-social"><div class="cb-stats">${stats.join('<i aria-hidden="true">&middot;</i>')}</div>${shareCityCard(base, handle, so.invited || 0)}${readmeBadgeBox(base, handle)}${so.nb !== undefined ? nbRow(base, so.nb) + `<script>${NB2_JS}</script>` : ""}</div>`;
   }
   // everyone else: follow, message and kudos act right here on the page (signed-in members, with the action token)
   const v = so.viewer || null, sent = v?.sent || null;
@@ -311,7 +313,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 
 /** Member city pages on a phone: crumbs, title, then the city itself, then everything else in its usual order. */
 const CITY_PHONE_CSS = `<style>@media (max-width:600px){.c-main{display:flex;flex-direction:column}.c-main>*{order:4}.c-main>.c-crumbs{order:1}.c-main>.c-title{order:2}.c-main>.c-stage{order:3;margin-bottom:16px}.c-main>.c-stage:not(.c-full):not(:fullscreen){height:50vh;height:min(50svh,460px);min-height:300px}.c-live{max-height:55%!important}}</style>`;
-const BAR_ACT_CSS = `<style>/* Mike 11-20: no sideways scroll on any profile */html,body{overflow-x:clip}.cb-row,.cb-social,.cb-stats,.cb-acts{min-width:0;max-width:100%}${SHARE_CITY_CSS}${RB_CSS}.cb-social .cb-acts{flex-wrap:wrap}.cb-why{overflow-wrap:anywhere}.cb-sh{position:relative;display:inline-flex}.cb-social .cb-shb{all:unset;cursor:pointer;box-sizing:border-box;display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 14px;border-radius:999px;border:1px solid var(--line,#2A2A2E);color:var(--text-strong,#F2F2F5);font:600 12.5px 'IBM Plex Sans',Arial,sans-serif;white-space:nowrap}.cb-social .cb-shb:hover{border-color:var(--accent,#5B47B8)}.cb-social .cb-shb:focus-visible{outline:2px solid #8B6CF6;outline-offset:1px}
+const BAR_ACT_CSS = `<style>/* Mike 11-20: no sideways scroll on any profile */html,body{overflow-x:clip}.cb-row,.cb-social,.cb-stats,.cb-acts{min-width:0;max-width:100%}${SHARE_CITY_CSS}${RB_CSS}${NB2_CSS}.cb-social .cb-acts{flex-wrap:wrap}.cb-why{overflow-wrap:anywhere}.cb-sh{position:relative;display:inline-flex}.cb-social .cb-shb{all:unset;cursor:pointer;box-sizing:border-box;display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 14px;border-radius:999px;border:1px solid var(--line,#2A2A2E);color:var(--text-strong,#F2F2F5);font:600 12.5px 'IBM Plex Sans',Arial,sans-serif;white-space:nowrap}.cb-social .cb-shb:hover{border-color:var(--accent,#5B47B8)}.cb-social .cb-shb:focus-visible{outline:2px solid #8B6CF6;outline-offset:1px}
 .cb-shp{position:absolute;left:0;top:calc(100% + 6px);z-index:90;min-width:200px;display:flex;flex-direction:column;padding:6px;background:#18171D;border:1px solid #2E2A40;border-radius:12px;box-shadow:0 12px 30px rgba(0,0,0,.45)}.cb-shp[hidden]{display:none}
 .cb-shp a,.cb-shp button{all:unset;cursor:pointer;box-sizing:border-box;display:block;padding:9px 10px;border-radius:8px;color:#E6E6EA!important;font:500 13.5px 'IBM Plex Sans',Arial,sans-serif;text-decoration:none!important}.cb-shp a:hover,.cb-shp button:hover,.cb-shp a:focus-visible,.cb-shp button:focus-visible{background:#26232F}
 .cb-shp input{box-sizing:border-box;width:100%;margin:2px 0 6px;padding:7px 9px;border-radius:8px;border:1px solid #2E2A40;background:#111113;color:#F2F2F5;font:500 12.5px 'IBM Plex Sans',Arial,sans-serif}.cb-row{margin:14px 0 20px}@media (max-width:520px){.cb-social .cb-stats{display:flex;flex-wrap:wrap;align-items:baseline;gap:0;line-height:1.7}.cb-social .cb-stats>span{white-space:nowrap}.cb-social .cb-stats>span.cb-why{white-space:normal;overflow-wrap:anywhere}.cb-social .cb-stats>i{margin:0 7px}}.cb-social{display:flex;flex-direction:column;gap:14px}.cb-stats{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;color:var(--text-muted,#9A9AA6);font:400 14px/1.4 'IBM Plex Sans',Arial,sans-serif;font-variant-numeric:tabular-nums}.cb-stats b{color:var(--text-strong,#F2F2F5);font-weight:600}.cb-stats>i{font-style:normal;opacity:.6}.cb-stats .cb-why{color:var(--accent-text,#B9A6FF)}.cb-acts{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.cb-social .cb-kd{display:inline-flex;gap:2px;margin-left:auto;padding:2px;border-radius:999px;border:1px solid var(--line,#2A2A2E)}
@@ -1019,8 +1021,18 @@ p{color:var(--muted)}ul{padding-left:18px}li{margin:6px 0}.card{border:1px solid
       const c = cityOf(pr.handle); if (!c || (c.buildings || 0) < 6) continue;
       list.push({ handle: pr.handle, name: pr.name || null });
     } catch { /* skip */ } }
-    heroCache = { at: Date.now(), list }; return list;
+    const pub = new Set((q("SELECT p.handle FROM public_profile x JOIN profiles p ON p.id=x.owner WHERE x.on_=1").all() as any[]).map(r => r.handle));
+    const chosen = list.filter(x => pub.has(x.handle));
+    heroCache = { at: Date.now(), list: chosen.length ? chosen : list }; return heroCache.list;
   }
+  // public profile page (publicprofile.ts, caldera-public-profile-pages): off by default, the member ticks each field
+  q("CREATE TABLE IF NOT EXISTS colleague_card (profile_id TEXT PRIMARY KEY, closed TEXT)").run();
+  q("CREATE TABLE IF NOT EXISTS public_profile (owner TEXT PRIMARY KEY, on_ INTEGER NOT NULL DEFAULT 0, show TEXT, ts TEXT)").run();
+  const ppState = (o: string): { on: boolean; show: PpShow } => { const r = q("SELECT on_, show FROM public_profile WHERE owner=?").get(o) as any;
+    let sh: PpShow | null = null; try { sh = r?.show ? JSON.parse(r.show) : null; } catch { /* default */ }
+    return { on: !!r?.on_, show: sh || ppDefaults(!!(q("SELECT city_optin FROM profile3 WHERE profile_id=?").get(o) as any)?.city_optin) }; };
+  const ppData = (pr: any): PpData => { const a = p3Of(pr.id); return { handle: pr.handle, name: pr.name || null, photo: avatarOf(pr.id), build: a?.build || [], place: a?.place || "", meet: a?.meet || [], hasCity: !!cityOf(pr.handle)?.buildings }; };
+  const ppOpen = (pr: any) => !!pr?.handle && ppState(pr.id).on && listed(pr) && !modOf(pr.handle, pr.id);
   const heroCreated = (req: http.IncomingMessage) => { if (/(?:^|;\s*)cal_hero=sample/.test(String(req.headers.cookie || ""))) FUNNEL.track(req, "cal_sample_city_created", "hero=sample"); };
   /** index/follow, canonical, a real title and description, and ProfilePage + Person JSON-LD (what AI answers quote) */
   function profileSeo(pr: any, rel: string, html: string): string {
@@ -2029,7 +2041,7 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
     // Settings > Activity (LOOP e): the season in progress (battle.ts season(); 42 days back when the battles are off)
     activity: GROWTH ? (id => GROWTH.store.activity(id, BATTLE ? BATTLE.seasonStart() : Date.now() - WAR.seasonDays * DAY)) : undefined, firstValue: (o) => FLOWS.firstValue(o), listings: () => LISTINGS, track: (req, step, detail, owner) => { FUNNEL.track(req, step, detail); if (step === "created") { JOIN?.signup(req); heroCreated(req); }
     if (step === "click") { let u: URL | undefined; try { u = new URL(req.url || "/", "http://x"); } catch { /* none */ } FLOWS.start(req, "github", doorOf(req, u)); } else if (step === "fail") FLOWS.fail(req, "github"); else if (step === "signin" || step === "created") { FLOWS.ok(req, "github", owner, step === "created"); if (step === "created") FLOWS.firstValue(owner); }
-    const a = AUTH_OF[step]; if (a) FUNNEL.track(req, a, step === "fail" ? detail : "github"); }, accountOk: ext.githubAccountOk, privateMode: PM, searchPref: { on: searchable, set: (o: string, on: boolean) => q("INSERT OR REPLACE INTO search_prefs VALUES (?,?,?)").run(o, on ? 1 : 0, now()) }, cityPref: CITY_PREF, q, seal, unseal, accept, erase, dataDir: opts.dataDir, publicUrl: opts.publicUrl || "https://caldera.social", privateUrl: opts.privateUrl,
+    const a = AUTH_OF[step]; if (a) FUNNEL.track(req, a, step === "fail" ? detail : "github"); }, accountOk: ext.githubAccountOk, privateMode: PM, searchPref: { on: searchable, set: (o: string, on: boolean) => q("INSERT OR REPLACE INTO search_prefs VALUES (?,?,?)").run(o, on ? 1 : 0, now()) }, cityPref: CITY_PREF, ppForm: (o: string) => { const pr = profile(o); if (!pr?.handle) return ""; const st = ppState(o); return ppSettings(ppData(pr), st.on, st.show, PUB()); }, q, seal, unseal, accept, erase, dataDir: opts.dataDir, publicUrl: opts.publicUrl || "https://caldera.social", privateUrl: opts.privateUrl,
     json, readBody, allowNewProfile, byHandle, reserved: TAKEN, fetch: opts.githubFetch,
     verifyPublicCity: (id: string, login: string) => !!EMP?.verifyPublicCity(id, login), republishEmail: (id: string) => EMP?.republish(id), connectEmailGitHub: async (id: string, login: string) => !!(await EMP?.connectGitHub(id, login)), emailPageHandle: (id: string) => EMP?.handleOf(id) || null, merge: (from: string, into: string, reason: string) => mergeProfiles(from, into, reason), memberByEmail: (e: string) => memberByEmail(e), freshenMs: opts.githubFetch ? 0 : undefined,
     siteNav: () => siteHeader(),
@@ -2300,7 +2312,7 @@ ${FLEET_LINK_CSS}</style></head>
   const viewsOf = (handle: string, since = "") => (q("SELECT COUNT(DISTINCT visitor || substr(ts,1,10)) n FROM page_views WHERE handle=? AND ts > ?").get(handle, since) as any).n as number;
   const tallyOf = (id: string): [string, number][] => { const rows = q("SELECT kind, COUNT(*) n FROM kudos WHERE recipient=? GROUP BY kind").all(id) as any[];
     return Object.keys(KUDOS).map(k => [k, rows.find(r => r.kind === k)?.n || 0] as [string, number]); };
-  const barSocial = (pr: any, owner: boolean): BarSocial => { const b = body(pr); return { invited: owner ? invitedCount(pr.id) : 0, views: viewsOf(pr.handle), showViews: b.showViews !== false, tally: tallyOf(pr.id), owner, counts: followCounts(pr.id),
+  const barSocial = (pr: any, owner: boolean): BarSocial => { const b = body(pr); if (owner) NPUSH.count(pr.id, "ret_push_optin_view", NPUSH.isOn(pr.id) ? "on" : "off"); return { invited: owner ? invitedCount(pr.id) : 0, nb: owner ? NPUSH.isOn(pr.id) : undefined, views: viewsOf(pr.handle), showViews: b.showViews !== false, tally: tallyOf(pr.id), owner, counts: followCounts(pr.id),
     name: /^untitled$/i.test(String(b.name || "").trim()) ? "" : String(b.name || "").trim(), avatar: b.photos?.avatar ? `/@${pr.handle}/${String(b.photos.avatar).replace(/^\.?\//, "")}` : null }; };
   /** One kudos per sender per recipient per (UTC) day; members only; never to yourself. */
   function sendKudos(sender: string, to: any, kind: string, page = ""): { status: number; body: any } {
@@ -2673,7 +2685,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
   const emailPage = (res: http.ServerResponse, status: number, title: string, body: string) => { res.writeHead(status, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" });
     res.end(navify(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title} - Caldera</title><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono&display=swap"></head><body>${body}</body></html>`)); };
   JOIN = joinModule({ listedHandle: h => { const p = byHandle(h); return p?.handle && listed(p) && !modOf(p.handle, p.id) ? p.handle : null; }, preview: from => joinPreviewPool(from), googleFirst: (u) => !!EMP?.googleFirst(u), googleOn: () => !!EMP?.googleOn(), q, ipOf, page: emailPage, memberOf, byHandle, track: (req, step, detail) => FUNNEL.track(req, step as any, detail), devArm: (req) => { const v = FUNNEL.vid(req); return v ? devArm(v) : null; } });
-  EMP = emailPages({ cityPref: { form: (o: string) => cityForm(CITY_PREF.get(o), "/settings/page"), set: CITY_PREF.set }, tie: (o, at) => { const t = TIE.take(o, at); if (!t) return ""; const x = tieW(); return tieCard(tieHref("first_value", x.camp), t.counted, at, x.w); },
+  EMP = emailPages({ cityPref: { form: (o: string) => { const pr = profile(o), st = pr?.handle ? ppState(o) : null; return cityForm(CITY_PREF.get(o), "/settings/page") + (pr?.handle && st ? ppSettings(ppData(pr), st.on, st.show, PUB()) : ""); }, set: CITY_PREF.set }, tie: (o, at) => { const t = TIE.take(o, at); if (!t) return ""; const x = tieW(); return tieCard(tieHref("first_value", x.camp), t.counted, at, x.w); },
     orpheus: o => { const pr = profile(o); if (!pr?.handle) return null; const f = ORPH.fleetOf(o); return { handle: pr.handle, fleet: f ? { founding: f.founding } : null }; }, asRemember: (r, e) => AS.remember(r, e), flows: { start: (r, m, d) => FLOWS.start(r, m, d), fail: (r, m) => FLOWS.fail(r, m), ok: (r, m, o, cr) => FLOWS.ok(r, m, o, cr), firstValue: (o) => FLOWS.firstValue(o), door: (r, u) => doorOf(r, u) }, googleFetch: (opts.githubFetch || fetch) as typeof fetch, ghRead: (l, r) => GHP.get(l, r ?? null) as any, ghMember: (l) => memberOfLogin(l), ghVerified: (id) => !!q("SELECT 1 FROM gh_links WHERE profile_id=?").get(id), q, seal, unseal, accept, dataDir: opts.dataDir, publicUrl: opts.publicUrl || "https://caldera.social", reserved: TAKEN, byHandle, profile,
     startOwner, memberOf, sameOrigin, allowNewProfile, tooMany, note: (m) => mail.note(m),
     page: emailPage,
@@ -2855,6 +2867,11 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
         res.writeHead(204, { "cache-control": "no-store" }); return res.end();
       }
       // neighbour push (neighbourpush.ts, ret-caldera-neighbour-push): service worker, key, subscribe, the words of the last note
+      if (req.method === "GET" && p === "/u/neighbours") {
+        const me = memberOf(req), mp = me ? profile(me) : null;
+        if (!mp?.handle) { res.writeHead(302, { location: "/signin?back=" + encodeURIComponent("/u/neighbours"), "cache-control": "no-store" }); return res.end(); }
+        FUNNEL.track(req, "ret_push_page", String(url.searchParams.get("from") || "").slice(0, 10));
+        return emailPage(res, 200, "New neighbours", nbPage(`/@${mp.handle}/city.html`, NPUSH.isOn(me!))); }
       if (req.method === "GET" && p === "/sw.js") { res.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-cache", "service-worker-allowed": "/" }); return res.end(SW_JS); }
       if (p.startsWith("/v1/push/")) {
         const me = memberOf(req);
@@ -2865,8 +2882,11 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
           let b0 = ""; for await (const x of req) { b0 += x; if (b0.length > 4000) break; }
           let j: any = {}; try { j = JSON.parse(b0 || "{}"); } catch { /* empty */ }
           if (p === "/v1/push/unsub") { NPUSH.unsubscribe(me, typeof j.endpoint === "string" ? j.endpoint : undefined); return json(res, 200, { on: NPUSH.isOn(me) }); }
-          return NPUSH.subscribe(me, j.sub || j) ? json(res, 200, { on: true }) : json(res, 400, { error: "That subscription did not look right." });
+          return NPUSH.subscribe(me, j.sub || j, j.tz) ? json(res, 200, { on: true }) : json(res, 400, { error: "That subscription did not look right." });
         }
+        if (req.method === "POST" && p === "/v1/push/ev") { let b0 = ""; for await (const x of req) { b0 += x; if (b0.length > 40) break; }
+          const ev = b0.trim(); if (me && /^(blocked|unsupported:(ios|other))$/.test(ev)) FUNNEL.track(req, ev === "blocked" ? "ret_push_blocked" : "ret_push_unsupported", ev.split(":")[1] || "");
+          res.writeHead(204, { "cache-control": "no-store" }); return res.end(); }
         if (req.method === "GET" && p === "/v1/push/key") return json(res, 200, { key: NPUSH.publicKey(), on: me ? NPUSH.isOn(me) : false });
       }
       if (req.method === "POST" && p === "/v1/a2hs/ev") {
@@ -2962,6 +2982,12 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
         let wpo = wp; const wme = embed ? null : memberOf(req);
         if (wme) try { const since = memberSession(req, wme); if (since != null) { const rows = followedSince(wme, since), st = followStrip(rows, since);
           if (st.html) { wpo = wpo.replace('<div class="w-maps">', () => st.html + '<div class="w-maps">'); FUNNEL.track(req, "follow_strip_view", st.detail); } } } catch (e: any) { console.error("follow strip", e?.message); }
+        // "Invite one person you work with" (colleaguecard.ts, caldera-bring-a-colleague): members with a full profile, plain world view, until closed
+        if (wme && url.searchParams.get("view") !== "battle") try { const mp = profile(wme);
+          if (mp?.handle && listed(mp) && String(mp.name || "").trim() && String(mp.headline || "").trim() && cityOf(mp.handle)?.buildings && !(q("SELECT closed FROM colleague_card WHERE profile_id=?").get(wme) as any)?.closed) {
+            const n = (q("SELECT COUNT(*) n FROM referrals WHERE inviter=? AND via='colleague'").get(wme) as any).n as number;
+            wpo = wpo.replace("</body>", () => colleagueCard(PUB(), mp.handle, n) + "</body>"); FUNNEL.track(req, "colleague_card_shown", "");
+          } } catch (e: any) { console.error("colleague card", e?.message); }
         return res.end(og ? wpo.replace(/<meta property="og:image" content="[^"]*">/, `<meta property="og:image" content="${ea(og.image)}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="${ea(og.alt)}"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="${ea(og.image)}"><meta name="twitter:image:alt" content="${ea(og.alt)}">`) : wpo);
       }
       if (req.method === "GET" && /^\/gh\/[A-Za-z0-9-]+\/?$/.test(p)) { const hero = url.searchParams.get("hero") === "sample"; FUNNEL.track(req, "preview", hero ? "hero=sample" : undefined);
@@ -3005,6 +3031,31 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
         return res.end(navify(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>${t}</title><meta name="robots" content="noindex">`
           + `<meta property="og:title" content="${t}"><meta property="og:description" content="Their GitHub work as a living city. Join and build yours."><meta property="og:image" content="${e2(img)}"><meta name="twitter:card" content="summary_large_image">`
           + `<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap"></head><body style="margin:0;background:#15141A">${inviteLanding(v)}</body></html>`)); } }
+      { const pm = p.match(/^\/people\/([a-z0-9-]{1,40})\/?$/); if ((req.method === "GET" || req.method === "HEAD") && pm) {
+        const pr = byHandle(pm[1]);
+        if (!ppOpen(pr)) { res.writeHead(404, { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache", "x-robots-tag": "noindex" }); return res.end(notFoundPage()); }
+        if (pm[0] !== `/people/${pr.handle}`) { res.writeHead(301, { location: `/people/${pr.handle}` }); return res.end(); }
+        const me = memberOf(req); if (req.method === "GET" && me !== pr.id) FUNNEL.track(req, "public_profile_view", pr.handle);
+        res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=300" }); return res.end(ppPage(ppData(pr), ppState(pr.id).show, PUB())); } }
+      if (req.method === "POST" && p === "/v1/settings/public-profile") {
+        if (!sameOrigin(req)) return json(res, 403, { error: "cross-site request refused" });
+        const me = memberOf(req), pr = me ? profile(me) : null; if (!pr?.handle) return json(res, 401, { error: "Sign in first." });
+        let b0 = ""; for await (const x of req) { b0 += x; if (b0.length > 300) break; }
+        let j: any = {}; try { j = JSON.parse(b0); } catch { return json(res, 400, { error: "bad request" }); }
+        const st = ppState(me!);
+        if (typeof j.on === "boolean") { if (j.on && !st.on) FUNNEL.track(req, "public_profile_on", pr.handle); st.on = j.on; }
+        else if ((PP_FIELDS as readonly string[]).includes(j.field) && typeof j.show === "boolean") st.show[j.field as PpField] = j.show;
+        else return json(res, 400, { error: "bad request" });
+        q("INSERT INTO public_profile VALUES (?,?,?,?) ON CONFLICT(owner) DO UPDATE SET on_=excluded.on_, show=excluded.show, ts=excluded.ts").run(me, st.on ? 1 : 0, JSON.stringify(st.show), now());
+        heroCache = null;
+        return json(res, 200, { ok: true, on: st.on, title: ppView(ppData(pr), st.show).h1 }); }
+      if (req.method === "POST" && p === "/v1/colleague/ev") {
+        if (!sameOrigin(req)) return json(res, 403, { error: "cross-site request refused" });
+        const me = memberOf(req); let b0 = ""; for await (const x of req) { b0 += x; if (b0.length > 20) break; }
+        const ev = b0.trim();
+        if (me && (ev === "copy" || ev === "share")) FUNNEL.track(req, "colleague_invite_copy", ev);
+        if (me && ev === "close") q("INSERT INTO colleague_card (profile_id, closed) VALUES (?,?) ON CONFLICT(profile_id) DO UPDATE SET closed=excluded.closed").run(me, now());
+        res.writeHead(204, { "cache-control": "no-store" }); return res.end(); }
       if (req.method === "POST" && p === "/v1/badge/ev") {   // the owner's copy box: one "copy" per page; members only
         let s0 = ""; for await (const x of req) { s0 += x; if (s0.length > 200) break; }
         // the profile page may be sandboxed (Origin null, no cookie): the box sends its handle; only real handles count
@@ -3027,7 +3078,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
         const rows = (q("SELECT * FROM profiles WHERE handle IS NOT NULL ORDER BY updated DESC").all() as any[]).filter(searchable);
         const u = (loc: string, mod: string) => `<url><loc>${loc}</loc><lastmod>${String(mod || now()).slice(0, 10)}</lastmod></url>`;
         res.writeHead(200, { "content-type": "application/xml; charset=utf-8", "cache-control": "public, max-age=3600" });
-        return res.end(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${GH_SITEMAP.map(l => u(`${PUB()}/gh/${l}`, now())).join("")}${rows.map(r => u(`${PUB()}/@${r.handle}/`, r.updated) + (cityOf(r.handle)?.buildings ? u(`${PUB()}/@${r.handle}/city.html`, r.updated) : "")).join("")}${(() => { try { return cyCities(cyMembers()).map(c => u(`${PUB()}/city/${c.slug}`, c.members.map(m => String(m.updated || "")).sort().pop() || now())).join(""); } catch { return ""; } })()}</urlset>\n`);
+        return res.end(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${GH_SITEMAP.map(l => u(`${PUB()}/gh/${l}`, now())).join("")}${(q("SELECT p.* FROM public_profile x JOIN profiles p ON p.id=x.owner WHERE x.on_=1").all() as any[]).filter(ppOpen).map(r => u(`${PUB()}/people/${r.handle}`, r.updated)).join("")}${rows.map(r => u(`${PUB()}/@${r.handle}/`, r.updated) + (cityOf(r.handle)?.buildings ? u(`${PUB()}/@${r.handle}/city.html`, r.updated) : "")).join("")}${(() => { try { return cyCities(cyMembers()).map(c => u(`${PUB()}/city/${c.slug}`, c.members.map(m => String(m.updated || "")).sort().pop() || now())).join(""); } catch { return ""; } })()}</urlset>\n`);
       }
       if (req.method === "GET" && p === "/world/preview.png") { const png = await worldPreview(); res.writeHead(200, { "content-type": "image/png", "cache-control": "public, max-age=600" }); return res.end(png); }
       const m0 = p.match(/^\/watch\/@([a-z0-9-]+)\/?$/);

@@ -4,13 +4,13 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { build } from "esbuild";
 const out = await build({ entryPoints: [new URL("../src/neighbourpush.ts", import.meta.url).pathname], bundle: true, platform: "node", format: "esm", packages: "external", write: false });
-const { pushModule, SW_JS, NEAR } = await import("data:text/javascript;base64," + Buffer.from(out.outputFiles[0].text).toString("base64"));
+const { pushModule, SW_JS, NEAR, daytime, nbRow, nbPage } = await import("data:text/javascript;base64," + Buffer.from(out.outputFiles[0].text).toString("base64"));
 const { DatabaseSync } = process.getBuiltinModule("node:sqlite");
 
 function setup() {
   const db = new DatabaseSync(":memory:"), q = sql => db.prepare(sql);
   q("CREATE TABLE hub_meta (k TEXT PRIMARY KEY, v TEXT)").run(); q("CREATE TABLE profiles (id TEXT, handle TEXT, created TEXT)").run();
-  let t = Date.parse("2026-12-06T12:00:00Z"); const P = {}, counts = [], calls = [];
+  let t = Date.parse("2026-12-06T18:00:00Z"); const P = {}, counts = [], calls = [];
   const add = (h, created) => { P[h] = { id: "id-" + h, handle: h, created }; q("INSERT INTO profiles VALUES (?,?,?)").run("id-" + h, h, created); };
   const order = ["a", "b", "c", "d", "e", "f", "g", "h", "i"];
   for (const h of order) add(h, "2026-10-01T00:00:00Z");
@@ -37,7 +37,7 @@ test("run: a new member within NEAR places gets one note; nothing again for 7 da
   assert.equal(await s.m.run(), 1);
   assert.equal(s.calls.length, 1); assert.equal(s.calls[0].u, "https://push.example.com/abc");
   assert.match(s.calls[0].o.headers.Authorization, /^vapid t=[\w-]+\.[\w-]+\.[\w-]+, k=B[\w-]{86}$/);
-  assert.deepEqual(s.m.latest("id-a"), { title: "Someone moved in next to you", body: "@c just built a city beside yours on Caldera. Come see.", url: "/@c/city.html?src=npush" });
+  assert.deepEqual(s.m.latest("id-a"), { title: "Someone moved in next to you", body: "@c just built a city beside yours. Come see.", url: "/@c/city.html?src=npush" });
   assert.equal(s.m.latest("id-i"), null);
   s.set(s.t + 3600_000); s.P.b.created = new Date(s.t).toISOString();
   assert.equal(await s.m.run(), 0, "max 1 a week");
@@ -57,4 +57,19 @@ test("vapid JWT verifies with the public key; gone subscriptions are removed", a
   s.set(s.t + 3600_000); s.P.b.created = new Date(s.t).toISOString();
   assert.equal(await s.m.run(), 0); assert.ok(!s.m.isOn("id-a"));
   assert.match(SW_JS, /\/v1\/push\/latest/); assert.match(SW_JS, /notificationclick/);
+});
+
+test("notes go out 09:00-20:00 in the member's time; the row and page never ask on load", () => {
+  assert.equal(daytime(Date.parse("2026-12-06T18:00:00Z"), "America/Los_Angeles"), true);    // 10:00 PT
+  assert.equal(daytime(Date.parse("2026-12-06T12:00:00Z"), "America/Los_Angeles"), false);   // 04:00 PT
+  assert.equal(daytime(Date.parse("2026-12-06T12:00:00Z"), "Europe/Berlin"), true);          // 13:00 Berlin
+  assert.equal(daytime(Date.parse("2026-12-06T12:00:00Z"), "Not/AZone"), false);             // unknown zone: Pacific
+  const off = nbRow("https://caldera.social", false), on = nbRow("https://caldera.social", true);
+  assert.ok(off.includes('href="https://caldera.social/u/neighbours?from=city" target="_blank"') && off.includes("Tell me when someone moves in next to me"));
+  assert.ok(on.includes("Turn off") && !on.includes("Tell me when"));
+  const pg = nbPage("/@ana/city.html", false);
+  assert.ok(pg.includes('data-s="ask"') && pg.includes('href="/@ana/city.html">Not now'));
+  // requestPermission only inside the Turn on / Try again handler
+  assert.equal((pg.match(/requestPermission/g) || []).length, 1);
+  assert.match(pg, /function turnOn\(v,btn\)\{[^]*Notification\.requestPermission\(\)/);
 });

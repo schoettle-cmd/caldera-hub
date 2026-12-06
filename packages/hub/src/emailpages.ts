@@ -358,7 +358,7 @@ ${(o => o ? `${SETTINGS_CSS}<div class="conn" id="connections">${fleetSettingsRo
       if (created && opts.keepPage) q("UPDATE email_accounts SET nudge_off=1 WHERE profile_id=?").run(acct.profile_id);   // never asked for the weekly email; Settings can turn it on
       // joined from someone's invite (e.g. their Message button): credit them, and the new member follows them
       if (created && inv && inv !== acct.handle) try {
-        const inviter = c.recordReferral?.(acct.profile_id, inv, "email");
+        const inviter = c.recordReferral?.(acct.profile_id, inv, /(?:^|;\s*)cal_tp=colleague/.test(String(req.headers.cookie || "")) ? "colleague" : "email");
         if (inviter) c.accept(C.sign(JSON.parse(c.unseal(acct.key_sealed)), "friend.request", { to: inviter, note: "I joined Caldera from your invite." }));
       } catch { /* best effort */ }
       const hasCity = fs.existsSync(path.join(c.dataDir, "profiles", acct.handle, "city.html"));   // no repos yet: their page, not a 404
