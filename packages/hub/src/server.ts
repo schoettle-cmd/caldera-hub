@@ -31,7 +31,8 @@ import { loadExt, type Ext } from "./ext";
 export { fallbacks as publicExt, type Ext } from "./ext";
 export { effectiveTags, canonical, readmeSignal, depsOf } from "./tagkit";
 import { building } from "./building";
-import { cityArt, cardSvg, postCardSvg, toPng, groupPage, ogTags } from "./cards";
+import { cityArt, cardSvg, postCardSvg, toPng, groupPage, ogTags, LOGO as CARD_LOGO } from "./cards";
+import { towers, bsImage, sbBox, sblTag, type Tower } from "./bshare.js";
 import { cardFonts } from "./battlecard";
 import { feed, sentenceText, postTags, sentence } from "./feed";
 import { newsToday } from "./news";
@@ -185,7 +186,7 @@ export const KUDOS: Record<string, string> = { heart: "\u2764\uFE0F", up: "\u{1F
 /** Who's looking, for the inline kudos + friend controls: a signed-in member gets a short-lived action token. */
 export interface BarViewer { handle: string; token: string; sent: string | null; friend: FriendState; why?: string }
 export type FriendState = "self" | "friends" | "incoming" | "requested" | "queued" | "none";
-export interface BarSocial { /** owner only: people who joined from their links (Share my city) */ invited?: number; /** owner only: neighbour notes on/off (neighbourpush.ts) */ nb?: boolean; /** owner only, city page: the daily-upgrade row (upgrades.ts) */ ug?: string; views: number; showViews: boolean; tally: [string, number][]; owner: boolean; viewer?: BarViewer | null; inPage?: boolean; name?: string; avatar?: string | null; counts?: { friends: number; followers: number; following: number } }
+export interface BarSocial { /** owner only: people who joined from their links (Share my city) */ invited?: number; /** owner only: neighbour notes on/off (neighbourpush.ts) */ nb?: boolean; /** owner only, city page: the daily-upgrade row (upgrades.ts) */ ug?: string; /** owner only, city page: Share my building (bshare.ts) */ sb?: string; views: number; showViews: boolean; tally: [string, number][]; owner: boolean; viewer?: BarViewer | null; inPage?: boolean; name?: string; avatar?: string | null; counts?: { friends: number; followers: number; following: number } }
 export const FRIEND_LABEL: Record<FriendState, string> = { self: "", friends: "Friends \u2713", incoming: "Follow back", requested: "Following", queued: "Following", none: "+ Follow" };
 const compact = (n: number) => n < 1000 ? String(n) : n < 10_000 ? (n / 1000).toFixed(1).replace(/\.0$/, "") + "k" : Math.round(n / 1000) + "k";
 export interface OwnerNav { handle: string; current: "public" | "private"; publicHref: string; privateHref: string; privateExternal?: boolean; signout: string; note?: string; stale?: number; settings?: string; conn?: { github: boolean; obsidian: boolean } }
@@ -220,7 +221,7 @@ function socialChips(base: string, handle: string, so: BarSocial): string {
     const tally = so.tally.filter(([, v]) => v > 0).map(([k, v]) => `${KUDOS[k] || ""}&nbsp;${compact(v)}`).join(" &nbsp;");
     if (tally) stats.push(`<span title="Kudos people sent you">${tally}</span>`);
     // Share my city (daily feature caldera-share-city-card, Fable design share-city): the owner's one share entry point, with the picture
-    return `<div class="cb-social"><div class="cb-stats">${stats.join('<i aria-hidden="true">&middot;</i>')}</div>${so.ug || ""}${shareCityCard(base, handle, so.invited || 0)}${readmeBadgeBox(base, handle)}${so.nb !== undefined ? nbRow(base, so.nb) + `<script>${NB2_JS}</script>` : ""}</div>`;
+    return `<div class="cb-social"><div class="cb-stats">${stats.join('<i aria-hidden="true">&middot;</i>')}</div>${so.ug || ""}${shareCityCard(base, handle, so.invited || 0)}${so.sb || ""}${readmeBadgeBox(base, handle)}${so.nb !== undefined ? nbRow(base, so.nb) + `<script>${NB2_JS}</script>` : ""}</div>`;
   }
   // everyone else: follow, message and kudos act right here on the page (signed-in members, with the action token)
   const v = so.viewer || null, sent = v?.sent || null;
@@ -2173,6 +2174,12 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
     return `${(opts.publicUrl || "").replace(/\/$/, "")}/v1/own?c=${encodeURIComponent(code)}`;
   }
   /** Is this request from the owner of `handle`? Returns the bar's "back to private" target, or null. */
+  /** public towers of a member's city with claimed upgrade floors (bshare.ts) */
+  const towersOf = (pr: any): Tower[] => { try {
+    const html = fs.readFileSync(path.join(opts.dataDir, "profiles", pr.handle, "city.html"), "utf8");
+    const m = html.match(/<script type="application\/json" id="city-data">([\s\S]{1,3000000}?)<\/script>/); if (!m) return [];
+    const extra: Record<string, number> = {}; for (const u of UPS.claimed(pr.id)) if (u.kind === "floor" && u.repo) extra[u.repo] = (extra[u.repo] || 0) + 1;
+    return towers(JSON.parse(m[1]), extra); } catch { return []; } };
   const MEET = meetupStore(q);
   // Daily upgrades (upgrades.ts, ret-caldera-daily-upgrade-claim): one per member per day they push public work
   const UPS = upgradeStore(q as any);
@@ -3077,6 +3084,12 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
         q("INSERT INTO public_profile VALUES (?,?,?,?) ON CONFLICT(owner) DO UPDATE SET on_=excluded.on_, show=excluded.show, ts=excluded.ts").run(me, st.on ? 1 : 0, JSON.stringify(st.show), now());
         heroCache = null;
         return json(res, 200, { ok: true, on: st.on, title: ppView(ppData(pr), st.show).h1 }); }
+      if (req.method === "POST" && p === "/v1/bshare/ev") {   // Share my building events from the sandboxed city page (no cookie there)
+        let b0 = ""; for await (const x of req) { b0 += x; if (b0.length > 600) break; }
+        let j: any = {}; try { j = JSON.parse(b0); } catch { /* bad body */ }
+        const h = String(j.h || "").toLowerCase(), how = ({ bshare_copy: "copy", bshare_share: "share", bshare_download: "download" } as Record<string, string>)[String(j.ev)];
+        if (/^[a-z0-9-]{1,39}$/.test(h) && byHandle(h)) { if (how) FUNNEL.track(req, "cal_bld_share", how); else if (j.ev === "bshare_open") FUNNEL.track(req, "cal_bld_land", h); }
+        res.writeHead(204, { "cache-control": "no-store", "access-control-allow-origin": "*" }); return res.end(); }
       // the claim from the sandboxed city page (upgrades.ts): no cookie reaches here, so the page carries a one-time key
       if (req.method === "POST" && p === "/v1/upgrades/claim") { let b0 = ""; for await (const x of req) { b0 += x; if (b0.length > 2000) break; }
         let k = ""; try { k = String(JSON.parse(b0).k || ""); } catch { /* bad body */ }
@@ -3231,6 +3244,17 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
         if (modOf(m[1])) { res.writeHead(410, { "content-type": "text/plain" }); return res.end("This profile is not available."); }
         const dir = path.join(opts.dataDir, "profiles", m[1]);
         if (m[2] === "/sf") return sfRedirect(res, url);   // the Storefronts switch (see sfRedirect)
+        const bm = (m[2] || "").match(/^\/b\/([^/]{1,300})\.png$/);
+        if (bm && req.method === "GET") {   // Share my building: one public tower as a picture (bshare.ts)
+          const pr = byHandle(m[1]); let name = ""; try { name = decodeURIComponent(bm[1]); } catch { /* bad escape */ }
+          const t = pr && name ? towersOf(pr).find(x => x.repo === name) : null;
+          if (!pr || !t) { res.writeHead(404, { "cache-control": "no-store" }); return res.end("not found"); }
+          try { const png = await toPng(bsImage({ tower: t, handle: pr.handle, name: String(pr.name || ""), logo: CARD_LOGO(0, 0, 40) }));
+            res.writeHead(200, { "content-type": "image/png", "cache-control": "public, max-age=3600", "access-control-allow-origin": "*",
+              ...(url.searchParams.get("dl") === "1" ? { "content-disposition": `attachment; filename="${t.repo.replace(/[^\w.-]/g, "_")}-caldera.png"` } : {}) });
+            return res.end(png); }
+          catch (e: any) { console.error("bshare png", m[1], e?.message); res.writeHead(503); return res.end("not ready"); }
+        }
         if (m[2] === "/card.png") {   // the link-preview picture: the city (or initials), name, headline
           const pr = byHandle(m[1]); if (!pr) { res.writeHead(404); return res.end("not found"); }
           try { const png = await profileCard(pr); res.writeHead(200, { "content-type": "image/png", "cache-control": "public, max-age=3600" }); return res.end(png); }
@@ -3278,6 +3302,11 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
               soc.ug = ugRow({ handle: prS.handle, api: PUB(), token: pend.length ? UPS.token(prS.id, () => crypto.randomBytes(18).toString("base64url")) : "", pending: pend });
               if (pend.length) upCount(prS.id, "ret_return_with_pending", String(pend.length)); }
           } catch (e: any) { console.error("upgrades row", e?.message); }
+          if (prS && rel === "city.html") try {   // Share my building: the owner's box, and the tag a friend sees on #b=<repo>
+            const tw = towersOf(prS), tag = sblTag({ handle: prS.handle, viewer: own ? "own" : viewer ? "in" : "out", api: PUB(), towers: tw });
+            if (tag) html = html.replace(/<\/body>/i, () => tag + "</body>");
+            if (own && soc) soc.sb = sbBox({ handle: prS.handle, name: String(prS.name || ""), api: PUB(), towers: tw });
+          } catch (e: any) { console.error("bshare box", e?.message); }
           // views, kudos and Add friend sit under the person's name (profile) or the city title; other pages keep the bar clean
           const rowAt = rel === "index.html" ? (/<p class="lede">[\s\S]*?<\/p>/.test(html) ? /<p class="lede">[\s\S]*?<\/p>/ : /<h1 class="title">[\s\S]*?<\/h1>/) : rel === "city.html" ? /<h1 class="c-title">[\s\S]*?<\/h1>/ : null;
           const inPage = !!(soc && rowAt && rowAt.test(html));

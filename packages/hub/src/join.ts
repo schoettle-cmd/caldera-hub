@@ -14,7 +14,7 @@ import crypto from "node:crypto";
 import { BOT_UA, funnelDay } from "./funnel";
 
 /** every touchpoint we place; anything else is ignored */
-export const TOUCHPOINTS = ["header", "home-designer", "home-business", "home", "profile-blur", "follow", "message", "kudos", "comment", "reply", "help", "post", "join",
+export const TOUCHPOINTS = ["bshare", "header", "home-designer", "home-business", "home", "profile-blur", "follow", "message", "kudos", "comment", "reply", "help", "post", "join",
   "gift", "invite", "people-blur", "bar-feed", "bar-people", "bar-world", "bar-city", "bar-gardens", "bar-group", "world-card", "people-cta", "link-messages", "link-install", "link-github", "messages", "signin-page", "battle", "replay_end", "colleague", "profile-page", "city-page", "world", "badge", "direct"] as const;   // battle: the home battle block; replay_end: the end of the battle replay (11-27); world: /world itself (visit = a signed-out page view, the base for its join rate, 12-03)
 export const okTp = (v: unknown) => (TOUCHPOINTS as readonly string[]).includes(String(v)) ? String(v) : "";
 export const EVENTS = ["shown", "click", "door", "signup", "visit"] as const;   // visit: counted by the server only (never from /v1/gate/ev)
@@ -81,6 +81,7 @@ export function joinModule(c: JoinCtx) {
     if (tp === "invite" || tp === "colleague" || (inv && tp !== "profile-page")) c.track?.(req, "cal_invite_signup", tp);
     if (tp === "colleague") c.track?.(req, "colleague_join");
     if (tp === "profile-page") c.track?.(req, "join_from_profile");
+    if (tp === "bshare") c.track?.(req, "cal_bld_join");   // Share my building (vir-cal-my-building-share-image)
   }
 
   /** per touchpoint, last `days` days: unique visitors shown / clicked / picked a door / signed up */
@@ -163,7 +164,7 @@ ${door("business", "I build companies", "Your companies become your city. Show w
       if (["google", "code", "obsidian", "designer", "business", "email"].includes(door)) { record(req, tp, "door"); c.track?.(req, "door-" + door);
         // invite landing (vir-cal-invite-landing-join) and public profile (caldera-public-profile-pages): the tap, and the tag kept to the sign-up
         if (tp === "invite" || tp === "colleague") c.track?.(req, "cal_invite_join_click", tp); else if (tp === "profile-page") c.track?.(req, "public_profile_join_click", okHandle(url.searchParams.get("pp")));
-        if ((tp === "invite" || tp === "colleague" || tp === "profile-page") && !c.memberOf(req)) hd["set-cookie"] = [`${TP_COOKIE}=${tp}; Path=/; Max-Age=${30 * 86400}; SameSite=Lax; Secure`, ...(from && tp !== "profile-page" ? [`cal_inv=${from}; Path=/; Max-Age=${30 * 86400}; HttpOnly; SameSite=Lax; Secure`] : [])]; }
+        if ((tp === "invite" || tp === "colleague" || tp === "profile-page" || tp === "bshare") && !c.memberOf(req)) hd["set-cookie"] = [`${TP_COOKIE}=${tp}; Path=/; Max-Age=${30 * 86400}; SameSite=Lax; Secure`, ...(from && tp !== "profile-page" && tp !== "bshare" ? [`cal_inv=${from}; Path=/; Max-Age=${30 * 86400}; HttpOnly; SameSite=Lax; Secure`] : [])]; }
       res.writeHead(302, hd); res.end(); return true;
     }
     // touchpoint events from pages (gate shown): "tp:ev", any origin (hosted pages are sandboxed: Origin null), no cookie

@@ -40,7 +40,7 @@ export function cityArt(html: string): CityArt | null {
   return { viewBox: `${vb[1]} ${vb[2]} ${vb[3]} ${vb[4]}`, shapes: out.join(""), buildings: Math.round(tops / 3) };
 }
 
-const LOGO = (x: number, y: number, s: number) => `<g transform="translate(${x} ${y}) scale(${s / 32})"><path d="M3 26 L11 10 L14 15 L17 8 L29 26 Z" fill="#8B6CF6"/><path d="M11 10 L14 15 L17 8" fill="none" stroke="#F2F2F5" stroke-width="1.2"/><circle cx="16" cy="21" r="2.4" fill="#4FB89A"/></g>`;
+export const LOGO = (x: number, y: number, s: number) => `<g transform="translate(${x} ${y}) scale(${s / 32})"><path d="M3 26 L11 10 L14 15 L17 8 L29 26 Z" fill="#8B6CF6"/><path d="M11 10 L14 15 L17 8" fill="none" stroke="#F2F2F5" stroke-width="1.2"/><circle cx="16" cy="21" r="2.4" fill="#4FB89A"/></g>`;
 
 /** Cut a string to about `max` characters on a word boundary, with an ellipsis. */
 const clip = (s: string, max: number) => s.length <= max ? s : s.slice(0, max).replace(/\s+\S*$/, "") + "...";
