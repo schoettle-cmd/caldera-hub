@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
 const out = await build({ entryPoints: [new URL("../src/homehero.ts", import.meta.url).pathname], bundle: true, platform: "node", format: "esm", packages: "external", write: false });
-const { heroSwap, heroPick } = await import("data:text/javascript;base64," + Buffer.from(out.outputFiles[0].text).toString("base64"));
+const { heroSwap, heroPick, ghButton } = await import("data:text/javascript;base64," + Buffer.from(out.outputFiles[0].text).toString("base64"));
 const page = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "../../site/index.html"), "utf8");
 
 test("heroSwap: tile shows the member, caption names them, box carries hero=sample", () => {
@@ -31,4 +31,31 @@ test("heroPick: stable per seed, spreads across members", () => {
   assert.equal(heroPick(c, "v1|2026-12-06"), heroPick(c, "v1|2026-12-06"));
   const seen = new Set(); for (let i = 0; i < 50; i++) seen.add(heroPick(c, "v" + i).handle);
   assert.ok(seen.size >= 4);
+});
+
+// order conv-caldera-github-no-typing (12-06): "Use my GitHub" beside the typed box
+import os from "node:os";
+import { createHub } from "../dist/server.js";
+const ARM_TARGETS = ['<div class="eyebrow">Free and open source / GitHub + Obsidian</div>', "<h1>The social network for GitHub and Obsidian.</h1>", '<p class="fine consent" style="margin-top:8px">By signing up you agree'];
+test("ghButton: inside the box after the input row, once; the typed box and every test target stay", () => {
+  const g = ghButton(page);
+  assert.match(g, /<\/span><div class="gb"><span class="gb-or">or<\/span><a class="gb-btn" href="\/auth\/github\?tp=ghbtn" rel="nofollow" data-gb>[\s\S]*?<\/div><\/form><script>/);
+  for (const t of ARM_TARGETS) assert.ok(g.includes(t), t);
+  assert.ok(g.includes('<input id="hh-u" name="u"') && g.includes("Show my city &rarr;"));
+  assert.equal(ghButton(g), g, "never twice");
+  assert.equal(ghButton("<html></html>"), "<html></html>");
+  assert.ok(ghButton(heroSwap(page, { handle: "ana" })).includes('name="hero" value="sample"'), "works with the sample hero");
+});
+test("home over HTTP: visitors see the button (cal_gh_btn_view); the tap is counted and marks the browser", async () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "caldera-gb-")), site = path.join(path.dirname(fileURLToPath(import.meta.url)), "../../site");
+  const h = createHub({ dataDir: d, siteDir: site, publicUrl: "http://hub.test", growthPoll: false });
+  const base = "http://127.0.0.1:" + await h.listen(0), UA = { "user-agent": "Mozilla/5.0 (Macintosh) Safari/605.1" };
+  try {
+    const html = await (await fetch(base + "/", { headers: UA })).text();
+    assert.ok(html.includes('class="gb-btn"'));
+    const r = await fetch(base + "/auth/github?tp=ghbtn", { headers: UA, redirect: "manual" });
+    assert.match(String(r.headers.get("set-cookie")), /cal_ghbtn=1/);
+    const steps = h.db.prepare("SELECT step FROM funnel_events").all().map(x => x.step);
+    assert.ok(steps.includes("cal_gh_btn_view") && steps.includes("cal_gh_btn_tap"), steps.join());
+  } finally { h.server.close(); fs.rmSync(d, { recursive: true, force: true }); }
 });

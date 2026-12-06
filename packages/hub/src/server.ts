@@ -8,6 +8,7 @@ import { connectSourceCard } from "./homeconnect.js";
 import { peopleCard, pickPeople } from "./homepeople.js";
 import { iaCard, iaNote, type IaState } from "./homeintro.js";
 import { p3Card, p3Chips, p3Parse, p3Prefill } from "./homeprofile3.js";
+import { meetupStore } from "./meetups.js";
 import { cySlug, cyCities, cyRef, cyMain, cyHead, type CyMember } from "./citypage.js";
 import { orpheusHomeCard, orpheusCardDue } from "./homeorpheus.js";
 import { sinceStrip, sinceTarget, type SinceData, type SincePerson } from "./homesince.js";
@@ -35,7 +36,7 @@ import { feed, sentenceText, postTags, sentence } from "./feed";
 import { newsToday } from "./news";
 import { gifts } from "./gifts";
 import { funnel, BOT_UA, funnelDay } from "./funnel";
-import { heroPick, heroSwap, type HeroPick } from "./homehero";
+import { heroPick, heroSwap, ghButton, type HeroPick } from "./homehero";
 import { pushModule, SW_JS, nbRow, nbPage, NB2_CSS, NB2_JS } from "./neighbourpush";
 import { inviteLanding, inviteTitle } from "./invitelanding";
 import { colleagueCard } from "./colleaguecard";
@@ -1034,6 +1035,7 @@ p{color:var(--muted)}ul{padding-left:18px}li{margin:6px 0}.card{border:1px solid
   const ppData = (pr: any): PpData => { const a = p3Of(pr.id); return { handle: pr.handle, name: pr.name || null, photo: avatarOf(pr.id), build: a?.build || [], place: a?.place || "", meet: a?.meet || [], hasCity: !!cityOf(pr.handle)?.buildings }; };
   const ppOpen = (pr: any) => !!pr?.handle && ppState(pr.id).on && listed(pr) && !modOf(pr.handle, pr.id);
   const heroCreated = (req: http.IncomingMessage) => { if (/(?:^|;\s*)cal_hero=sample/.test(String(req.headers.cookie || ""))) FUNNEL.track(req, "cal_sample_city_created", "hero=sample"); };
+  const ghBtnCreated = (req: http.IncomingMessage) => { if (/(?:^|;\s*)cal_ghbtn=1/.test(String(req.headers.cookie || ""))) FUNNEL.track(req, "cal_gh_btn_created", ""); };
   /** index/follow, canonical, a real title and description, and ProfilePage + Person JSON-LD (what AI answers quote) */
   function profileSeo(pr: any, rel: string, html: string): string {
     const e = (v: unknown) => String(v ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
@@ -2039,7 +2041,7 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
   const AUTH_OF: Record<string, "auth_start" | "auth_ok" | "auth_fail"> = { click: "auth_start", signin: "auth_ok", created: "auth_ok", fail: "auth_fail" };   // click-ext (scripts, crawlers, other sites) is not a start
   const GH = github({ battleSettings: id => { try { return BATTLE?.settingsHtml(id) || ""; } catch { return ""; } }, 
     // Settings > Activity (LOOP e): the season in progress (battle.ts season(); 42 days back when the battles are off)
-    activity: GROWTH ? (id => GROWTH.store.activity(id, BATTLE ? BATTLE.seasonStart() : Date.now() - WAR.seasonDays * DAY)) : undefined, firstValue: (o) => FLOWS.firstValue(o), listings: () => LISTINGS, track: (req, step, detail, owner) => { FUNNEL.track(req, step, detail); if (step === "created") { JOIN?.signup(req); heroCreated(req); }
+    activity: GROWTH ? (id => GROWTH.store.activity(id, BATTLE ? BATTLE.seasonStart() : Date.now() - WAR.seasonDays * DAY)) : undefined, firstValue: (o) => FLOWS.firstValue(o), listings: () => LISTINGS, track: (req, step, detail, owner) => { FUNNEL.track(req, step, detail); if (step === "created") { JOIN?.signup(req); heroCreated(req); ghBtnCreated(req); }
     if (step === "click") { let u: URL | undefined; try { u = new URL(req.url || "/", "http://x"); } catch { /* none */ } FLOWS.start(req, "github", doorOf(req, u)); } else if (step === "fail") FLOWS.fail(req, "github"); else if (step === "signin" || step === "created") { FLOWS.ok(req, "github", owner, step === "created"); if (step === "created") FLOWS.firstValue(owner); }
     const a = AUTH_OF[step]; if (a) FUNNEL.track(req, a, step === "fail" ? detail : "github"); }, accountOk: ext.githubAccountOk, privateMode: PM, searchPref: { on: searchable, set: (o: string, on: boolean) => q("INSERT OR REPLACE INTO search_prefs VALUES (?,?,?)").run(o, on ? 1 : 0, now()) }, cityPref: CITY_PREF, ppForm: (o: string) => { const pr = profile(o); if (!pr?.handle) return ""; const st = ppState(o); return ppSettings(ppData(pr), st.on, st.show, PUB()); }, q, seal, unseal, accept, erase, dataDir: opts.dataDir, publicUrl: opts.publicUrl || "https://caldera.social", privateUrl: opts.privateUrl,
     json, readBody, allowNewProfile, byHandle, reserved: TAKEN, fetch: opts.githubFetch,
@@ -2170,6 +2172,7 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
     return `${(opts.publicUrl || "").replace(/\/$/, "")}/v1/own?c=${encodeURIComponent(code)}`;
   }
   /** Is this request from the owner of `handle`? Returns the bar's "back to private" target, or null. */
+  const MEET = meetupStore(q);
   const PUB = () => (opts.publicUrl || "https://caldera.social").replace(/\/$/, "");
   /** The alerts bell for a signed-in member (owner bar, or the member bar on someone else's page). */
   const alertKind = (owner: string): "github" | "obsidian" => hostedOf(owner) ? "github" : "obsidian";
@@ -2918,6 +2921,9 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
       // crawlers never start OAuth (they ignore robots.txt's /auth/ rule and opened every member's Message gate, 11-02)
       if (/^\/auth\/(github|google)(\/callback)?$/.test(p) && AUTH_CRAWLER_UA.test(String(req.headers["user-agent"] || ""))) { res.writeHead(403, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" }); return res.end("Sign-in needs a browser."); }
       if (/^\/(v1\/page\/claim(\/confirm)?|v1\/home\/connect-(dismiss|click)|v1\/email\/nudge-off|auth\/google(\/callback)?|start(\/confirm)?|settings(\/page|\/photo|\/typed|\/typed\/img|\/obsidian)?|me|join\/(designer|business|developer))$/.test(p) && await EMP!.route(req, res, url, p)) return;   // email pages (falls through for everyone else)   // email pages (falls through for everyone else)
+      // "Use my GitHub" on the home box (order conv-caldera-github-no-typing): count the tap, mark the browser so the sign-up is credited
+      if (req.method === "GET" && p === "/auth/github" && url.searchParams.get("tp") === "ghbtn" && !memberOf(req)) {
+        FUNNEL.track(req, "cal_gh_btn_tap", ""); res.setHeader("set-cookie", [`cal_ghbtn=1; Path=/; Max-Age=${7 * 86400}; SameSite=Lax; HttpOnly${PUB().startsWith("https:") ? "; Secure" : ""}`]); }
       if (/^\/(auth\/github|me$|me\/upload$|settings$|settings\/(status|claim)$|alerts$|v1\/github\/)/.test(p) && await GH.route(req, res, url)) return;
       if (/^\/(feed(\/|$)|v1\/feed$|v1\/posts|v1\/agent\/|settings\/agents$|v1\/comments\/|v1\/me\/notices$)/.test(p) && await FEED!.route(req, res, url, p)) return;
       if (p.startsWith("/v1/gifts") && await GIFTS!.route(req, res, p)) return;
@@ -3051,6 +3057,21 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
         q("INSERT INTO public_profile VALUES (?,?,?,?) ON CONFLICT(owner) DO UPDATE SET on_=excluded.on_, show=excluded.show, ts=excluded.ts").run(me, st.on ? 1 : 0, JSON.stringify(st.show), now());
         heroCache = null;
         return json(res, 200, { ok: true, on: st.on, title: ppView(ppData(pr), st.show).h1 }); }
+      // Meetup posts (meetups.ts, caldera-meetup-posts): plain form posts (303 back to /world#mu) or fetch (json)
+      if (req.method === "POST" && /^\/v1\/meetups(\/\d{1,9}\/(in|close))?$/.test(p)) {
+        if (!sameOrigin(req)) return json(res, 403, { error: "cross-site request refused" });
+        const me = memberOf(req), js = /json/.test(String(req.headers.accept || ""));
+        const back = (o: any, err = "") => js ? json(res, err ? 400 : 200, err ? { ok: false, error: err } : { ok: true, ...o }) : (res.writeHead(303, { location: "/world" + (err ? "?mu=" + err : "") + "#mu", "cache-control": "no-store" }), res.end());
+        if (!me) return js ? json(res, 401, { ok: false, error: "signin" }) : (res.writeHead(303, { location: "/signin?back=%2Fworld" }), res.end());
+        const m = p.match(/^\/v1\/meetups\/(\d+)\/(in|close)$/);
+        if (m && m[2] === "in") { const r = MEET.toggle(Number(m[1]), me); if (r === null) return back({}, "gone"); if (r) FUNNEL.track(req, "meetup_join", m[1]); return back({ in: r }); }
+        if (m) return MEET.close(Number(m[1]), me) ? back({ closed: true }) : back({}, "gone");
+        let raw = ""; for await (const c of req) { raw += c; if (raw.length > 2000) break; }
+        const text = /json/.test(String(req.headers["content-type"] || "")) ? (() => { try { return JSON.parse(raw).text; } catch { return ""; } })() : new URLSearchParams(raw).get("text");
+        const place = CITY_PREF.get(me).place, r = MEET.post(me, text, place, place ? cySlug(place) : "");
+        if ("error" in r) return back({}, r.error);
+        FUNNEL.track(req, "meetup_post", place ? cySlug(place) : "none"); return back({ id: r.id });
+      }
       if (req.method === "POST" && p === "/v1/colleague/ev") {
         if (!sameOrigin(req)) return json(res, 403, { error: "cross-site request refused" });
         const me = memberOf(req); let b0 = ""; for await (const x of req) { b0 += x; if (b0.length > 20) break; }
@@ -3115,15 +3136,17 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
           if (ext === ".html" && rel === "index.html" && p === "/") {   // homepage message A/B (hometest.ts); crawlers get control
             const v = FUNNEL.vid(req), arm = v ? homeArm(v) : "a", page = fs.readFileSync(file, "utf8");
             let hs: HeroPick | null = null; const page0 = v ? (() => { try { hs = heroPick(heroCands(), v + funnelDay()); return heroSwap(page, hs); } catch (e: any) { console.error("hero", e?.message); return page; } })() : page;
-            const b = armHome(page0, arm);
+            const page1 = v && !memberOf(req) ? ghButton(page0) : page0;   // "Use my GitHub" (homehero.ts): visitors only
+            if (page1 !== page0) FUNNEL.track(req, "cal_gh_btn_view", "");
+            const b = armHome(page1, arm);
             if (v && hs && page0 !== page) FUNNEL.track(req, "cal_sample_city_view", (hs as HeroPick).handle);
             if (v) FUNNEL.track(req, (b ? "h2-" + arm : "h2-a") as any, HOME_TEST);
-            const pb = v && primaryArm(v) === "b" ? primaryHome(b || page) : null;
+            const pb = v && primaryArm(v) === "b" ? primaryHome(b || page1) : null;
             if (v) FUNNEL.track(req, pb ? "pb-b" : "pb-a", PRIMARY_TEST);
             // the same view counted only when a person opened it (Sec-Fetch-User ?1): read pb1 on these (Growth Conversion 11-03)
             if (v && humanClick(req)) FUNNEL.track(req, pb ? "pb-b-h" : "pb-a-h", PRIMARY_TEST);
             res.writeHead(200, { "content-type": MIME[ext] || "text/html; charset=utf-8", "cache-control": "private, max-age=0", "content-security-policy": SITE_CSP });
-            return res.end(withLive(pb || b || page0));
+            return res.end(withLive(pb || b || page1));
           }
           res.writeHead(200, { "content-type": MIME[ext] || (ext === ".zip" ? "application/zip" : "application/octet-stream"), "cache-control": "public, max-age=600", ...(ext === ".html" ? { "content-security-policy": SITE_CSP } : {}) });
           if (ext === ".html") return res.end(withLive(fs.readFileSync(file, "utf8")));   // whole, so off-site links get their new-window rewrite
