@@ -39,14 +39,15 @@ export function bsImage(o: { tower: Tower; handle: string; name: string; logo: s
     + `<polygon fill="${R}" points="${p([[cx, base + hd], [cx + hw, base], [cx + hw, base - H], [cx, base + hd - H]])}"/>`
     + `<polygon fill="${T}" points="${p([[cx - hw, base - H], [cx, base - H - hd], [cx + hw, base - H], [cx, base + hd - H]])}"/>` + win;
   let ticks = ""; for (let f = 10; f < t.floors; f += 10) { const y = base - (f / t.floors) * (base - top); if (y > top + 8) ticks += `<path d="M106 ${y.toFixed(1)}h12"/>`; }
-  const r = t.repo, [ns, ny] = r.length <= 12 ? [72, 284] : r.length <= 17 ? [56, 280] : [40, 276];
+  const r = t.repo, rs = r.length > 24 ? cut(r, 23) : r, [n0, ny] = r.length <= 12 ? [72, 284] : r.length <= 17 ? [56, 280] : [40, 276];
+  const ns = Math.max(28, Math.min(n0, Math.floor(488 / (rs.length * .7))));   // the server's fallback face is wide: keep the name inside the 488 px column
   const nm = String(o.name || "").trim(), sans = "'IBM Plex Sans',Arial,sans-serif";
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630"><rect width="1200" height="630" fill="#0E0E11"/>`
     + `<rect x="48" y="48" width="536" height="534" rx="20" fill="#18181B" stroke="#2A2A2E"/><path d="M146 520 336 474 526 520 336 566Z" fill="#1F1F24" stroke="#2A2A2E"/>`
     + `<g>${tower}</g><path d="M112 520V${top}" stroke="#8A8A93" stroke-width="2"/><path d="M100 520h24M100 ${top}h24" stroke="#8B6CF6" stroke-width="3" stroke-linecap="round"/><g stroke="#8A8A93" stroke-width="2">${ticks}</g>`
     + `<text x="112" y="${Math.max(76, top - 16)}" text-anchor="middle" font-family="${sans}" font-weight="600" font-size="28" fill="#F2F2F5">${nf(t.floors)}</text>`
     + `<g transform="translate(648,64)">${o.logo}</g><text x="700" y="94" font-family="'Source Serif 4',Georgia,serif" font-weight="600" font-size="30" fill="#F2F2F5">Caldera</text>`
-    + `<text x="648" y="${ny}" font-family="${sans}" font-weight="600" font-size="${ns}" fill="#F2F2F5">${x(r.length > 24 ? cut(r, 23) : r)}</text>`
+    + `<text x="648" y="${ny}" font-family="${sans}" font-weight="600" font-size="${ns}" fill="#F2F2F5">${x(rs)}</text>`
     + `<text x="648" y="356" font-family="${sans}" font-weight="600" font-size="44" fill="#F2F2F5">${nf(t.floors)} ${t.floors === 1 ? "floor" : "floors"}</text>`
     + `<text x="648" y="400" font-family="${sans}" font-weight="500" font-size="28" fill="#8A8A93">from ${nf(t.commits)} ${t.commits === 1 ? "commit" : "commits"} this year</text><path d="M648 478h488" stroke="#2A2A2E" stroke-width="2"/>`
     + `<text x="648" y="530" font-family="${sans}" font-weight="600" font-size="28" fill="#F2F2F5">${x(nm ? cut(nm, 26) : "@" + o.handle)}</text>`
