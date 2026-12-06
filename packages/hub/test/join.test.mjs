@@ -229,7 +229,7 @@ test("door clicks and form loads with neither a Referer nor Sec-Fetch navigation
   // 11-30: a Referer alone is not enough (robots send a made-up one); the join page's cookie must be there
   const nc0 = n("door-nocookie");
   await get("/join/go?door=business", { "user-agent": OLD + " r", referer: ORIGIN + "/" });
-  assert.equal(n("door-business"), d0); assert.equal(n("door-nocookie"), nc0 + 1, "kept apart, not lost");
+  assert.equal(n("door-business"), d0); assert.equal(n("door-nocookie"), nc0 + 1, "kept apart, not lost"); assert.equal(n("door-nocookie:business"), 1, "the door type is kept as its own count");
   const jr = await fetch(base + "/join", { headers: { "user-agent": OLD + " a" } }), jc = (jr.headers.getSetCookie?.() || []).map(x => x.split(";")[0]);
   assert.ok(jc.includes("cal_jv=1"), "the join page sets its session cookie: " + jc);
   const tc = ((await fetch(base + "/join?tp=header", { headers: { "user-agent": OLD + " t" } })).headers.getSetCookie?.() || []).map(x => x.split(";")[0]);

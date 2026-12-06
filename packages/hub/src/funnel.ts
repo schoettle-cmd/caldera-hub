@@ -86,6 +86,9 @@ export function funnel(c: { q: (sql: string) => any; ipOf: (req: http.IncomingMe
       if ((step === "view" || step === "preview") && !(req.headers["sec-fetch-mode"] === "navigate" && (!req.headers["sec-fetch-dest"] || req.headers["sec-fetch-dest"] === "document"))) step = (step + "_filtered") as Step;
       const day = funnelDay(); maybePrune();
       q("INSERT OR IGNORE INTO funnel_events VALUES (?,?,?,?,?)").run(day, vidOf(req, day), step, String(detail).slice(0, 80), new Date().toISOString());
+      // 12-06 (MB fe-cal-obsidian-door-check): counts read step names only, so a door without the cookie also logs
+      // door-nocookie:<door> (obsidian, google, ...) and door-obsidian per landing visitor stays readable
+      if (step === "door-nocookie") { const dk = String(detail).split(":")[0].replace(/^door-/, ""); if (/^[a-z-]{1,20}$/.test(dk)) q("INSERT OR IGNORE INTO funnel_events VALUES (?,?,?,?,?)").run(day, vidOf(req, day), "door-nocookie:" + dk, "", new Date().toISOString()); }
     } catch { /* counting never breaks a request */ }
   }
   /** note that a member was here today (once per member per day; cheap to call on every request) */
