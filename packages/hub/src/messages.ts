@@ -42,6 +42,8 @@ export interface MsgCtx {
   /** email a member about new messages (false: no address on file); `sign` makes the one-click "stop these emails" link */
   mailAlert?: (owner: string, a: { handle: string; name: string; preview: string; count: number; request: boolean; url: string; off: string }) => Promise<boolean>;
   sign?: (s: string) => string;
+  /** after a member message is accepted (send() 200): src is the client tag ("sayhi" from the home card), "" otherwise */
+  onSent?: (req: http.IncomingMessage, from: string, toHandle: string, src: string, state: string) => void;
 }
 
 interface Thread { id: string; a: string; b: string; status: "open" | "request" | "ignored"; requested_by: string | null; created: string; updated: string; ignored_at: string | null }
@@ -376,7 +378,7 @@ export function messages(c: MsgCtx) {
       if (!me) { c.json(res, 401, { error: "Sign in to send messages." }); return true; }
       if (!c.sameOrigin(req)) { c.json(res, 403, { error: "cross-site request refused" }); return true; }
       const b = await c.readBody(req);
-      if (p === "/v1/messages/send") { const r = send(me, String(b.to || ""), b.text); c.json(res, r.status, r.body); return true; }
+      if (p === "/v1/messages/send") { const r = send(me, String(b.to || ""), b.text); if (r.status === 200 && c.onSent) try { c.onSent(req, me, String(b.to || ""), String(b.src || ""), String(r.body.state || "")); } catch (e: any) { console.error("onSent", e?.message); } c.json(res, r.status, r.body); return true; }
       if (p === "/v1/messages/prefs") { setEmail(me, !!b.email); c.json(res, 200, { ok: true, email: !!b.email }); return true; }
       m = p.match(/^\/v1\/messages\/([0-9a-f]{16})\/(accept|ignore|block|unblock|report|delete)$/);
       if (m) { const r = decide(me, m[1], m[2], b.reason); c.json(res, r.status, r.body); return true; }

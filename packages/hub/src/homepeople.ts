@@ -1,8 +1,9 @@
 /** Home card "Builders to meet" (daily feature caldera-people-to-meet, 12-01; Fable design scratchpad people-to-meet/DESIGN.md).
  *  Up to 3 suggested members with a one-tap Follow. The server logs suggest_shown (render) and suggest_connect (POST ?src=home). */
+import { hiRowParts, PM_HI_CSS, PM_HI_JS } from "./homesayhi.js";
 import { iaRowParts, PM_IA_CSS, PM_IA_JS, type IaState } from "./homeintro.js";
-export interface PmCand { id: string; handle: string; name?: string | null; headline?: string | null; avatar?: string | null; why?: string; score?: number; tags?: string[]; kind?: string }
-export interface PmPerson { handle: string; label: string; initial: string; reason: string; avatar: string | null }
+export interface PmCand { id: string; handle: string; name?: string | null; headline?: string | null; avatar?: string | null; why?: string; score?: number; tags?: string[]; kind?: string; place?: string; topic?: string; group?: string }
+export interface PmPerson { handle: string; label: string; initial: string; reason: string; avatar: string | null; starters: string[] }
 const esc = (s: string) => String(s).replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]!));
 const KIND: Record<string, string> = { developer: "Also a developer", designer: "Also a designer", business: "Also building a business" };
 /** A small stable random number in [0,1) from a string (viewer + date), so a reload shows the same people. */
@@ -10,6 +11,21 @@ function seeded(seed: string) { let h = 2166136261; for (let i = 0; i < seed.len
 /** Rank the suggestions for the home card: the base score, plus shared "what you're building" tags, plus the same kind.
  *  The 3 are drawn from the top 9 with a per-viewer, per-day seed (look-check 12-01 F1: the same people were on most cards).
  *  Reason per row (Fable 12-01): shared group, an unused shared tag, same kind, headline, the scorer's line, @handle; never the same line twice. */
+const nice = (t: string) => t.length <= 3 ? t.toUpperCase() : t;
+const KW: Record<string, string> = { developer: "developer", designer: "designer", business: "founder" };
+/** "Say hi" (order caldera-say-hi-starters, 12-05): 3 editable first lines from what the two members share, public fields only:
+ *  1 place (both gave the same city), 2 work (a shared "what you're building" tag, else the same kind), 3 interest (a shared
+ *  topic or group). A plain fallback fills any slot that has nothing shared; never the same line twice; each at most 90 chars. */
+export function sayHiStarters(c: PmCand, myKind = ""): string[] {
+  const cut = (s: string) => s.length > 90 ? s.slice(0, 89).replace(/\s+\S*$/, "") + "\u2026" : s;
+  const tag = (c.tags || [])[0], topic = c.topic && (!tag || c.topic.toLowerCase() !== tag.toLowerCase()) ? c.topic : "", kw = KW[c.kind || ""];
+  const place = c.place ? `Hi! I see you're in ${c.place} too. What are you building there?` : "";
+  const work = tag ? `Hey, we're both building with ${nice(tag)}. What are you working on now?` : myKind && c.kind === myKind && kw ? `Hi from a fellow ${kw}! What are you working on right now?` : "";
+  const like = topic ? `Hi! We're both into ${nice(topic)}. Any project you'd point me to?` : c.group ? `Hi from a fellow ${c.group} member! How did you find it?` : "";
+  const fb = ["Hi! Caldera suggested we meet. What are you building these days?", "Hey! What's the project you're most excited about right now?", "Hi! I'm new to meeting builders here. What brought you to Caldera?"];
+  const out: string[] = []; for (const l of [place, work, like, ...fb]) if (l && !out.includes(cut(l)) && out.length < 3) out.push(cut(l));
+  return out;
+}
 export function pickPeople(cands: PmCand[], myKind = "", n = 3, seed = ""): PmPerson[] {
   const same = (c: PmCand) => !!myKind && !!c.kind && c.kind === myKind;
   let top = cands.map(c => ({ c, s: (c.score || 0) + 3 * Math.min(2, c.tags?.length || 0) + (same(c) ? 1 : 0) })).sort((a, b) => b.s - a.s).slice(0, 9);
@@ -22,7 +38,7 @@ export function pickPeople(cands: PmCand[], myKind = "", n = 3, seed = ""): PmPe
     if (lines.has(reason)) reason = head && !lines.has(head) ? head : "@" + c.handle;
     if (reason === `Also into ${tag}`) usedTags.add(tag!.toLowerCase());
     lines.add(reason);
-    return { handle: c.handle, label, initial: (name || c.handle).charAt(0).toUpperCase(), reason, avatar: c.avatar || null };
+    return { handle: c.handle, label, initial: (name || c.handle).charAt(0).toUpperCase(), reason, avatar: c.avatar || null, starters: sayHiStarters(c, myKind) };
   });
 }
 export const PM_CSS = `<style>.pm{margin:-24px 0 40px;padding:24px 28px 20px;border:1px solid var(--line-strong);border-radius:var(--radius-lg);background:var(--bg-raised)}
@@ -67,10 +83,10 @@ live.textContent=fr?'You and @'+h+' are friends now.':'You follow @'+h+'. You ar
 /** ia: "Ask for an intro" per row (homeintro.ts); state per handle (an open ask, or the no-JS 303 flash) */
 export function peopleCard(people: PmPerson[], ia?: { state: (handle: string) => IaState }): string {
   if (!people.length) return "";
-  const rows = people.map((p, n) => { const u = encodeURIComponent(p.handle), lab = esc(p.label), st = ia ? ia.state(p.handle) : "", ip = ia ? iaRowParts({ handle: p.handle, n, state: st }) : { ask: "", tail: "" };
+  const rows = people.map((p, n) => { const u = encodeURIComponent(p.handle), lab = esc(p.label), st = ia ? ia.state(p.handle) : "", ip = ia ? iaRowParts({ handle: p.handle, n, state: st }) : { ask: "", tail: "" }; const hi = hiRowParts({ handle: p.handle, n, starters: p.starters || [] });
     return `<li class="pm-p" data-h="${esc(p.handle)}"${st ? ` data-ia="${st}"` : ""}><a class="pm-av" href="/@${u}/" aria-hidden="true" tabindex="-1">${esc(p.initial)}${p.avatar ? `<img src="${esc(p.avatar)}" alt="" width="44" height="44" loading="lazy" onerror="this.remove()">` : ""}</a>
-<div class="pm-t"><a class="pm-n" href="/@${u}/" title="${lab}">${lab}</a><p class="pm-y">${esc(p.reason)}</p>${ip.ask}</div>
-<form class="pm-f" method="post" action="/v1/friend/${u}?src=home"><button class="pm-b" type="submit" aria-label="Follow ${lab}">Follow</button></form>${ip.tail}</li>`; }).join("\n");
+<div class="pm-t"><a class="pm-n" href="/@${u}/" title="${lab}">${lab}</a><p class="pm-y">${esc(p.reason)}</p><div class="pm-hi-acts">${hi.trigger}${ip.ask}</div></div>
+<form class="pm-f" method="post" action="/v1/friend/${u}?src=home"><button class="pm-b" type="submit" aria-label="Follow ${lab}">Follow</button></form>${ip.tail}${hi.tail}</li>`; }).join("\n");
   return `${PM_CSS}<section class="pm" id="people-to-meet" aria-labelledby="pm-h">
 <h2 id="pm-h">${people.length === 1 ? "A builder to meet" : "Builders to meet"}</h2>
 <p class="pm-sub">Follow each other and you're friends.</p>
@@ -78,5 +94,5 @@ export function peopleCard(people: PmPerson[], ia?: { state: (handle: string) =>
 ${rows}
 </ul>
 <p class="pm-live" role="status" aria-live="polite"></p>
-</section>${PM_JS}${ia ? `<style>${PM_IA_CSS}</style>${PM_IA_JS}` : ""}`;
+</section>${PM_JS}${ia ? `<style>${PM_IA_CSS}</style>${PM_IA_JS}` : ""}<style>${PM_HI_CSS}</style>${PM_HI_JS}`;
 }

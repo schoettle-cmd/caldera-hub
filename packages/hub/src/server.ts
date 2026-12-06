@@ -430,6 +430,7 @@ export function createHub(opts: HubOptions) {
       manifest TEXT, updated TEXT, created TEXT);
     CREATE TABLE IF NOT EXISTS friends (a TEXT, b TEXT, ts TEXT, PRIMARY KEY (a, b));
     CREATE TABLE IF NOT EXISTS signup_via (profile_id TEXT PRIMARY KEY, via TEXT NOT NULL, ts TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS sayhi (sender TEXT, recipient TEXT, ts INTEGER, replied INTEGER, PRIMARY KEY (sender, recipient));   -- say-hi starters (12-05): first sayhi send per pair, reply within 7 d
     CREATE TABLE IF NOT EXISTS a2hs (profile_id TEXT PRIMARY KEY, shown INTEGER, done TEXT, ts INTEGER);   -- add to home screen (12-04): done = dismiss | added; then never again
     CREATE TABLE IF NOT EXISTS member_sessions (profile_id TEXT PRIMARY KEY, last INTEGER NOT NULL, prev INTEGER);   -- follow strip (12-04): a session = a page view 30 min or more after the last; prev = the last view before this session
     CREATE TABLE IF NOT EXISTS home_visits (profile_id TEXT PRIMARY KEY, last INTEGER NOT NULL, prev INTEGER, dismissed INTEGER);
@@ -693,7 +694,9 @@ export function createHub(opts: HubOptions) {
       const theirs = p3Of(p.id), kind = memberKind(p.id) || "developer";   // the 3 home answers: same place, a wanted kind
       if (myP3?.place && theirs?.place && myP3.place.toLowerCase() === theirs.place.toLowerCase()) { score += 4; why = `Also based in ${theirs.place}`; }
       if (myP3?.meet.includes(kind)) score += 2;
-      return { id: p.id, handle: p.handle, name: p.name, headline: p.headline, avatar, why, score, tags: both.slice(0, 3).map(t => t.t), kind: memberKind(p.id) || "developer" };
+      const pi = interests(p), place = myP3?.place && theirs?.place && myP3.place.toLowerCase() === theirs.place.toLowerCase() ? String(theirs.place) : "";   // say-hi starters: public fields both share
+      const topic = [...pi.topics].find(t => mine.topics.has(t)) || "", group = [...pi.groups].find(g => mine.groups.has(g)) || "";
+      return { id: p.id, handle: p.handle, name: p.name, headline: p.headline, avatar, why, score, tags: both.slice(0, 3).map(t => t.t), kind: memberKind(p.id) || "developer", place, topic, group };
     }).sort((a, b) => b.score - a.score).slice(0, n);
   }
 
@@ -2691,6 +2694,12 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
   if (LB && GROWTH) GROWTH.onTick(() => LB.tick());
   (admin as any).leaderboard = LB; (admin as any).sysposts = SYS;
   MSG = messages({ q, now, hub: opts.publicUrl || "https://caldera.social", profile, byHandle, body, modOf, areFriends, memberOf, sameOrigin, readBody, json, navify, tooMany, coldCap: (id: string) => EMP?.kindOf(id) === "business" ? 5 : 10, seal, unseal,
+    onSent: (req, from, toHandle, src) => {   // say-hi starters (12-05): log sayhi_sent, and a reply from its recipient within 7 days
+      const to = byHandle(String(toHandle).toLowerCase().replace(/^@/, "")); if (!to) return;
+      if (src === "sayhi") { if (q("INSERT OR IGNORE INTO sayhi VALUES (?,?,?,NULL)").run(from, to.id, Date.now()).changes) FUNNEL.track(req, "sayhi_sent", to.handle); }
+      const hi = q("SELECT ts FROM sayhi WHERE sender=? AND recipient=? AND replied IS NULL").get(to.id, from) as any;
+      if (hi && Date.now() - hi.ts <= 7 * DAY) { q("UPDATE sayhi SET replied=? WHERE sender=? AND recipient=?").run(Date.now(), to.id, from); FUNNEL.track(req, "sayhi_reply_7d", to.handle); }
+    },
     // brand-new, empty accounts message friends only for their first two days (a public basic rule; abuse heuristics stay in the private extensions)
     canRequest: (pr: any) => Date.parse(pr.created) < Date.now() - 2 * DAY || !!cityOf(pr.handle)?.buildings,
     notify: (to, a) => { alerts.post({ title: a.title, body: a.body, ctaLabel: a.ctaLabel, ctaUrl: a.ctaUrl, target: to, key: a.key, by: "messages" }); },
@@ -2816,6 +2825,13 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
         const me = memberOf(req); let b0 = ""; for await (const x of req) { b0 += x; if (b0.length > 200) break; }
         let j: any = {}; try { j = JSON.parse(b0); } catch { /* ignore */ }
         if (me && j?.ev === "click" && typeof j.h === "string" && /^[a-z0-9-]{1,40}$/.test(j.h) && byHandle(j.h)) FUNNEL.track(req, "follow_strip_click", j.h);
+        res.writeHead(204, { "cache-control": "no-store" }); return res.end();
+      }
+      if (req.method === "POST" && p === "/v1/sayhi/ev") {   // say-hi starters (12-05): the composer opened on a Builders to meet row
+        if (!sameOrigin(req)) return json(res, 403, { error: "cross-site request refused" });
+        const me = memberOf(req); let b0 = ""; for await (const x of req) { b0 += x; if (b0.length > 60) break; }
+        const h = b0.trim().toLowerCase().replace(/^@/, ""), t = me && /^[a-z0-9-]{1,40}$/.test(h) ? byHandle(h) : null;
+        if (t && t.id !== me) FUNNEL.track(req, "sayhi_open", t.handle);
         res.writeHead(204, { "cache-control": "no-store" }); return res.end();
       }
       if (req.method === "POST" && p === "/v1/a2hs/ev") {
