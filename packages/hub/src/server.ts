@@ -35,6 +35,9 @@ import { feed, sentenceText, postTags, sentence } from "./feed";
 import { newsToday } from "./news";
 import { gifts } from "./gifts";
 import { funnel, BOT_UA, funnelDay } from "./funnel";
+import { heroPick, heroSwap, type HeroPick } from "./homehero";
+import { pushModule, SW_JS } from "./neighbourpush";
+import { inviteLanding, inviteTitle } from "./invitelanding";
 import { devArm, HOME_TEST, homeArm, armHome, SAVE_TEST, saveArm, CAREER_TEST, careerArm, PRIMARY_TEST, primaryArm, primaryHome } from "./hometest";
 import { GATE_CSS, GATE_JS, okGateKind } from "./signupgate";
 import { emailPages, GOOGLE_ICON } from "./emailpages";
@@ -1006,6 +1009,19 @@ p{color:var(--muted)}ul{padding-left:18px}li{margin:6px 0}.card{border:1px solid
     const pref = q("SELECT on_ FROM search_prefs WHERE owner=?").get(pr.id) as any; if (pref) return !!pref.on_;
     return String(pr.created || "") >= SEO_SINCE! || Date.now() >= Date.parse(SEO_SINCE!) + 7 * DAY;
   }
+  /** sample city hero candidates (homehero.ts): public, listed, searchable members with a real city; 10-minute cache */
+  let heroCache: { at: number; list: HeroPick[] } | null = null;
+  function heroCands(): HeroPick[] {
+    if (heroCache && Date.now() - heroCache.at < 600_000) return heroCache.list;
+    const list: HeroPick[] = [];
+    for (const pr of q("SELECT * FROM profiles WHERE handle IS NOT NULL").all() as any[]) { try {
+      if (!searchable(pr) || PM.modeFor(pr) !== "show") continue;
+      const c = cityOf(pr.handle); if (!c || (c.buildings || 0) < 6) continue;
+      list.push({ handle: pr.handle, name: pr.name || null });
+    } catch { /* skip */ } }
+    heroCache = { at: Date.now(), list }; return list;
+  }
+  const heroCreated = (req: http.IncomingMessage) => { if (/(?:^|;\s*)cal_hero=sample/.test(String(req.headers.cookie || ""))) FUNNEL.track(req, "cal_sample_city_created", "hero=sample"); };
   /** index/follow, canonical, a real title and description, and ProfilePage + Person JSON-LD (what AI answers quote) */
   function profileSeo(pr: any, rel: string, html: string): string {
     const e = (v: unknown) => String(v ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
@@ -1059,6 +1075,9 @@ p{color:var(--muted)}ul{padding-left:18px}li{margin:6px 0}.card{border:1px solid
     }
     return html;
   }
+  const NPUSH = pushModule({ q: q as any, order: () => worldNow().members.map(m => m.handle), byHandle: (h: string) => { const pr = byHandle(h); return pr && listed(pr) ? pr : null; },
+    count: (owner, step, detail) => { try { q("INSERT OR IGNORE INTO funnel_events VALUES (?,?,?,?,?)").run(funnelDay(), "push:" + owner.slice(-12), step, detail.slice(0, 40), now()); } catch { /* counting never breaks a push */ } } });
+  { const t = setInterval(() => { NPUSH.run().then(n => { if (n) console.log(`[push] neighbour notes sent ${n}`); }).catch((e: any) => console.error("[push]", e?.message)); }, 3600_000); (t as any).unref?.(); }
   function worldNow(): World {
     if (worldCache && Date.now() - worldCache.at < 60_000) return worldCache.w;
     const prs = (q("SELECT * FROM profiles WHERE handle IS NOT NULL ORDER BY created").all() as any[]).filter(listed);
@@ -2008,7 +2027,7 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
   const AUTH_OF: Record<string, "auth_start" | "auth_ok" | "auth_fail"> = { click: "auth_start", signin: "auth_ok", created: "auth_ok", fail: "auth_fail" };   // click-ext (scripts, crawlers, other sites) is not a start
   const GH = github({ battleSettings: id => { try { return BATTLE?.settingsHtml(id) || ""; } catch { return ""; } }, 
     // Settings > Activity (LOOP e): the season in progress (battle.ts season(); 42 days back when the battles are off)
-    activity: GROWTH ? (id => GROWTH.store.activity(id, BATTLE ? BATTLE.seasonStart() : Date.now() - WAR.seasonDays * DAY)) : undefined, firstValue: (o) => FLOWS.firstValue(o), listings: () => LISTINGS, track: (req, step, detail, owner) => { FUNNEL.track(req, step, detail); if (step === "created") JOIN?.signup(req);
+    activity: GROWTH ? (id => GROWTH.store.activity(id, BATTLE ? BATTLE.seasonStart() : Date.now() - WAR.seasonDays * DAY)) : undefined, firstValue: (o) => FLOWS.firstValue(o), listings: () => LISTINGS, track: (req, step, detail, owner) => { FUNNEL.track(req, step, detail); if (step === "created") { JOIN?.signup(req); heroCreated(req); }
     if (step === "click") { let u: URL | undefined; try { u = new URL(req.url || "/", "http://x"); } catch { /* none */ } FLOWS.start(req, "github", doorOf(req, u)); } else if (step === "fail") FLOWS.fail(req, "github"); else if (step === "signin" || step === "created") { FLOWS.ok(req, "github", owner, step === "created"); if (step === "created") FLOWS.firstValue(owner); }
     const a = AUTH_OF[step]; if (a) FUNNEL.track(req, a, step === "fail" ? detail : "github"); }, accountOk: ext.githubAccountOk, privateMode: PM, searchPref: { on: searchable, set: (o: string, on: boolean) => q("INSERT OR REPLACE INTO search_prefs VALUES (?,?,?)").run(o, on ? 1 : 0, now()) }, cityPref: CITY_PREF, q, seal, unseal, accept, erase, dataDir: opts.dataDir, publicUrl: opts.publicUrl || "https://caldera.social", privateUrl: opts.privateUrl,
     json, readBody, allowNewProfile, byHandle, reserved: TAKEN, fetch: opts.githubFetch,
@@ -2101,7 +2120,7 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
     const to = await repoJob.publicEmail(login); if (!to) throw new Error(`@${login} has no public email on GitHub. Copy your invite link instead.`);
     const repo = rel.find(r => r.relation === "repo" && r.repo)?.repo, fol = rel.some(r => r.relation === "following"), fer = rel.some(r => r.relation === "follower");
     const why = repo ? `you both work on ${repo}` : fol && fer ? "you follow each other on GitHub" : fol ? `@${pr.handle} follows you on GitHub` : `you follow @${pr.handle} on GitHub`;
-    return mail.sendInvite({ inviter: id, inviterName: pr.name || "", inviterHandle: pr.handle, login, to, why, link: `${PUB()}/?invite=${encodeURIComponent(pr.handle)}` });
+    return mail.sendInvite({ inviter: id, inviterName: pr.name || "", inviterHandle: pr.handle, login, to, why, link: `${PUB()}/i/${encodeURIComponent(pr.handle)}` });
   }
   circleHooks.signedIn = (id: string) => scanSoon(id);
   (admin as any).repoConnect = (o: { dry?: boolean } = {}) => repoJob.run(o);
@@ -2662,7 +2681,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
     rememberEmail: (owner, email) => { try { mail.suggest(owner, email, true, "email-signup"); } catch { /* fine */ } },
     memberByEmail: (email) => memberByEmail(email),
     mailExisting: async (member, email, back, inv) => mail.note({ to: email, ...existingMemberMail(member, email, back, back, inv), src: "signup-email" }),
-    eraseProfile: (id) => erase(id), track: (req, step, detail) => { FUNNEL.track(req, step, detail); if (step === "email-created") JOIN?.signup(req); },
+    eraseProfile: (id) => erase(id), track: (req, step, detail) => { FUNNEL.track(req, step, detail); if (step === "email-created") { JOIN?.signup(req); heroCreated(req); } },
     onPublished: () => { worldCache = null; }, recordReferral });
   EMP.schedule();
   GIFTS = gifts({ q, now, profile, byHandle, listed, modOf, memberOf, sameOrigin, readBody, json, tooMany, founder: opts.founder ? opts.founder.toLowerCase() : null,
@@ -2818,7 +2837,8 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
           }
         } catch { /* best effort */ }
       }
-      if (req.method === "GET" && url.searchParams.get("src") === "homescreen") FUNNEL.track(req, "homescreen_open", p.slice(0, 40));   // a launch from the home screen icon (manifest start_url)
+      if (req.method === "GET" && url.searchParams.get("src") === "homescreen") FUNNEL.track(req, "homescreen_open", p.slice(0, 40));
+      if (req.method === "GET" && url.searchParams.get("src") === "npush") FUNNEL.track(req, "ret_push_open", p.slice(0, 40));   // a tap on a neighbour note (neighbourpush.ts)   // a launch from the home screen icon (manifest start_url)
       // the /world strip "From people you follow" (order caldera-follow-button, 12-04): a row tap, detail = the followed handle
       if (req.method === "POST" && p === "/v1/ff/ev") {
         if (!sameOrigin(req)) return json(res, 403, { error: "cross-site request refused" });
@@ -2833,6 +2853,21 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
         const h = b0.trim().toLowerCase().replace(/^@/, ""), t = me && /^[a-z0-9-]{1,40}$/.test(h) ? byHandle(h) : null;
         if (t && t.id !== me) FUNNEL.track(req, "sayhi_open", t.handle);
         res.writeHead(204, { "cache-control": "no-store" }); return res.end();
+      }
+      // neighbour push (neighbourpush.ts, ret-caldera-neighbour-push): service worker, key, subscribe, the words of the last note
+      if (req.method === "GET" && p === "/sw.js") { res.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-cache", "service-worker-allowed": "/" }); return res.end(SW_JS); }
+      if (p.startsWith("/v1/push/")) {
+        const me = memberOf(req);
+        if (req.method === "GET" && p === "/v1/push/latest") { const l = me ? NPUSH.latest(me) : null; if (!l) { res.writeHead(204, { "cache-control": "no-store" }); return res.end(); } return json(res, 200, l); }
+        if (req.method === "POST" && (p === "/v1/push/sub" || p === "/v1/push/unsub")) {
+          if (!sameOrigin(req)) return json(res, 403, { error: "cross-site request refused" });
+          if (!me) return json(res, 401, { error: "Sign in first." });
+          let b0 = ""; for await (const x of req) { b0 += x; if (b0.length > 4000) break; }
+          let j: any = {}; try { j = JSON.parse(b0 || "{}"); } catch { /* empty */ }
+          if (p === "/v1/push/unsub") { NPUSH.unsubscribe(me, typeof j.endpoint === "string" ? j.endpoint : undefined); return json(res, 200, { on: NPUSH.isOn(me) }); }
+          return NPUSH.subscribe(me, j.sub || j) ? json(res, 200, { on: true }) : json(res, 400, { error: "That subscription did not look right." });
+        }
+        if (req.method === "GET" && p === "/v1/push/key") return json(res, 200, { key: NPUSH.publicKey(), on: me ? NPUSH.isOn(me) : false });
       }
       if (req.method === "POST" && p === "/v1/a2hs/ev") {
         if (!sameOrigin(req)) return json(res, 403, { error: "cross-site request refused" });
@@ -2929,7 +2964,8 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
           if (st.html) { wpo = wpo.replace('<div class="w-maps">', () => st.html + '<div class="w-maps">'); FUNNEL.track(req, "follow_strip_view", st.detail); } } } catch (e: any) { console.error("follow strip", e?.message); }
         return res.end(og ? wpo.replace(/<meta property="og:image" content="[^"]*">/, `<meta property="og:image" content="${ea(og.image)}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="${ea(og.alt)}"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="${ea(og.image)}"><meta name="twitter:image:alt" content="${ea(og.alt)}">`) : wpo);
       }
-      if (req.method === "GET" && /^\/gh\/[A-Za-z0-9-]+\/?$/.test(p)) FUNNEL.track(req, "preview");
+      if (req.method === "GET" && /^\/gh\/[A-Za-z0-9-]+\/?$/.test(p)) { const hero = url.searchParams.get("hero") === "sample"; FUNNEL.track(req, "preview", hero ? "hero=sample" : undefined);
+        if (hero && !memberOf(req)) res.setHeader("set-cookie", `cal_hero=sample; Path=/; Max-Age=${7 * 86400}; SameSite=Lax; Secure`); }
       if (req.method === "GET" && /^\/gh\/[A-Za-z0-9-]+\/career$/.test(p)) FUNNEL.track(req, "career");
       if (req.method === "GET" && /^\/gh\/[A-Za-z0-9-]+\/career$/.test(p) && url.searchParams.get("s") === "1") FUNNEL.track(req, "career-shared");
       if ((p === "/gh" || p.startsWith("/gh/")) && await GHP.route(req, res, url, p)) return;
@@ -2949,7 +2985,26 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
           FUNNEL.track(req, "badge_visit", h); JOIN?.record(req, "badge", "visit");
           if (!me) hd["set-cookie"] = `cal_tp=badge; Path=/; Max-Age=${30 * 86400}; SameSite=Lax; Secure`;
         }
+        // sample city hero (conv-caldera-sample-city-hero): a tap on the homepage tile; not a touchpoint (the hero has no join button)
+        if (url.searchParams.get("tp") === "hero" && req.method === "GET" && !own) FUNNEL.track(req, "cal_sample_city_tap", h);
         res.writeHead(302, hd); return res.end(); } }
+      // invite landing (vir-cal-invite-landing-join, 12-06): /i/<handle>[?via=colleague]: the inviter's city card and a one-tap join that keeps
+      // the invite (cal_tp + cal_inv) through every door; events cal_invite_land_view, gate tp=invite|colleague ev=visit
+      { const il = p.match(/^\/i\/([a-z0-9-]{1,40})\/?$/); if ((req.method === "GET" || req.method === "HEAD") && il) {
+        const al = byHandle(il[1]) ? null : aliasOf(il[1]), pr = byHandle(il[1]) || (al ? profile(al.id) : null);
+        const via = url.searchParams.get("via") === "colleague" ? "colleague" : "", tp = via || "invite";
+        if (!pr?.handle || !listed(pr)) { res.writeHead(302, { location: `/join?tp=${tp}`, "cache-control": "no-store" }); return res.end(); }
+        const me = memberOf(req);
+        if (me) { res.writeHead(302, { location: `/@${pr.handle}/`, "cache-control": "no-store" }); return res.end(); }
+        const cp = CITY_PREF.get(pr.id), v = { handle: pr.handle as string, name: pr.name || null, avatar: avatarOf(pr.id), city: cp.on ? cp.place : "", via: via as "colleague" | "", google: !!EMP?.googleOn() };
+        const hd: Record<string, any> = { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex", "referrer-policy": "strict-origin-when-cross-origin" };
+        if (req.method === "GET") { FUNNEL.track(req, "cal_invite_land_view", pr.handle + (via ? ":colleague" : "")); JOIN?.record(req, tp, "visit");
+          hd["set-cookie"] = [`cal_tp=${tp}; Path=/; Max-Age=${30 * 86400}; SameSite=Lax; Secure`, `cal_inv=${pr.handle}; Path=/; Max-Age=${30 * 86400}; HttpOnly; SameSite=Lax; Secure`]; }
+        const e2 = (x: string) => x.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!)), t = e2(inviteTitle(v)), img = `${PUB()}/@${pr.handle}/card.png`;
+        res.writeHead(200, hd);
+        return res.end(navify(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>${t}</title><meta name="robots" content="noindex">`
+          + `<meta property="og:title" content="${t}"><meta property="og:description" content="Their GitHub work as a living city. Join and build yours."><meta property="og:image" content="${e2(img)}"><meta name="twitter:card" content="summary_large_image">`
+          + `<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap"></head><body style="margin:0;background:#15141A">${inviteLanding(v)}</body></html>`)); } }
       if (req.method === "POST" && p === "/v1/badge/ev") {   // the owner's copy box: one "copy" per page; members only
         let s0 = ""; for await (const x of req) { s0 += x; if (s0.length > 200) break; }
         // the profile page may be sandboxed (Origin null, no cookie): the box sends its handle; only real handles count
@@ -3006,14 +3061,16 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
           const ext = path.extname(file).toLowerCase();
           if (ext === ".html" && rel === "index.html" && p === "/") {   // homepage message A/B (hometest.ts); crawlers get control
             const v = FUNNEL.vid(req), arm = v ? homeArm(v) : "a", page = fs.readFileSync(file, "utf8");
-            const b = armHome(page, arm);
+            let hs: HeroPick | null = null; const page0 = v ? (() => { try { hs = heroPick(heroCands(), v + funnelDay()); return heroSwap(page, hs); } catch (e: any) { console.error("hero", e?.message); return page; } })() : page;
+            const b = armHome(page0, arm);
+            if (v && hs && page0 !== page) FUNNEL.track(req, "cal_sample_city_view", (hs as HeroPick).handle);
             if (v) FUNNEL.track(req, (b ? "h2-" + arm : "h2-a") as any, HOME_TEST);
             const pb = v && primaryArm(v) === "b" ? primaryHome(b || page) : null;
             if (v) FUNNEL.track(req, pb ? "pb-b" : "pb-a", PRIMARY_TEST);
             // the same view counted only when a person opened it (Sec-Fetch-User ?1): read pb1 on these (Growth Conversion 11-03)
             if (v && humanClick(req)) FUNNEL.track(req, pb ? "pb-b-h" : "pb-a-h", PRIMARY_TEST);
             res.writeHead(200, { "content-type": MIME[ext] || "text/html; charset=utf-8", "cache-control": "private, max-age=0", "content-security-policy": SITE_CSP });
-            return res.end(withLive(pb || b || page));
+            return res.end(withLive(pb || b || page0));
           }
           res.writeHead(200, { "content-type": MIME[ext] || (ext === ".zip" ? "application/zip" : "application/octet-stream"), "cache-control": "public, max-age=600", ...(ext === ".html" ? { "content-security-policy": SITE_CSP } : {}) });
           if (ext === ".html") return res.end(withLive(fs.readFileSync(file, "utf8")));   // whole, so off-site links get their new-window rewrite
@@ -3602,7 +3659,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
       if (req.method === "GET" && m) {
         if (authed(req) !== m[1]) return json(res, 401, { error: "sign in as this profile" });
         const pr = profile(m[1]); if (!pr?.handle) return json(res, 404, { error: "publish your profile first" });
-        const link = `${PUB()}/?invite=${encodeURIComponent(pr.handle)}`;
+        const link = `${PUB()}/i/${encodeURIComponent(pr.handle)}`;
         return json(res, 200, { people: await githubPeople(m[1]), inviteLink: link, invitesLeft: Math.max(0, mail.inviteCap - mail.invitesToday(m[1])),
           message: `I'm on Caldera, a social network for GitHub and Obsidian (my repos are a little city). Join me: ${link}` });
       }

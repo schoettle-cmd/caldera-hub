@@ -258,7 +258,7 @@ ${tail}`}`;
     if (p === "/gh/assets/profile.css") { send(res, 200, "text/css; charset=utf-8", PROFILE_CSS, "public, max-age=3600"); return true; }
     if (p === "/gh" || p === "/gh/") {
       const u = String(url.searchParams.get("u") || "").trim().replace(/^@/, "").replace(/^https?:\/\/(www\.)?github\.com\//i, "").replace(/\/.*$/, "");
-      if (u) { res.writeHead(302, { location: LOGIN_RX.test(u) ? `/gh/${u}` : "/gh" }); res.end(); return true; }
+      if (u) { res.writeHead(302, { location: LOGIN_RX.test(u) ? `/gh/${u}${url.searchParams.get("hero") === "sample" ? "?hero=sample" : ""}` : "/gh" }); res.end(); return true; }
       send(res, 200, "text/html; charset=utf-8", landing(), "public, max-age=300", { "content-security-policy": CSP }); return true;
     }
     const m = p.match(/^\/gh\/([^/]+)(\/badge\.svg|\/card\.png|\/career|\/skyline\.svg|\/)?$/); if (!m) return false;

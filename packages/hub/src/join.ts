@@ -15,7 +15,7 @@ import { BOT_UA, funnelDay } from "./funnel";
 
 /** every touchpoint we place; anything else is ignored */
 export const TOUCHPOINTS = ["header", "home-designer", "home-business", "home", "profile-blur", "follow", "message", "kudos", "comment", "reply", "help", "post", "join",
-  "gift", "invite", "people-blur", "bar-feed", "bar-people", "bar-world", "bar-city", "bar-gardens", "bar-group", "world-card", "people-cta", "link-messages", "link-install", "link-github", "messages", "signin-page", "battle", "replay_end", "city-page", "world", "badge", "direct"] as const;   // battle: the home battle block; replay_end: the end of the battle replay (11-27); world: /world itself (visit = a signed-out page view, the base for its join rate, 12-03)
+  "gift", "invite", "people-blur", "bar-feed", "bar-people", "bar-world", "bar-city", "bar-gardens", "bar-group", "world-card", "people-cta", "link-messages", "link-install", "link-github", "messages", "signin-page", "battle", "replay_end", "colleague", "profile-page", "city-page", "world", "badge", "direct"] as const;   // battle: the home battle block; replay_end: the end of the battle replay (11-27); world: /world itself (visit = a signed-out page view, the base for its join rate, 12-03)
 export const okTp = (v: unknown) => (TOUCHPOINTS as readonly string[]).includes(String(v)) ? String(v) : "";
 export const EVENTS = ["shown", "click", "door", "signup", "visit"] as const;   // visit: counted by the server only (never from /v1/gate/ev)
 export type Door = "google" | "code" | "obsidian" | "designer" | "business" | "email";
@@ -73,7 +73,15 @@ export function joinModule(c: JoinCtx) {
   }
   const cookieTp = (req: http.IncomingMessage) => okTp((String(req.headers.cookie || "").match(/(?:^|;\s*)cal_tp=([a-z0-9_-]+)/) || [])[1]);
   /** a new profile was created: credit the touchpoint that brought them (or "direct") */
-  function signup(req: http.IncomingMessage) { record(req, cookieTp(req) || "direct", "signup"); }
+  function signup(req: http.IncomingMessage) {
+    // a sign-up from an invite link (cal_inv, set by /auth/github?invite= or the invite landing) counts as tp=invite even when the
+    // way in skipped /join (the gate on member pages goes straight to GitHub): before 12-06 these were all "direct"
+    const inv = /(?:^|;\s*)cal_inv=[a-z0-9-]+/.test(String(req.headers.cookie || "")), tp = cookieTp(req) || (inv ? "invite" : "direct");
+    record(req, tp, "signup");
+    if (tp === "invite" || tp === "colleague" || (inv && tp !== "profile-page")) c.track?.(req, "cal_invite_signup", tp);
+    if (tp === "colleague") c.track?.(req, "colleague_join");
+    if (tp === "profile-page") c.track?.(req, "join_from_profile");
+  }
 
   /** per touchpoint, last `days` days: unique visitors shown / clicked / picked a door / signed up */
   function report(days = 7) {
@@ -151,8 +159,12 @@ ${door("business", "I build companies", "Your companies become your city. Show w
       const door = String(url.searchParams.get("door") || "") as Door, tp = okTp(url.searchParams.get("tp")) || cookieTp(req) || "direct", from = okHandle(url.searchParams.get("from"));
       const to = door === "google" ? `/auth/google${(() => { const t = String(url.searchParams.get("type") || ""), qs = [["designer", "business"].includes(t) ? `type=${t}` : "", from ? `invite=${from}` : ""].filter(Boolean).join("&"); return qs ? "?" + qs : ""; })()}` : door === "code" ? `/auth/github${from ? `?invite=${from}` : ""}` : door === "obsidian" ? `/${from ? `?invite=${from}` : ""}#obsidian`
         : door === "designer" ? `/join/designer${from ? `?invite=${from}` : ""}` : door === "business" ? `/join/business${from ? `?invite=${from}` : ""}` : door === "email" ? `/join/developer${from ? `?invite=${from}` : ""}` : "/join";
-      if (["google", "code", "obsidian", "designer", "business", "email"].includes(door)) { record(req, tp, "door"); c.track?.(req, "door-" + door); }
-      res.writeHead(302, { location: to, "cache-control": "no-store" }); res.end(); return true;
+      const hd: Record<string, any> = { location: to, "cache-control": "no-store" };
+      if (["google", "code", "obsidian", "designer", "business", "email"].includes(door)) { record(req, tp, "door"); c.track?.(req, "door-" + door);
+        // invite landing (vir-cal-invite-landing-join) and public profile (caldera-public-profile-pages): the tap, and the tag kept to the sign-up
+        if (tp === "invite" || tp === "colleague") c.track?.(req, "cal_invite_join_click", tp); else if (tp === "profile-page") c.track?.(req, "public_profile_join_click", okHandle(url.searchParams.get("pp")));
+        if ((tp === "invite" || tp === "colleague" || tp === "profile-page") && !c.memberOf(req)) hd["set-cookie"] = [`${TP_COOKIE}=${tp}; Path=/; Max-Age=${30 * 86400}; SameSite=Lax; Secure`, ...(from && tp !== "profile-page" ? [`cal_inv=${from}; Path=/; Max-Age=${30 * 86400}; HttpOnly; SameSite=Lax; Secure`] : [])]; }
+      res.writeHead(302, hd); res.end(); return true;
     }
     // touchpoint events from pages (gate shown): "tp:ev", any origin (hosted pages are sandboxed: Origin null), no cookie
     if (p === "/v1/gate/ev" && req.method === "POST") {
