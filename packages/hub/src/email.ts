@@ -645,6 +645,18 @@ ${tiles}<tr><td class="cd-pad" style="padding:16px 20px 0">${H.join("\n")}</td><
     return true;
   }
 
+  /** the 48-hour unread ping (ret-caldera-say-hi-reply-ping): confirmed Caldera addresses only, never a suppressed one */
+  async function messagePing(owner: string, a: { handle: string; name: string; preview: string; url: string; off: string }): Promise<boolean> {
+    const r = row(owner), to = r && r.confirmed ? addr(r) : "";
+    if (!to || suppressed(to)) return false;
+    const who = a.name && a.name !== a.handle ? a.name : `@${a.handle}`, what = `${who} said hi`;
+    await send({ to, src: "email-message-ping", subject: ascii(`${what} on Caldera`),
+      html: shell(esc(what), `<p style="margin:0 0 6px;color:#55525E">Their message is still waiting for you:</p><p style="margin:0 0 14px;padding:12px 14px;border-left:3px solid #6E4FE0;background:#F7F5FC;color:#24222B">${esc(a.preview)}</p><p style="margin:18px 0"><a href="${esc(a.url)}" style="display:inline-block;padding:11px 20px;border-radius:999px;background:#6E4FE0;color:#fff;text-decoration:none;font-weight:600">Reply to @${esc(a.handle)}</a></p><p style="color:#8A8794;font-size:12.5px;margin:0">This is the only reminder for this message. Replying to this email doesn't reach @${esc(a.handle)}. <a href="${esc(a.off)}" style="color:#8A8794">Stop emails about messages</a> (one click).</p>`),
+      text: ascii(`${what} on Caldera. Their message is still waiting for you:\n\n"${a.preview}"\n\nReply to @${a.handle}: ${a.url}\n\nThis is the only reminder for this message. Replying to this email doesn't reach @${a.handle}.\n--\nStop emails about messages: ${a.off}\nCaldera is run by ${POSTAL}. Privacy: ${hub}/privacy`),
+      headers: { "List-Unsubscribe": `<${a.off}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } });
+    return true;
+  }
+
   // ---- one reconnect email when a member's GitHub sign-in died (their city stopped updating). To their confirmed summary
   // address, else their GitHub-verified one; never to a suppressed address. Its unsubscribe link suppresses the address
   // (same one-click route as invites). Composed separately so the exact email can be previewed before it is turned on.
@@ -670,5 +682,5 @@ ${tiles}<tr><td class="cd-pad" style="padding:16px 20px 0">${H.join("\n")}</td><
     if (!m.to || suppressed(m.to)) return false;
     await send({ to: m.to, subject: ascii(m.subject), html: shell(esc(m.title), m.html), text: ascii(/450 S Melrose/.test(m.text) ? m.text : `${m.text}\n\n--\nCaldera is run by ${POSTAL}. Privacy: ${hub}/privacy`), headers: m.headers, src: m.src }); return true;
   }
-  return { sendRaw: (m: Mail) => send(m), /** the one-click unsubscribe-from-all link for a member (null: no email row) */ unsubUrlOf: (owner: string) => { const r = row(owner); return r ? unsubUrl(r.token) : null; }, learnClick, learnGoal, learnPending, reconnectCompose, reconnectTo: (owner: string) => !!reconnectTo(owner), sendReconnect, note, subscribe, confirm, messageAlert, unsubToken, unsubscribe, status, runDigest, schedule, page, compose, isActive: (d: DigestData) => rank.active(d), hashOf, suggest, suggestion, promptFor, dismissPrompt, matches, hasConfirmed, sendSignin, sendInvite, inviteBlock, inviteUnsub, invitesToday: (inviter: string) => (q("SELECT COUNT(*) n FROM invites_sent WHERE inviter=? AND ts > ?").get(inviter, new Date(Date.now() - DAY).toISOString()) as any).n as number, inviteCap: INVITES_PER_DAY };
+  return { messagePing, sendRaw: (m: Mail) => send(m), /** the one-click unsubscribe-from-all link for a member (null: no email row) */ unsubUrlOf: (owner: string) => { const r = row(owner); return r ? unsubUrl(r.token) : null; }, learnClick, learnGoal, learnPending, reconnectCompose, reconnectTo: (owner: string) => !!reconnectTo(owner), sendReconnect, note, subscribe, confirm, messageAlert, unsubToken, unsubscribe, status, runDigest, schedule, page, compose, isActive: (d: DigestData) => rank.active(d), hashOf, suggest, suggestion, promptFor, dismissPrompt, matches, hasConfirmed, sendSignin, sendInvite, inviteBlock, inviteUnsub, invitesToday: (inviter: string) => (q("SELECT COUNT(*) n FROM invites_sent WHERE inviter=? AND ts > ?").get(inviter, new Date(Date.now() - DAY).toISOString()) as any).n as number, inviteCap: INVITES_PER_DAY };
 }

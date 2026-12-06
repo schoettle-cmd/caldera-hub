@@ -2760,6 +2760,9 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
     notify: (to, a) => { alerts.post({ title: a.title, body: a.body, ctaLabel: a.ctaLabel, ctaUrl: a.ctaUrl, target: to, key: a.key, by: "messages" }); },
     // a new message emails the recipient (summary address, else their GitHub-verified one) when email is set up on this hub
     mailAlert: (opts.email?.send || opts.email?.resendKey) ? (to, a) => mail.messageAlert(to, a) : undefined,
+    mailPing: (opts.email?.send || opts.email?.resendKey) ? (to, a) => mail.messagePing(to, a) : undefined,
+    onPing: owner => upCount(owner, "ret_cal_unread_ping", ""),
+    noPing: sender => !!opts.founder && profile(sender)?.handle === String(opts.founder).toLowerCase(),
     sign: (s: string) => crypto.createHmac("sha256", PRIV_KEY).update(s).digest("hex") });
   // Groups under Messages: a few hub-wide topics the founder sets; members post and reply in threads (badge only, no email)
   CHAT = chat({ q, now, profile, byHandle, body, modOf, memberOf, sameOrigin, readBody, json, tooMany, founder: opts.founder ? opts.founder.toLowerCase() : null,
@@ -2965,6 +2968,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
         const b = await readBody(req).catch(() => ({}));
         return json(res, 200, { results: GUIDE.backfill(!!b?.dry) });
       }
+      if (req.method === "GET" && url.searchParams.get("src") === "email-message-ping" && /^\/messages\/@/.test(p)) FUNNEL.track(req, "ret_cal_unread_ping_open", "");   // the ping's Reply tap
       if (/^\/(messages(\/|$)|v1\/messages\/)/.test(p) && await MSG!.route(req, res, url, p)) return;
       if (/^\/(me\/building\/?|v1\/tags|v1\/people\/[a-z0-9-]+\/similar-stack$|v1\/intro\/|v1\/me\/intro-state|v1\/owner\/cal:[^/]+\/intros)/.test(p) && await B.route(req, res, url, p)) return;
 

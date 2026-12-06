@@ -288,3 +288,35 @@ test("a message email that fails (Resend 429) is retried on a later sweep instea
     assert.equal(await hub.messages.sweepAlerts(0), 0, "and only once");
   } finally { Date.now = realNow; hub.server.close(); }
 });
+
+test("48-hour unread ping (ret-caldera-say-hi-reply-ping): once per thread, confirmed address only, not when off, event logged", async () => {
+  const d = __mkdtemp(path.join(os.tmpdir(), "caldera-msgping-")); const sent = [];
+  const hub = createHub({ dataDir: d, publicUrl: "http://hub.test", limits: { newProfilesPerDay: 100 }, email: { send: async m => { sent.push(m); } } });
+  const base = "http://127.0.0.1:" + await hub.listen(0);
+  try {
+    const post = (p, body) => fetch(base + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const ids = { ana: C.newIdentity(), bo: C.newIdentity(), cy: C.newIdentity() };
+    for (const [h, id] of Object.entries(ids)) await post(`/v1/profiles/${id.id}/bundle`, { manifest: C.sign(id, "profile.manifest", { name: h.toUpperCase(), handle: h, boxKey: id.boxPublic }), files: { "index.html": Buffer.from(`<html><head></head><body><h1 class="title">${h}</h1></body></html>`).toString("base64") } });
+    hub.db.prepare("UPDATE profiles SET created=?").run("2026-01-01T00:00:00.000Z");
+    const A = ids.ana.id, B = ids.bo.id, Y = ids.cy.id;
+    for (const [x, y] of [[A, B], [B, A], [A, Y], [Y, A]]) hub.db.prepare("INSERT OR IGNORE INTO friends (a, b, ts) VALUES (?,?,?)").run(x, y, new Date().toISOString());
+    await hub.mail.subscribe(A, "ana@realmail.dev"); hub.db.prepare("UPDATE email_subs SET confirmed=1 WHERE owner=?").run(A);
+    hub.mail.suggest(Y, "cy@realmail.dev", true, "github");   // GitHub address only: no ping
+    hub.messages.send(B, "ana", "Coffee Thursday?"); hub.messages.send(A, "cy", "hey cy");
+    const old = new Date(Date.now() - 3 * 86400_000).toISOString(); hub.db.prepare("UPDATE msg_messages SET ts=?").run(old);
+    sent.length = 0;
+    assert.equal(await hub.messages.sweepPings(), 1);
+    assert.equal(sent.length, 1); assert.equal(sent[0].to, "ana@realmail.dev"); assert.match(sent[0].subject, /^BO said hi on Caldera$/);
+    assert.match(sent[0].text, /Coffee Thursday\?/); assert.match(sent[0].text, /messages\/@bo\?src=email-message-ping/); assert.ok(sent[0].headers["List-Unsubscribe"]);
+    assert.equal(await hub.messages.sweepPings(), 0, "once per thread");
+    assert.equal(hub.db.prepare("SELECT COUNT(*) n FROM funnel_events WHERE step='ret_cal_unread_ping'").get().n, 1);
+    // too fresh, then off
+    hub.db.prepare("DELETE FROM msg_pinged").run(); hub.db.prepare("UPDATE msg_messages SET ts=?").run(new Date().toISOString());
+    assert.equal(await hub.messages.sweepPings(), 0, "under 48 hours");
+    hub.db.prepare("UPDATE msg_messages SET ts=?").run(old); hub.messages.setEmail(A, false);
+    assert.equal(await hub.messages.sweepPings(), 0, "message emails off");
+    const r = await fetch(base + "/messages/@bo?src=email-message-ping", { headers: { "user-agent": "Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15", "sec-fetch-mode": "navigate" }, redirect: "manual" });
+    assert.ok(r.status < 500);
+    assert.equal(hub.db.prepare("SELECT COUNT(*) n FROM funnel_events WHERE step='ret_cal_unread_ping_open'").get().n, 1);
+  } finally { hub.server.close(); }
+});

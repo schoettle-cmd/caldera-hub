@@ -42,6 +42,10 @@ export interface MsgCtx {
   /** email a member about new messages (false: no address on file); `sign` makes the one-click "stop these emails" link */
   mailAlert?: (owner: string, a: { handle: string; name: string; preview: string; count: number; request: boolean; url: string; off: string }) => Promise<boolean>;
   sign?: (s: string) => string;
+  /** the 48-hour unread ping (engine action ret-caldera-say-hi-reply-ping, 12-06): one mail per thread; false = not sent */
+  mailPing?: (owner: string, a: { handle: string; name: string; preview: string; url: string; off: string }) => Promise<boolean>;
+  /** a ping went out (event ret_cal_unread_ping) */ onPing?: (owner: string) => void;
+  /** senders never pinged about (the founder's setup-guide DMs) */ noPing?: (sender: string) => boolean;
   /** after a member message is accepted (send() 200): src is the client tag ("sayhi" from the home card), "" otherwise */
   onSent?: (req: http.IncomingMessage, from: string, toHandle: string, src: string, state: string) => void;
 }
@@ -58,6 +62,7 @@ export function messages(c: MsgCtx) {
   q(`CREATE TABLE IF NOT EXISTS msg_prefs (owner TEXT PRIMARY KEY, email_off INTEGER)`).run();
   q(`CREATE TABLE IF NOT EXISTS msg_bans (member TEXT PRIMARY KEY, reason TEXT, ts TEXT)`).run();
   q(`CREATE TABLE IF NOT EXISTS msg_emailed (owner TEXT, sender TEXT, ts TEXT, PRIMARY KEY (owner, sender))`).run();
+  q(`CREATE TABLE IF NOT EXISTS msg_pinged (thread TEXT PRIMARY KEY, owner TEXT, ts TEXT)`).run();   // 48-hour unread ping: once per thread
   const hub = c.hub.replace(/\/$/, "");
   const pair = (x: string, y: string): [string, string] => x < y ? [x, y] : [y, x];
   const sentenceOf = (row: any): string => { try { const f = JSON.parse(row.fields || "{}"); return String(f.text || f.what || f.name || f.topic || "").trim(); } catch { return ""; } };
@@ -241,6 +246,30 @@ export function messages(c: MsgCtx) {
   }
   if (c.mailAlert) { const t = setInterval(() => { sweepAlerts().catch(e => console.error("message email", e?.message)); }, 30_000); t.unref?.(); }
 
+  // ---------------------------------------------------------------- the 48-hour unread ping (ret-caldera-say-hi-reply-ping)
+  // A message still unread 48 hours (up to 7 days) after it landed: the recipient gets one more mail, once per thread ever,
+  // only to a confirmed Caldera email address (mailPing checks), never when message emails are off, the thread is ignored
+  // or the sender is blocked. At most 50 a run. Event ret_cal_unread_ping per mail sent.
+  async function sweepPings(nowMs = Date.now()): Promise<number> {
+    if (!c.mailPing) return 0; let sent = 0;
+    const rows = q(`SELECT t.id thread, t.a, t.b, t.status, m.sender, m.body, m.ts FROM msg_messages m JOIN msg_threads t ON t.id=m.thread
+      WHERE m.read_at IS NULL AND m.ts > ? AND m.ts <= ? AND t.status != 'ignored' AND NOT EXISTS (SELECT 1 FROM msg_pinged p WHERE p.thread=t.id) ORDER BY m.ts DESC`)
+      .all(new Date(nowMs - 7 * DAY).toISOString(), new Date(nowMs - 2 * DAY).toISOString()) as any[];
+    const seen = new Set<string>();
+    for (const r of rows) {
+      if (sent >= 50) break; if (seen.has(r.thread)) continue; seen.add(r.thread);
+      const owner = r.a === r.sender ? r.b : r.a;
+      if (emailOff(owner) || blocked(owner, r.sender) || c.noPing?.(r.sender)) continue;
+      const pr = c.profile(r.sender), mine = c.profile(owner); if (!usable(pr) || !usable(mine)) continue;
+      q("INSERT OR IGNORE INTO msg_pinged VALUES (?,?,?)").run(r.thread, owner, new Date(nowMs).toISOString());   // before sending: never twice
+      const text = open(r.body).replace(/\s+/g, " ").trim();
+      try { if (await c.mailPing(owner, { handle: pr.handle, name: pr.name || pr.handle, preview: text.length > 200 ? text.slice(0, 199) + "\u2026" : text, url: `${hub}/messages/@${pr.handle}`, off: offUrl(owner) })) { sent++; c.onPing?.(owner); } }
+      catch (e: any) { console.error("message ping", e?.message); }
+    }
+    return sent;
+  }
+  if (c.mailPing) { const t = setInterval(() => { sweepPings().catch(e => console.error("message ping", e?.message)); }, 60 * 60_000); t.unref?.(); }
+
   /** an account is deleted: its messages and blocks go; the other side keeps the thread, shown as "Deleted user" */
   function erase(id: string) {
     q("DELETE FROM msg_emailed WHERE owner=? OR sender=?").run(id, id);
@@ -395,7 +424,7 @@ export function messages(c: MsgCtx) {
     return `<a class="cb-msgs" href="${hub}/messages" aria-label="Messages${n ? `, ${n} unread` : ""}" title="Messages" style="position:relative;display:inline-flex;align-items:center;justify-content:center;width:32px;height:30px;border-radius:999px;color:#D6D6DC;text-decoration:none"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>${n ? `<span style="position:absolute;top:-2px;right:-2px;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:999px;background:var(--danger,#F0716A);color:#fff;font:600 10.5px/16px 'IBM Plex Sans',Arial,sans-serif;text-align:center">${n > 9 ? "9+" : n}</span>` : ""}</a>`;
   }
   const ui = { shell, page, listHead, avatarHtml, ago };
-  return { route, send, system, decide, inbox, thread, unreadFor, digestFor, erase, admin, iconFor, setEmail, sweepAlerts, ui, setGroups: (f: (me: string) => number) => { groupsUnread = f; } };
+  return { route, send, system, decide, inbox, thread, unreadFor, digestFor, erase, admin, iconFor, setEmail, sweepAlerts, sweepPings, ui, setGroups: (f: (me: string) => number) => { groupsUnread = f; } };
 }
 
 // ---------------------------------------------------------------------------------------------------- page styles + script
