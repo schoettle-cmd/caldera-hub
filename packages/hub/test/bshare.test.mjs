@@ -82,3 +82,14 @@ test("over HTTP: owner box, landing tag for all, picture for public towers only,
   const ck = String(j.headers.get("set-cookie") || "");
   assert.match(ck, /cal_tp=bshare/); assert.ok(!/cal_inv=/.test(ck), "no referral, no giver reward");
 });
+
+test("event beacons from sandboxed pages (Sec-Fetch-Mode no-cors POST) are counted; no-cors GETs are not", async () => {
+  const H = { "user-agent": "Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15", "sec-fetch-mode": "no-cors", "sec-fetch-site": "cross-site", origin: "null" };
+  const before = hub.db.prepare("SELECT COUNT(*) n FROM funnel_events WHERE step IN ('badge_copy','cal_bld_share')").get().n;
+  await fetch(base + "/v1/badge/ev", { method: "POST", headers: H, body: JSON.stringify({ ev: "copy", h: "ana" }) });
+  await fetch(base + "/v1/bshare/ev", { method: "POST", headers: { ...H, "user-agent": H["user-agent"] + " x" }, body: JSON.stringify({ ev: "bshare_download", h: "ana" }) });
+  assert.equal(hub.db.prepare("SELECT COUNT(*) n FROM funnel_events WHERE step IN ('badge_copy','cal_bld_share')").get().n, before + 2);
+  const { looksAutomated } = await import("data:text/javascript;base64," + Buffer.from((await build({ entryPoints: [new URL("../src/funnel.ts", import.meta.url).pathname], bundle: true, platform: "node", format: "esm", packages: "external", write: false })).outputFiles[0].text).toString("base64"));
+  assert.equal(looksAutomated({ method: "GET", headers: { "user-agent": H["user-agent"], "sec-fetch-mode": "no-cors" } }), true);
+  assert.equal(looksAutomated({ method: "POST", headers: { "user-agent": H["user-agent"], "sec-fetch-mode": "no-cors" } }), false);
+});

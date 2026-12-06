@@ -22,7 +22,9 @@ export const BOT_UA = /^\\x22|^"|iPhone OS 13_2_3 like|bot|crawl|spider|slurp|pr
 export function looksAutomated(req: http.IncomingMessage): boolean {
   const ua = String(req.headers["user-agent"] || ""); if (!ua || BOT_UA.test(ua)) return true;
   const mode = req.headers["sec-fetch-mode"];
-  if (mode && mode !== "navigate" && mode !== "cors" && mode !== "same-origin") return true;
+  // a no-cors POST is our own event beacon from a sandboxed page (badge copy box, Share my building, follow strip):
+  // sandboxed pages have an opaque origin, so their fetch/sendBeacon goes out as no-cors. No-cors GETs (images, prefetch) stay out.
+  if (mode && mode !== "navigate" && mode !== "cors" && mode !== "same-origin" && !(mode === "no-cors" && req.method === "POST")) return true;
   if (!mode) {
     const ch = /Chrome\/(\d+)/.exec(ua), ff = /Firefox\/(\d+)/.exec(ua);
     if ((ch && +ch[1] >= 90 && !/Edge\/|OPR\/|SamsungBrowser|Electron/.test(ua)) || (ff && +ff[1] >= 95)) return true;
