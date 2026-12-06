@@ -8,7 +8,7 @@ import { connectSourceCard } from "./homeconnect.js";
 import { peopleCard, pickPeople } from "./homepeople.js";
 import { iaCard, iaNote, type IaState } from "./homeintro.js";
 import { p3Card, p3Chips, p3Parse, p3Prefill } from "./homeprofile3.js";
-import { meetupStore } from "./meetups.js";
+import { meetupStore, muSection } from "./meetups.js";
 import { cySlug, cyCities, cyRef, cyMain, cyHead, type CyMember } from "./citypage.js";
 import { orpheusHomeCard, orpheusCardDue } from "./homeorpheus.js";
 import { sinceStrip, sinceTarget, type SinceData, type SincePerson } from "./homesince.js";
@@ -2990,6 +2990,14 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
         let wpo = wp; const wme = embed ? null : memberOf(req);
         if (wme) try { const since = memberSession(req, wme); if (since != null) { const rows = followedSince(wme, since), st = followStrip(rows, since);
           if (st.html) { wpo = wpo.replace('<div class="w-maps">', () => st.html + '<div class="w-maps">'); FUNNEL.track(req, "follow_strip_view", st.detail); } } } catch (e: any) { console.error("follow strip", e?.message); }
+        // Meetups (meetups.ts, caldera-meetup-posts): signed-in members, plain world view, before the extras
+        if (wme && url.searchParams.get("view") !== "battle" && wpo.includes('<section class="w-extras"')) try {
+          const place = CITY_PREF.get(wme).place, slug = place ? cySlug(place) : "";
+          const rows = MEET.list(wme, slug).map(r => { const pr = profile(r.owner), j = pr ? jpPerson(pr) : null;
+            return pr?.handle ? { ...r, poster: { handle: pr.handle, avatar: j?.avatar || null }, who: r.mine ? MEET.who(r.id, wme).map(id => profile(id)?.handle).filter(Boolean) as string[] : undefined } : null; }).filter(Boolean) as any[];
+          const err = String(url.searchParams.get("mu") || ""), html = muSection({ city: place, slug, rows, hasOpen: MEET.openOf(wme) != null, err: /^(empty|long|open|gone)$/.test(err) ? err : "" });
+          wpo = wpo.replace('<section class="w-extras"', () => html + '<section class="w-extras"'); FUNNEL.track(req, "meetup_view", String(rows.length));
+        } catch (e: any) { console.error("meetups", e?.message); }
         // "Invite one person you work with" (colleaguecard.ts, caldera-bring-a-colleague): members with a full profile, plain world view, until closed
         if (wme && url.searchParams.get("view") !== "battle") try { const mp = profile(wme);
           if (mp?.handle && listed(mp) && String(mp.name || "").trim() && String(mp.headline || "").trim() && cityOf(mp.handle)?.buildings && !(q("SELECT closed FROM colleague_card WHERE profile_id=?").get(wme) as any)?.closed) {
@@ -3064,7 +3072,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
         const back = (o: any, err = "") => js ? json(res, err ? 400 : 200, err ? { ok: false, error: err } : { ok: true, ...o }) : (res.writeHead(303, { location: "/world" + (err ? "?mu=" + err : "") + "#mu", "cache-control": "no-store" }), res.end());
         if (!me) return js ? json(res, 401, { ok: false, error: "signin" }) : (res.writeHead(303, { location: "/signin?back=%2Fworld" }), res.end());
         const m = p.match(/^\/v1\/meetups\/(\d+)\/(in|close)$/);
-        if (m && m[2] === "in") { const r = MEET.toggle(Number(m[1]), me); if (r === null) return back({}, "gone"); if (r) FUNNEL.track(req, "meetup_join", m[1]); return back({ in: r }); }
+        if (m && m[2] === "in") { const r = MEET.toggle(Number(m[1]), me); if (r === null) return back({}, "gone"); if (r) FUNNEL.track(req, "meetup_join", m[1]); return back({ in: r, count: MEET.count(Number(m[1])) }); }
         if (m) return MEET.close(Number(m[1]), me) ? back({ closed: true }) : back({}, "gone");
         let raw = ""; for await (const c of req) { raw += c; if (raw.length > 2000) break; }
         const text = /json/.test(String(req.headers["content-type"] || "")) ? (() => { try { return JSON.parse(raw).text; } catch { return ""; } })() : new URLSearchParams(raw).get("text");
