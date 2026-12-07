@@ -31,12 +31,20 @@ export function daytime(t: number, tz?: string | null): boolean {
   return h >= 9 && h < 20;
 }
 
+export type Kind = "nb" | "msg";
+const nbWords = (h: string) => ({ title: "Someone moved in next to you", body: `@${h} just built a city beside yours. Come see.`, url: `/@${h}/city.html?src=npush` });
+
 export function pushModule(c: PushCtx) {
   const { q } = c, now = () => (c.now ? c.now() : Date.now()), F = c.fetch || fetch;
   q("CREATE TABLE IF NOT EXISTS push_subs (endpoint TEXT PRIMARY KEY, owner TEXT, p256dh TEXT, auth TEXT, ts TEXT)").run();
   q("CREATE INDEX IF NOT EXISTS push_subs_owner ON push_subs(owner)").run();
   try { q("ALTER TABLE push_subs ADD COLUMN tz TEXT").run(); } catch { /* already there */ }
   q("CREATE TABLE IF NOT EXISTS push_sent (owner TEXT PRIMARY KEY, ts TEXT, neighbour TEXT)").run();
+  // what each member turned on (ret-caldera-web-push-messages, 12-06): nb = neighbour notes, msg = message alerts.
+  // A member with subscriptions and no row here turned on neighbour notes before kinds existed (nb on, msg off).
+  q("CREATE TABLE IF NOT EXISTS push_opt (owner TEXT PRIMARY KEY, nb INTEGER, msg INTEGER)").run();
+  // the words of the last push per member (the push itself is empty; the service worker reads them)
+  q("CREATE TABLE IF NOT EXISTS push_last (owner TEXT PRIMARY KEY, title TEXT, body TEXT, url TEXT, tag TEXT, ts TEXT)").run();
 
   function keys(): { pub: string; priv: crypto.KeyObject } {
     let row = q("SELECT v FROM hub_meta WHERE k='vapid'").get() as any;
@@ -60,19 +68,47 @@ export function pushModule(c: PushCtx) {
   }
 
   const okEndpoint = (u: unknown) => { try { const x = new URL(String(u)); return x.protocol === "https:" && String(u).length < 1000; } catch { return false; } };
-  function subscribe(owner: string, sub: any, tz?: unknown): boolean {
+  const hasSubs = (owner: string) => !!q("SELECT 1 FROM push_subs WHERE owner=?").get(owner);
+  function opt(owner: string): { nb: boolean; msg: boolean } {
+    const r = q("SELECT nb, msg FROM push_opt WHERE owner=?").get(owner) as any;
+    return r ? { nb: !!r.nb, msg: !!r.msg } : { nb: hasSubs(owner), msg: false };
+  }
+  function setOpt(owner: string, kind: Kind, on: boolean) {
+    const o = opt(owner); o[kind] = on;
+    q("INSERT INTO push_opt VALUES (?,?,?) ON CONFLICT(owner) DO UPDATE SET nb=excluded.nb, msg=excluded.msg").run(owner, o.nb ? 1 : 0, o.msg ? 1 : 0);
+  }
+  function subscribe(owner: string, sub: any, tz?: unknown, kind: Kind = "nb"): boolean {
     if (!sub || !okEndpoint(sub.endpoint)) return false;
     const k = sub.keys || {}; if (typeof k.p256dh !== "string" || typeof k.auth !== "string" || k.p256dh.length > 200 || k.auth.length > 100) return false;
-    const had = !!q("SELECT 1 FROM push_subs WHERE owner=?").get(owner);
+    const had = kind === "nb" ? isOn(owner) : msgOn(owner), o0 = opt(owner);
+    if (!q("SELECT 1 FROM push_opt WHERE owner=?").get(owner)) q("INSERT INTO push_opt VALUES (?,?,?)").run(owner, o0.nb ? 1 : 0, 0);
     const z = typeof tz === "string" && /^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){0,2}$/.test(tz) && tz.length < 40 ? tz : null;
     q("INSERT INTO push_subs (endpoint, owner, p256dh, auth, ts, tz) VALUES (?,?,?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET owner=excluded.owner, p256dh=excluded.p256dh, auth=excluded.auth, tz=excluded.tz").run(sub.endpoint, owner, k.p256dh, k.auth, new Date(now()).toISOString(), z);
-    if (!had) c.count(owner, "ret_push_optin", "");
+    setOpt(owner, kind, true);
+    if (!had) c.count(owner, kind === "nb" ? "ret_push_optin" : "ret_cal_push_optin", "");
     return true;
   }
-  function unsubscribe(owner: string, endpoint?: string) {
+  /** turn one kind off; the browser subscriptions go only when nothing is left on */
+  function unsubscribe(owner: string, endpoint?: string, kind: Kind = "nb") {
+    setOpt(owner, kind, false); const o = opt(owner); if (o.nb || o.msg) return;
     if (endpoint) q("DELETE FROM push_subs WHERE owner=? AND endpoint=?").run(owner, endpoint); else q("DELETE FROM push_subs WHERE owner=?").run(owner);
   }
-  const isOn = (owner: string) => !!q("SELECT 1 FROM push_subs WHERE owner=?").get(owner);
+  /** neighbour notes on */
+  function isOn(owner: string) { return hasSubs(owner) && opt(owner).nb; }
+  /** message alerts on */
+  function msgOn(owner: string) { return hasSubs(owner) && opt(owner).msg; }
+  /** an empty push to every browser of the member, after storing its words; dead endpoints go; returns how many took it */
+  async function sendTo(owner: string, w: { title: string; body: string; url: string; tag: string }): Promise<number> {
+    q("INSERT INTO push_last VALUES (?,?,?,?,?,?) ON CONFLICT(owner) DO UPDATE SET title=excluded.title, body=excluded.body, url=excluded.url, tag=excluded.tag, ts=excluded.ts").run(owner, w.title, w.body, w.url, w.tag, new Date(now()).toISOString());
+    let ok = 0;
+    for (const s of q("SELECT endpoint FROM push_subs WHERE owner=?").all(owner) as any[]) {
+      try {
+        const r = await F(s.endpoint, { method: "POST", headers: { TTL: "86400", Urgency: "normal", Authorization: vapid(s.endpoint), "content-length": "0" } });
+        if (r.status === 404 || r.status === 410) q("DELETE FROM push_subs WHERE endpoint=?").run(s.endpoint); else if (r.ok) ok++;
+      } catch { /* the next one tries again */ }
+    }
+    return ok;
+  }
 
   /** the newest member who joined after `since` and sits within NEAR places of `handle` on the map */
   function newNeighbour(handle: string, since: number, order: string[]): string | null {
@@ -91,37 +127,34 @@ export function pushModule(c: PushCtx) {
     if (!owners.length) return 0;
     const order = c.order(); let sent = 0;
     for (const o of owners) { try {
+      if (!opt(o.owner).nb) continue;   // message alerts only
       const me = q("SELECT handle FROM profiles WHERE id=?").get(o.owner) as any; if (!me?.handle) continue;
       const last = q("SELECT ts FROM push_sent WHERE owner=?").get(o.owner) as any, lt = last ? Date.parse(last.ts) : 0;
       if (lt && now() - lt < WEEK) continue;
       if (!daytime(now(), o.tz)) continue;   // notes go out 09:00-20:00 in the member's time (Pacific when unknown)
       const nb = newNeighbour(me.handle, Math.max(lt, Date.parse(o.ts) || 0), order); if (!nb) continue;
       q("INSERT INTO push_sent VALUES (?,?,?) ON CONFLICT(owner) DO UPDATE SET ts=excluded.ts, neighbour=excluded.neighbour").run(o.owner, new Date(now()).toISOString(), nb);
-      let ok = 0;
-      for (const s of q("SELECT endpoint FROM push_subs WHERE owner=?").all(o.owner) as any[]) {
-        try {
-          const r = await F(s.endpoint, { method: "POST", headers: { TTL: "86400", Urgency: "normal", Authorization: vapid(s.endpoint), "content-length": "0" } });
-          if (r.status === 404 || r.status === 410) q("DELETE FROM push_subs WHERE endpoint=?").run(s.endpoint); else if (r.ok) ok++;
-        } catch { /* the next week tries again */ }
-      }
+      const ok = await sendTo(o.owner, { ...nbWords(nb), tag: "nb" });
       if (ok) { sent++; c.count(o.owner, "ret_push_sent", nb); }
     } catch (e: any) { console.error("[push] neighbour", e?.message); } }
     return sent;
   }
 
   /** the words for the service worker (the push itself is empty) */
-  function latest(owner: string): { title: string; body: string; url: string } | null {
+  function latest(owner: string): { title: string; body: string; url: string; tag?: string } | null {
+    const l = q("SELECT title, body, url, tag FROM push_last WHERE owner=?").get(owner) as any;
+    if (l?.title) return l.tag === "nb" ? { title: l.title, body: l.body, url: l.url } : { title: l.title, body: l.body, url: l.url, tag: l.tag };
     const r = q("SELECT neighbour FROM push_sent WHERE owner=?").get(owner) as any; if (!r?.neighbour) return null;
-    return { title: "Someone moved in next to you", body: `@${r.neighbour} just built a city beside yours. Come see.`, url: `/@${r.neighbour}/city.html?src=npush` };
+    return nbWords(r.neighbour);
   }
-  return { publicKey, subscribe, unsubscribe, isOn, run, latest, newNeighbour, vapid, count: c.count };
+  return { publicKey, subscribe, unsubscribe, isOn, msgOn, sendTo, run, latest, newNeighbour, vapid, count: c.count };
 }
 
 /** the service worker: shows the note (words from /v1/push/latest) and opens the neighbour's city on a tap */
 export const SW_JS = `self.addEventListener('install',function(){self.skipWaiting()});self.addEventListener('activate',function(e){e.waitUntil(self.clients.claim())});
 self.addEventListener('push',function(e){e.waitUntil(fetch('/v1/push/latest',{credentials:'include'}).then(function(r){return r.ok?r.json():null}).catch(function(){return null}).then(function(j){
 j=j||{title:'Someone moved in next to you',body:'A new member built a city beside yours. Come see.',url:'/world?src=npush'};
-return self.registration.showNotification(j.title,{body:j.body,icon:'/icon-192.png',badge:'/icon-192.png',tag:'nb',data:{url:j.url}})}))});
+return self.registration.showNotification(j.title,{body:j.body,icon:'/icon-192.png',badge:'/icon-192.png',tag:j.tag||'nb',data:{url:j.url}})}))});
 self.addEventListener('notificationclick',function(e){e.notification.close();var u=(e.notification.data&&e.notification.data.url)||'/world?src=npush';e.waitUntil(self.clients.openWindow(u))});`;
 
 // ------------------------------------------------------------------ UI (Fable design, scratchpad neighbour-push/)

@@ -50,6 +50,10 @@ export interface MsgCtx {
   /** senders never pinged about (the founder's setup-guide DMs) */ noPing?: (sender: string) => boolean;
   /** after a member message is accepted (send() 200): src is the client tag ("sayhi" from the home card), "" otherwise */
   onSent?: (req: http.IncomingMessage, from: string, toHandle: string, src: string, state: string) => void;
+  /** a member message reached its recipient (not a blocker): browser alerts (msgpush.ts) */
+  onDelivered?: (to: string, from: string, request: boolean) => void;
+  /** browser alerts for messages on for this member (msgpush.ts; the thread ask and the list checkbox) */
+  pushOn?: (me: string) => boolean;
 }
 
 interface Thread { id: string; a: string; b: string; status: "open" | "request" | "ignored"; requested_by: string | null; created: string; updated: string; ignored_at: string | null }
@@ -112,6 +116,7 @@ export function messages(c: MsgCtx) {
     const id = crypto.randomBytes(8).toString("hex");
     q("INSERT INTO msg_messages VALUES (?,?,?,?,?,?)").run(id, t.id, me, c.seal(text), ts, null);
     q("UPDATE msg_threads SET updated=? WHERE id=?").run(ts, t.id);
+    try { c.onDelivered?.(to.id, me, isRequest); } catch { /* never breaks a send */ }
     if (isRequest) tell(to.id, { title: `@${mp.handle} wants to message you`, body: `${text.slice(0, 120)}${text.length > 120 ? "..." : ""}\n\nAccept to reply, or ignore it. They won't be told which.`, ctaLabel: "See the request", ctaUrl: `/messages/@${mp.handle}`, key: "msgreq:" + me });
     return { status: 200, body: { ok: true, state: isRequest ? "requested" : "sent", message: { id, mine: true, html: renderText(text), ts } } };
   }
@@ -319,7 +324,9 @@ export function messages(c: MsgCtx) {
     return `<section class="ms-list" aria-label="Conversations">${listHead(me, "dm")}`
       + `<div class="ms-tabs" role="tablist"><a role="tab" href="/messages${current ? "/@" + esc(current) : ""}" aria-selected="${tab !== "requests"}">All</a><a role="tab" href="/messages?tab=requests" aria-selected="${tab === "requests"}">Requests${reqs.length ? ` &middot; ${reqs.length}` : ""}</a></div>`
       + (items || `<div class="ms-empty"><b>${tab === "requests" ? "No requests" : "No messages yet"}</b><span>${tab === "requests" ? "When someone who isn't a friend writes to you, it waits here until you accept." : "Open someone's profile and tap Message. Friends get it right away; anyone else gets a request first."}</span>${tab === "requests" ? "" : '<a class="ms-btn ghost" href="/people">Find people</a>'}</div>`)
-      + `<label class="ms-pref"><input type="checkbox" id="ms-email"${emailOff(me) ? "" : " checked"}> Email me when someone messages me</label></section>`;
+      + `<label class="ms-pref"><input type="checkbox" id="ms-email"${emailOff(me) ? "" : " checked"}> Email me when someone messages me</label>`
+      + (c.pushOn ? `<label class="ms-pref ms-pa-pref" id="ms-pa-pref" hidden><input type="checkbox" id="ms-push"${c.pushOn(me) ? " checked" : ""}> Browser alert when someone messages me</label><p class="ms-mut ms-pa-pn" id="ms-pa-pn" hidden></p>` : "")
+      + `</section>`;
   }
   /** a conversation with someone who deleted their account: read it, delete it, and a clear way back (never a dead end) */
   function goneThreadHtml(me: string, t: Thread) {
@@ -334,6 +341,18 @@ export function messages(c: MsgCtx) {
   }
   const goneEmpty = (title: string, why: string) => `<section class="ms-thread"><div class="ms-th-h"><a class="ms-back" href="/messages" aria-label="Back to messages"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></a><b>${title}</b></div>`
     + `<div class="ms-empty"><b>${title}</b><span>${why}</span><span class="ms-row-btns" style="justify-content:center;margin-top:14px"><a class="ms-btn" href="/messages">Back to Messages</a><a class="ms-btn ghost" href="/people">Find people</a></span></div></section>`;
+  /** the browser-alert ask (Fable design 12-06): hidden until the member has sent a message; the client shows it */
+  function paRow(me: string): string {
+    if (!c.pushOn) return "";
+    const sent = !!q("SELECT 1 FROM msg_messages WHERE sender=? LIMIT 1").get(me);
+    return `<div class="ms-pa" id="ms-pa" data-s="off" data-sent="${sent ? 1 : 0}" data-on="${c.pushOn(me) ? 1 : 0}" role="group" aria-label="Browser alerts" hidden><div class="ms-pa-x" aria-live="polite">`
+      + `<p class="ms-pa-t" data-for="off">Get a browser alert when they reply, so you see it the same day.</p><p class="ms-pa-m" data-for="off">At most 3 a day, none from 8 pm to 9 am. No email.</p>`
+      + `<p class="ms-pa-t" data-for="on">On. You&rsquo;ll get an alert when someone messages you.</p>`
+      + `<p class="ms-pa-t" data-for="denied">Your browser blocks alerts from Caldera.</p><p class="ms-pa-m" data-for="denied">Allow notifications for caldera.social in your browser&rsquo;s site settings, then tap Try again.</p>`
+      + `<p class="ms-pa-t" data-for="ios">On iPhone, alerts need Caldera on your Home Screen.</p><p class="ms-pa-m" data-for="ios">Tap Share, then Add to Home Screen. Open Caldera from there and turn alerts on.</p></div>`
+      + `<div class="ms-pa-a"><button type="button" class="ms-btn small" data-pa="on" data-for="off">Turn on</button><button type="button" class="ms-btn ghost small" data-pa="on" data-for="denied">Try again</button>`
+      + `<button type="button" class="ms-link" data-pa="no" data-for="off">Not now</button><button type="button" class="ms-link" data-pa="close" data-for="denied ios">Close</button></div></div>`;
+  }
   function threadHtml(me: string, th: NonNullable<ReturnType<typeof thread>>) {
     const h = th.them.handle as string;
     const head = `<div class="ms-th-h"><a class="ms-back" href="/messages" aria-label="Back to messages"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></a>${avatarHtml({ avatar: th.them.avatar, name: th.them.name, handle: h }, 36)}`
@@ -352,7 +371,7 @@ export function messages(c: MsgCtx) {
     } else {
       body = bubbles || `<div class="ms-empty"><b>${th.state === "new-request" ? `Say hi to @${esc(h)}` : `Start a conversation with @${esc(h)}`}</b><span>${th.state === "new-request" ? "You're not friends yet, so your first message goes as a request. They can accept, or not." : "You're friends, so your message goes straight to them."}</span></div>`;
       const pending = th.state === "pending";
-      foot = `<form class="ms-compose" id="ms-form"${pending ? " hidden" : ""}><label for="ms-text" class="sr">Message</label><textarea id="ms-text" rows="2" maxlength="${MAX_LEN}" placeholder="Write a message. Enter to send, Shift+Enter for a new line."></textarea><button type="submit" class="ms-btn" aria-label="Send">Send</button></form>`
+      foot = paRow(me) + `<form class="ms-compose" id="ms-form"${pending ? " hidden" : ""}><label for="ms-text" class="sr">Message</label><textarea id="ms-text" rows="2" maxlength="${MAX_LEN}" placeholder="Write a message. Enter to send, Shift+Enter for a new line."></textarea><button type="submit" class="ms-btn" aria-label="Send">Send</button></form>`
         + (pending ? `<p class="ms-wait">Request sent. You can send more once @${esc(h)} accepts.</p>` : "")
         + `<p class="ms-note">Text only. Messages are encrypted on our servers; Caldera staff can read them only to investigate a report.</p>`;
     }
@@ -361,7 +380,7 @@ export function messages(c: MsgCtx) {
   function shell(title: string, inner: string, cls: string, css = "", js = "") {
     return c.navify(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)} - Caldera</title><meta name="robots" content="noindex">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
-<link rel="stylesheet" href="/assets/theme.css"><link rel="stylesheet" href="/assets/site.css"><style>${CSS}${css}</style></head><body><main class="ms ${cls}">${inner}</main><script>${JS}${js}</script></body></html>`, "/messages");
+<link rel="stylesheet" href="/assets/theme.css"><link rel="stylesheet" href="/assets/site.css"><style>${CSS}${css}</style></head><body><main class="ms ${cls}">${inner}</main><script>${PA_JS}${JS}${js}</script></body></html>`, "/messages");
   }
   const page = (res: http.ServerResponse, status: number, html: string) => { res.writeHead(status, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex", vary: "Cookie" }); res.end(html); };
 
@@ -476,8 +495,35 @@ const CSS = `.ms{max-width:1180px;margin:0 auto;padding:0 16px;display:flex;min-
 .ms-tip{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:9;padding:9px 14px;border-radius:10px;background:#18171D;border:1px solid #2E2A40;color:#E6E6EA;font-size:13.5px}
 @media (max-width:760px){.ms{padding:0;min-height:calc(100vh - 120px)}.ms-list{width:100%;border-right:0}.ms.is-thread .ms-list,.ms.is-list .ms-none{display:none}.ms-back{display:inline-flex}.hide-sm{display:none}
 .ms-th-h{padding:8px 8px 8px 4px;position:sticky;top:env(safe-area-inset-top,0px);z-index:3;background:var(--bg,#161618)}.ms-compose textarea{font-size:16px}.ms-msgs{padding:16px;max-height:none}.ms-compose{padding:10px 12px 8px;position:sticky;bottom:0;z-index:2;background:var(--bg,#161618)}.ms-note,.ms-wait{margin:0 12px 12px}.ms-b{max-width:85%}}
-@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto}}`;
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+.ms-pa{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:10px 20px;border-top:1px solid var(--line,#2a2a2e);font-family:var(--font-body,'IBM Plex Sans',Arial,sans-serif)}
+.ms-pa[hidden],.ms-pa-pref[hidden],.ms-pa-pn[hidden]{display:none}
+.ms-pa[data-s="off"] [data-for]:not([data-for~="off"]),.ms-pa[data-s="on"] [data-for]:not([data-for~="on"]),.ms-pa[data-s="denied"] [data-for]:not([data-for~="denied"]),.ms-pa[data-s="ios"] [data-for]:not([data-for~="ios"]){display:none}
+.ms-pa-x{flex:1 1 280px;min-width:0}
+.ms-pa-t{margin:0;font-size:14px;line-height:1.4;color:var(--text-strong,#f2f2f5);overflow-wrap:anywhere;text-wrap:pretty}
+.ms-pa-m{margin:2px 0 0;font-size:12.5px;line-height:1.4;color:var(--text-muted,#8a8a93)}
+.ms-pa-a{flex:none;display:flex;align-items:center;gap:4px}
+.ms-pa .ms-btn[disabled]{opacity:.6;cursor:default}
+.ms-pa-pref{margin-top:-10px;padding-top:0}
+.ms-pa-pn{margin:-10px 16px 16px 37px;font-size:12px;line-height:1.4}
+@media (max-width:760px){.ms-pa{padding:10px 12px}.ms-pa-a{width:100%}.ms-pa .ms-btn{height:40px;padding:0 18px;font-size:14px}.ms-pa .ms-link{padding:11px 10px}}`;
 
+// browser alerts for messages (msgpush.ts): the thread ask and the list checkbox share one turn-on path
+const PA_JS = `(function(){var R=document.getElementById('ms-pa'),P=document.getElementById('ms-pa-pref'),PB=document.getElementById('ms-push'),PN=document.getElementById('ms-pa-pn');
+var sup='Notification' in window&&'serviceWorker' in navigator&&'PushManager' in window;
+var ios=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1),sa=navigator.standalone||matchMedia('(display-mode: standalone)').matches,iosNeed=ios&&!sa&&!sup;
+if(!sup&&!iosNeed)return;
+function b64(s){var p='='.repeat((4-s.length%4)%4),r=atob((s+p).replace(/-/g,'+').replace(/_/g,'/')),o=new Uint8Array(r.length);for(var i=0;i<r.length;i++)o[i]=r.charCodeAt(i);return o}
+function j(u,o){return fetch(u,{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify(o)}).then(function(r){if(!r.ok)throw 0;return r.json()})}
+function turnOn(){if(iosNeed)return Promise.resolve('ios');return Promise.resolve(Notification.requestPermission()).then(function(p){if(p!=='granted')return 'denied';
+return navigator.serviceWorker.register('/sw.js').then(function(){return navigator.serviceWorker.ready}).then(function(reg){return fetch('/v1/push/key',{credentials:'same-origin'}).then(function(r){return r.json()}).then(function(k){return reg.pushManager.getSubscription().then(function(s){return s||reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64(k.key)})})})}).then(function(s){var tz='';try{tz=Intl.DateTimeFormat().resolvedOptions().timeZone||''}catch(e){}return j('/v1/push/sub',{sub:s.toJSON(),tz:tz,kind:'msg'})}).then(function(){return 'on'})})}
+var seen=0;function show(){if(!R||R.getAttribute('data-on')==='1'||!R.hidden)return;try{if(localStorage.getItem('ms-pa-x'))return}catch(e){}R.hidden=false;if(!seen){seen=1;try{navigator.sendBeacon('/v1/push/ev','ask_view')}catch(e){}}}
+window.__msPa=show;if(R&&R.getAttribute('data-sent')==='1')show();
+if(R)R.addEventListener('click',function(e){var b=e.target.closest('[data-pa]');if(!b)return;var a=b.getAttribute('data-pa');
+if(a==='no'){try{localStorage.setItem('ms-pa-x','1')}catch(x){}R.hidden=true;return}if(a==='close'){R.hidden=true;return}
+b.disabled=true;turnOn().then(function(s){b.disabled=false;R.setAttribute('data-s',s);if(s==='on'){R.setAttribute('data-on','1');if(PB)PB.checked=true}},function(){b.disabled=false})});
+if(P&&PB){P.hidden=false;PB.addEventListener('change',function(){if(PN)PN.hidden=true;if(!PB.checked){j('/v1/push/unsub',{kind:'msg'}).catch(function(){});return}
+PB.disabled=true;turnOn().then(function(s){PB.disabled=false;if(s==='on')return;PB.checked=false;if(PN){PN.textContent=s==='ios'?'Add Caldera to your Home Screen first, then tick this there.':'Your browser blocks alerts from Caldera. Allow notifications in site settings, then tick this again.';PN.hidden=false}},function(){PB.disabled=false;PB.checked=false})})}})();`;
 const JS = `(function(){var T=document.querySelector('.ms-thread[data-h]');var box=document.getElementById('ms-msgs');
 function tip(m){var t=document.createElement('div');t.className='ms-tip';t.setAttribute('role','status');t.textContent=m;document.body.appendChild(t);setTimeout(function(){t.remove()},3200)}
 function post(u,o){return fetch(u,{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify(o||{})}).then(function(r){return r.json().then(function(j){return{ok:r.ok,j:j}})},function(){return{ok:false,j:{error:'Could not reach Caldera. Check your connection.'}}})}
@@ -490,7 +536,7 @@ function add(m){var e=box.querySelector('.ms-empty');if(e)e.remove();var d=docum
 if(F&&ta){ta.addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();F.requestSubmit?F.requestSubmit():F.dispatchEvent(new Event('submit',{cancelable:true}))}});
 ta.addEventListener('input',function(){ta.style.height='auto';ta.style.height=Math.min(180,ta.scrollHeight)+'px'});if(innerWidth>760)ta.focus();
 F.addEventListener('submit',function(e){e.preventDefault();var v=ta.value.trim();if(!v)return;var btn=F.querySelector('button');btn.disabled=true;
-post('/v1/messages/send',{to:h,text:v}).then(function(x){btn.disabled=false;if(!x.ok){tip(x.j.error||'Could not send that.');return}ta.value='';ta.style.height='';add(x.j.message);
+post('/v1/messages/send',{to:h,text:v}).then(function(x){btn.disabled=false;if(!x.ok){tip(x.j.error||'Could not send that.');return}ta.value='';ta.style.height='';add(x.j.message);if(window.__msPa)window.__msPa();
 if(x.j.state==='requested'){F.hidden=true;var w=document.createElement('p');w.className='ms-wait';w.textContent='Request sent. You can send more once @'+h+' accepts.';F.after(w);tip('Request sent to @'+h+'.')}})})}
 document.querySelectorAll('[data-act]').forEach(function(b){b.addEventListener('click',function(){var a=b.getAttribute('data-act');if(!id)return;
 if((a==='block'||a==='delete')&&!b.getAttribute('data-sure')){b.setAttribute('data-sure','1');var l=b.textContent;b.textContent=a==='block'?'Tap again to block':'Tap again to delete for both of you';setTimeout(function(){b.removeAttribute('data-sure');b.textContent=l},4000);return}

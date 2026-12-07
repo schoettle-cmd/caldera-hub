@@ -42,6 +42,7 @@ import { gifts } from "./gifts";
 import { funnel, BOT_UA, funnelDay } from "./funnel";
 import { heroPick, heroSwap, ghButton, type HeroPick } from "./homehero";
 import { pushModule, SW_JS, nbRow, nbPage, NB2_CSS, NB2_JS } from "./neighbourpush";
+import { msgPushModule } from "./msgpush";
 import { inviteLanding, inviteTitle } from "./invitelanding";
 import { colleagueCard } from "./colleaguecard";
 import { ppPage, ppSettings, ppView, ppDefaults, PP_FIELDS, type PpData, type PpField, type PpShow } from "./publicprofile";
@@ -1103,6 +1104,12 @@ p{color:var(--muted)}ul{padding-left:18px}li{margin:6px 0}.card{border:1px solid
   }
   const NPUSH = pushModule({ q: q as any, order: () => worldNow().members.map(m => m.handle), byHandle: (h: string) => { const pr = byHandle(h); return pr && listed(pr) ? pr : null; },
     count: (owner, step, detail) => { try { q("INSERT OR IGNORE INTO funnel_events VALUES (?,?,?,?,?)").run(funnelDay(), "push:" + owner.slice(-12), step, detail.slice(0, 40), now()); } catch { /* counting never breaks a push */ } } });
+  // message alerts (msgpush.ts, ret-caldera-web-push-messages): queued on delivery, sent after 2 min if still unread
+  const MPUSH = msgPushModule({ q: q as any, push: NPUSH, handleOf: (id: string) => profile(id)?.handle || null,
+    oldestUnread: (owner: string, sender: string) => (q(`SELECT MIN(m.ts) t FROM msg_messages m JOIN msg_threads t ON t.id=m.thread WHERE m.sender=? AND m.read_at IS NULL AND ((t.a=? AND t.b=?) OR (t.a=? AND t.b=?))`).get(sender, owner, sender, sender, owner) as any)?.t || null,
+    skip: (x: string) => !!TEAM && TEAM.isTeam(x),
+    count: (owner, step, detail) => { try { q("INSERT OR IGNORE INTO funnel_events VALUES (?,?,?,?,?)").run(funnelDay(), "push:" + owner.slice(-12), step, detail.slice(0, 40), now()); } catch { /* counting never breaks a push */ } } });
+  { const t = setInterval(() => { MPUSH.flush().then(n => { if (n) console.log(`[push] message alerts sent ${n}`); }).catch((e: any) => console.error("[push] msg", e?.message)); }, 60_000); (t as any).unref?.(); }
   { const t = setInterval(() => { NPUSH.run().then(n => { if (n) console.log(`[push] neighbour notes sent ${n}`); }).catch((e: any) => console.error("[push]", e?.message)); }, 3600_000); (t as any).unref?.(); }
   function worldNow(): World {
     if (worldCache && Date.now() - worldCache.at < 60_000) return worldCache.w;
@@ -2760,7 +2767,8 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
     avatar: id => { const pr = profile(id); if (!pr?.handle) return null; const b = body(pr); return b.photos?.avatar ? `/@${pr.handle}/${String(b.photos.avatar).replace(/^\.?\//, "")}` : null; }, orph: id => orphLevel(ORPH.fleetOf(id)), standing: id => BATTLE ? BATTLE.standing(id) : null }) : null;
   if (LB && GROWTH) GROWTH.onTick(() => LB.tick());
   (admin as any).leaderboard = LB; (admin as any).sysposts = SYS;
-  MSG = messages({ q, now, hub: opts.publicUrl || "https://caldera.social", profile, byHandle, body, modOf, areFriends, memberOf, sameOrigin, readBody, json, navify, tooMany, noMail: (x: string) => !!TEAM && TEAM.isTeam(x), coldCap: (id: string) => EMP?.kindOf(id) === "business" ? 5 : 10, seal, unseal,
+  MSG = messages({ q, now, hub: opts.publicUrl || "https://caldera.social", profile, byHandle, body, modOf, areFriends, memberOf, sameOrigin, readBody, json, navify, tooMany, noMail: (x: string) => !!TEAM && TEAM.isTeam(x),
+    onDelivered: (to: string, from: string, request: boolean) => MPUSH.delivered(to, from, request), pushOn: (me: string) => NPUSH.msgOn(me), coldCap: (id: string) => EMP?.kindOf(id) === "business" ? 5 : 10, seal, unseal,
     onSent: (req, from, toHandle, src) => {   // say-hi starters (12-05): log sayhi_sent, and a reply from its recipient within 7 days
       const to = byHandle(String(toHandle).toLowerCase().replace(/^@/, "")); if (!to) return;
       if (src === "sayhi") { if (q("INSERT OR IGNORE INTO sayhi VALUES (?,?,?,NULL)").run(from, to.id, Date.now()).changes) FUNNEL.track(req, "sayhi_sent", to.handle); }
@@ -2890,6 +2898,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
       }
       if (req.method === "GET" && url.searchParams.get("src") === "homescreen") FUNNEL.track(req, "homescreen_open", p.slice(0, 40));
       if (req.method === "GET" && url.searchParams.get("src") === "teamdm") FUNNEL.track(req, "ret_cal_team_dm_visit", p.slice(0, 40));   // a tap in the team hello message (teamdm.ts)
+      if (req.method === "GET" && url.searchParams.get("src") === "mpush") FUNNEL.track(req, "ret_cal_push_open", p.slice(0, 40));   // a tap on a message alert (msgpush.ts)
       if (req.method === "GET" && url.searchParams.get("src") === "npush") FUNNEL.track(req, "ret_push_open", p.slice(0, 40));   // a tap on a neighbour note (neighbourpush.ts)   // a launch from the home screen icon (manifest start_url)
       // the /world strip "From people you follow" (order caldera-follow-button, 12-04): a row tap, detail = the followed handle
       if (req.method === "POST" && p === "/v1/ff/ev") {
@@ -2921,11 +2930,13 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
           if (!me) return json(res, 401, { error: "Sign in first." });
           let b0 = ""; for await (const x of req) { b0 += x; if (b0.length > 4000) break; }
           let j: any = {}; try { j = JSON.parse(b0 || "{}"); } catch { /* empty */ }
-          if (p === "/v1/push/unsub") { NPUSH.unsubscribe(me, typeof j.endpoint === "string" ? j.endpoint : undefined); return json(res, 200, { on: NPUSH.isOn(me) }); }
-          return NPUSH.subscribe(me, j.sub || j, j.tz) ? json(res, 200, { on: true }) : json(res, 400, { error: "That subscription did not look right." });
+          const kind = j.kind === "msg" ? "msg" : "nb";
+          if (p === "/v1/push/unsub") { NPUSH.unsubscribe(me, typeof j.endpoint === "string" ? j.endpoint : undefined, kind); return json(res, 200, { on: kind === "msg" ? NPUSH.msgOn(me) : NPUSH.isOn(me) }); }
+          return NPUSH.subscribe(me, j.sub || j, j.tz, kind) ? json(res, 200, { on: true }) : json(res, 400, { error: "That subscription did not look right." });
         }
         if (req.method === "POST" && p === "/v1/push/ev") { let b0 = ""; for await (const x of req) { b0 += x; if (b0.length > 40) break; }
-          const ev = b0.trim(); if (me && /^(blocked|unsupported:(ios|other))$/.test(ev)) FUNNEL.track(req, ev === "blocked" ? "ret_push_blocked" : "ret_push_unsupported", ev.split(":")[1] || "");
+          const ev = b0.trim(); if (me && ev === "ask_view") FUNNEL.track(req, "ret_cal_push_ask_view", "");
+          else if (me && /^(blocked|unsupported:(ios|other))$/.test(ev)) FUNNEL.track(req, ev === "blocked" ? "ret_push_blocked" : "ret_push_unsupported", ev.split(":")[1] || "");
           res.writeHead(204, { "cache-control": "no-store" }); return res.end(); }
         if (req.method === "GET" && p === "/v1/push/key") return json(res, 200, { key: NPUSH.publicKey(), on: me ? NPUSH.isOn(me) : false });
       }
