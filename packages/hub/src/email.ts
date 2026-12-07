@@ -243,7 +243,7 @@ export function emailer(ctx: EmailCtx) {
   // first. ok:false or regenerate = not sent; no answer in 2 s, or no MAILGUARD_URL set = sign-in mail and the daily
   // summary still go, the rest is held. MAILGUARD=off skips the guard (a hub that runs without one).
   const KIND: Record<string, string> = { "signup-email": "auth", "signin-code": "auth", "signin-link": "auth", "publish-confirm": "auth", "email-message": "transactional", "email-message-request": "transactional",
-    "email-invite": "transactional", "email-reconnect": "marketing", "email-obs-reconnect": "marketing", "email-update-nudge": "marketing", "stuck-claim": "marketing", "battle-report": "daily" };
+    "email-invite": "transactional", "email-reconnect": "marketing", "email-obs-reconnect": "marketing", "email-hello": "marketing", "email-kudos": "marketing", "email-update-nudge": "marketing", "stuck-claim": "marketing", "battle-report": "daily" };
   /** true, or the guard's check id = send it; false = don't */
   async function guardOk(m: Mail): Promise<boolean | number> {
     if (process.env.MAILGUARD === "off") return true;
@@ -694,10 +694,47 @@ ${tiles}<tr><td class="cd-pad" style="padding:16px 20px 0">${H.join("\n")}</td><
     return true;
   }
 
+  // ---- first hello (engine action fe-cal-first-hello-mail, 12-07, lifemail.ts): a member who never sent a message gets ONE
+  // mail naming up to 2 map neighbours who share a tag, each with a say-hi link. Same address rules and unsubscribe as above.
+  function helloCompose(a: { people: { handle: string; name: string; tags: string[] }[] }, unsub: string) {
+    const nm = (p: { handle: string; name: string }) => p.name && p.name !== p.handle ? `${p.name} (@${p.handle})` : `@${p.handle}`;
+    const link = (h: string) => `${hub}/messages/@${h}?src=hellomail`;
+    const subject = ascii(`${nm(a.people[0]).replace(/ \(@.*$/, "")} is next to you on Caldera${a.people.length > 1 ? `, and ${a.people.length - 1} more` : ""}`);
+    const rows = a.people.map(p => `<tr><td style="padding:10px 0;border-top:1px solid #E7E4EE"><b>${esc(nm(p))}</b><br><span style="color:#55525E;font-size:13px">Also into ${esc(p.tags.join(", "))}</span></td><td style="padding:10px 0 10px 12px;border-top:1px solid #E7E4EE;text-align:right;white-space:nowrap"><a href="${esc(link(p.handle))}" style="display:inline-block;padding:9px 16px;border-radius:999px;background:#6E4FE0;color:#fff;text-decoration:none;font-weight:600">Say hi</a></td></tr>`).join("");
+    const html = shell("People next to you share your tags", `<p style="margin:0 0 12px">${a.people.length > 1 ? "These people sit" : "This person sits"} next to your city on the Caldera map and work${a.people.length > 1 ? "" : "s"} on the same things as you:</p><table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;margin:0 0 14px">${rows}</table><p style="margin:0 0 12px;color:#55525E;font-size:13px">One line is enough, for example what you are building this week.</p><p style="margin:16px 0 0;color:#8A8794;font-size:12px">This is a one-time email. <a href="${esc(unsub)}" style="color:#8A8794">Don't email me again</a>. Caldera is run by ${POSTAL}.</p>`);
+    const text = ascii(`${a.people.length > 1 ? "These people sit" : "This person sits"} next to your city on the Caldera map and work${a.people.length > 1 ? "" : "s"} on the same things as you:\n\n${a.people.map(p => `${nm(p)}, also into ${p.tags.join(", ")}\nSay hi: ${link(p.handle)}`).join("\n\n")}\n\nOne line is enough, for example what you are building this week.\n\n--\nThis is a one-time email. Don't email me again: ${unsub}\nCaldera is run by ${POSTAL}. Privacy: ${hub}/privacy`);
+    return { subject, html, text };
+  }
+  async function sendHello(owner: string, a: { people: { handle: string; name: string; tags: string[] }[] }): Promise<boolean> {
+    const to = reconnectTo(owner); if (!to || !a.people.length) return false;
+    const id = crypto.randomBytes(18).toString("base64url"), unsub = `${hub}/v1/email/invite-unsub?t=${id}`;
+    q("INSERT INTO oneoff_mail VALUES (?,?,?,?,?)").run(id, "hello", owner, hashOf(to), new Date().toISOString());
+    const m = helloCompose(a, unsub);
+    await send({ to, src: "email-hello", subject: m.subject, html: m.html, text: m.text, headers: { "List-Unsubscribe": `<${unsub}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } });
+    return true;
+  }
+  // ---- kudos received (engine action ret-caldera-kudos-received-mail, 12-07, lifemail.ts): confirmed summary address only
+  // (email on), at most one a day; who sent it and one tap to say thanks in their conversation.
+  function kudosCompose(a: { from: string; fromName: string; n: number }, unsub: string) {
+    const who = a.fromName && a.fromName !== a.from ? a.fromName : `@${a.from}`, link = `${hub}/messages/@${a.from}?src=kudosmail`;
+    const what = a.n > 1 ? `${who} and others gave you ${a.n} kudos` : `${who} gave you kudos`;
+    const subject = ascii(`${what} on Caldera`);
+    const html = shell(esc(what), `<p style="margin:0 0 12px">${a.n > 1 ? `You got ${a.n} kudos on Caldera today. The newest is from` : "They gave your Caldera page kudos today:"} <a href="${esc(hub)}/@${esc(a.from)}/" style="color:#6E4FE0">${esc(who)}</a>.</p><p style="margin:18px 0"><a href="${esc(link)}" style="display:inline-block;padding:11px 18px;border-radius:999px;background:#6E4FE0;color:#fff;text-decoration:none;font-weight:600">Say thanks to ${esc(who)}</a></p><p style="margin:16px 0 0;color:#8A8794;font-size:12px">At most one of these a day. <a href="${esc(unsub)}" style="color:#8A8794">Stop these emails</a>. Caldera is run by ${POSTAL}.</p>`);
+    const text = ascii(`${a.n > 1 ? `You got ${a.n} kudos on Caldera today. The newest is from` : "They gave your Caldera page kudos today:"} ${who} (${hub}/@${a.from}/).\n\nSay thanks: ${link}\n\n--\nAt most one of these a day. Stop these emails: ${unsub}\nCaldera is run by ${POSTAL}. Privacy: ${hub}/privacy`);
+    return { subject, html, text };
+  }
+  async function sendKudos(owner: string, a: { from: string; fromName: string; n: number }): Promise<boolean> {
+    const r = row(owner), to = r && r.confirmed ? addr(r) : "";
+    if (!to || suppressed(to)) return false;
+    const unsub = unsubUrl(r.token), m = kudosCompose(a, unsub);
+    await send({ to, src: "email-kudos", subject: m.subject, html: m.html, text: m.text, headers: { "List-Unsubscribe": `<${unsub}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } });
+    return true;
+  }
+
   /** a plain one-off email in the Caldera shell (sign-up links, weekly update nudges) */
   async function note(m: { to: string; subject: string; title: string; html: string; text: string; headers?: Record<string, string>; src?: string }) {
     if (!m.to || suppressed(m.to)) return false;
     await send({ to: m.to, subject: ascii(m.subject), html: shell(esc(m.title), m.html), text: ascii(/450 S Melrose/.test(m.text) ? m.text : `${m.text}\n\n--\nCaldera is run by ${POSTAL}. Privacy: ${hub}/privacy`), headers: m.headers, src: m.src }); return true;
   }
-  return { messagePing, sendRaw: (m: Mail) => send(m), /** the one-click unsubscribe-from-all link for a member (null: no email row) */ unsubUrlOf: (owner: string) => { const r = row(owner); return r ? unsubUrl(r.token) : null; }, learnClick, learnGoal, learnPending, reconnectCompose, obsReconnectCompose, sendObsReconnect, reconnectTo: (owner: string) => !!reconnectTo(owner), sendReconnect, note, subscribe, confirm, messageAlert, unsubToken, unsubscribe, status, runDigest, schedule, page, compose, isActive: (d: DigestData) => rank.active(d), hashOf, suggest, suggestion, promptFor, dismissPrompt, matches, hasConfirmed, sendSignin, sendInvite, inviteBlock, inviteUnsub, invitesToday: (inviter: string) => (q("SELECT COUNT(*) n FROM invites_sent WHERE inviter=? AND ts > ?").get(inviter, new Date(Date.now() - DAY).toISOString()) as any).n as number, inviteCap: INVITES_PER_DAY };
+  return { messagePing, sendRaw: (m: Mail) => send(m), /** the one-click unsubscribe-from-all link for a member (null: no email row) */ unsubUrlOf: (owner: string) => { const r = row(owner); return r ? unsubUrl(r.token) : null; }, learnClick, learnGoal, learnPending, reconnectCompose, obsReconnectCompose, sendObsReconnect, helloCompose, sendHello, kudosCompose, sendKudos, reconnectTo: (owner: string) => !!reconnectTo(owner), sendReconnect, note, subscribe, confirm, messageAlert, unsubToken, unsubscribe, status, runDigest, schedule, page, compose, isActive: (d: DigestData) => rank.active(d), hashOf, suggest, suggestion, promptFor, dismissPrompt, matches, hasConfirmed, sendSignin, sendInvite, inviteBlock, inviteUnsub, invitesToday: (inviter: string) => (q("SELECT COUNT(*) n FROM invites_sent WHERE inviter=? AND ts > ?").get(inviter, new Date(Date.now() - DAY).toISOString()) as any).n as number, inviteCap: INVITES_PER_DAY };
 }

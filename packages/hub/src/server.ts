@@ -45,6 +45,7 @@ import { pushModule, SW_JS, nbRow, nbPage, NB2_CSS, NB2_JS } from "./neighbourpu
 import { msgPushModule } from "./msgpush";
 import { obsModule } from "./obsreconnect";
 import { fsModule, fsCard } from "./friendsuggest";
+import { lifeModule } from "./lifemail";
 import { inviteLanding, inviteTitle } from "./invitelanding";
 import { colleagueCard } from "./colleaguecard";
 import { ppPage, ppSettings, ppView, ppDefaults, PP_FIELDS, type PpData, type PpField, type PpShow } from "./publicprofile";
@@ -2907,6 +2908,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
       if (req.method === "GET" && p === "/o/open") {
         if (url.searchParams.get("src") === "obsreconnect") FUNNEL.track(req, "ret_cal_obsidian_reconnect_open", "");
         return emailPage(res, 200, "Opening Obsidian", `<h1>Opening Obsidian</h1><p>Your browser may ask first: choose Open. Caldera syncs while Obsidian is open with the Caldera plugin on.</p><p><a class="btn" href="obsidian://caldera">Open Obsidian</a></p><p class="mut">Nothing happened? Open Obsidian yourself. If Caldera is off: Settings, then Community plugins, and turn Caldera on.</p><script>setTimeout(function(){location.href='obsidian://caldera'},300)</script>`); }
+      if (req.method === "GET" && /^\/messages\/@/.test(p)) { const ms = url.searchParams.get("src"); if (ms === "hellomail") FUNNEL.track(req, "fe_cal_hello_mail_click", p.slice(10, 50)); else if (ms === "kudosmail") FUNNEL.track(req, "ret_cal_kudos_mail_open", p.slice(10, 50)); }   // lifemail.ts
       if (req.method === "GET" && url.searchParams.get("src") === "mpush") FUNNEL.track(req, "ret_cal_push_open", p.slice(0, 40));   // a tap on a message alert (msgpush.ts)
       if (req.method === "GET" && url.searchParams.get("src") === "npush") FUNNEL.track(req, "ret_push_open", p.slice(0, 40));   // a tap on a neighbour note (neighbourpush.ts)   // a launch from the home screen icon (manifest start_url)
       // the /world strip "From people you follow" (order caldera-follow-button, 12-04): a row tap, detail = the followed handle
@@ -4118,6 +4120,17 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
     stateOf: (me: string, to: string) => friendState(me, to).state, week: (h: string) => { try { const pr = byHandle(h); return pr ? towersOf(pr).reduce((a, t) => a + (t.week || 0), 0) : 0; } catch { return 0; } },
     avatar: (id: string) => avatarOf(id), skip: (id: string) => !!TEAM && TEAM.isTeam(id),
     add: (me: string, to: string) => { const r = friendAct(me, byHandle(to)); return r.status === 200 && r.body?.ok ? String(r.body.state || "requested") : null; }, count: upCount });
+  // first-hello and kudos-received mails (engine actions fe-cal-first-hello-mail, ret-caldera-kudos-received-mail, 12-07)
+  const LIFE = lifeModule({ q: q as any, order: () => worldNow().members.map(m => m.handle), byHandle: (h: string) => { const pr = byHandle(h); return pr && listed(pr) && !modOf(pr.handle, pr.id) ? pr : null; },
+    profile, tags: (pr: any) => { try { return interests(pr).topics; } catch { return new Set<string>(); } },
+    skip: (id: string) => (!!TEAM && TEAM.isTeam(id)) || (!!opts.founder && byHandle(opts.founder.toLowerCase())?.id === id),
+    sendHello: (o, a) => mail.sendHello(o, a), sendKudos: (o, a) => mail.sendKudos(o, a), count: upCount });
+  if (opts.email?.send || opts.email?.resendKey) {
+    const hi = () => { LIFE.helloSweep().then(n => { if (n) console.log(`[hellomail] sent ${n}`); }).catch((e: any) => console.error("[hellomail]", e?.message)); };
+    const kd = () => { LIFE.kudosSweep().then(n => { if (n) console.log(`[kudosmail] sent ${n}`); }).catch((e: any) => console.error("[kudosmail]", e?.message)); };
+    const t0 = setTimeout(() => { hi(); kd(); }, 180_000), t1 = setInterval(hi, 6 * 3600_000), t2 = setInterval(kd, 30 * 60_000);
+    for (const t of [t0, t1, t2]) (t as any).unref?.();
+  }
   // Obsidian reconnect mail (ret-caldera-obsidian-reconnect-mail, 12-07): one mail per member whose vault went quiet 7+ days
   OBS = obsModule({ q: q as any, founderId: () => opts.founder ? byHandle(opts.founder.toLowerCase())?.id || null : null,
     send: (owner, handle, days) => mail.sendObsReconnect(owner, handle, days), count: upCount });
