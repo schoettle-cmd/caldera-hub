@@ -273,6 +273,9 @@ test("Caldera Daily is about the reader: their stats in the tiles and Your week,
   assert.match(m.text, /YOUR WEEK\n/); assert.match(m.text, /Lines of code: \+120 \/ -15 in 24h, \+1,520 \/ -340 in 7 days/); assert.match(m.text, /Page views: 9 in 24h, 57 in 7 days, 1,234 all time/);
   // still there: boards, feed, people to meet (no counts), AI news
   for (const s of ["Bulletin boards", "#ai-model-discussion", "Picked for you", "co-founder", "People to meet", "@su", "AI &amp; agents today", "An agent story"]) assert.ok(m.html.includes(s), s);
+  // ret-caldera-summary-reply-button: one "Say hi" per post by another member, to the message box (src=sumreply)
+  for (const h of ["bo", "cy"]) { assert.ok(m.html.includes(`http://hub.test/messages/@${h}?src=sumreply`), h); assert.ok(m.text.includes(`Say hi to @${h}: http://hub.test/messages/@${h}?src=sumreply`), h); }
+  assert.ok(!m.html.includes(">Open</a>") && m.html.includes(">Say hi</a>"));
   // gone: anything about how many people joined, cities on the map, tools, network totals
   for (const re of NETWORK_SIZE) for (const [k, v] of [["html", m.html], ["text", m.text], ["subject", m.subject]]) assert.doesNotMatch(v, re, `${k} reveals network size: ${re}`);
   assert.doesNotMatch(m.html, /New One|Dictate/);

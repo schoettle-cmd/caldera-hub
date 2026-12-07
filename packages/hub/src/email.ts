@@ -425,6 +425,10 @@ ${unsub ? `<p style="max-width:560px;margin:14px auto 0;color:#8A8794;font-size:
 <tr><td colspan="2" style="background:${BG};padding:8px 14px;border-bottom:1px solid ${LINE};border-radius:6px 6px 0 0;font-size:13px"><h2 style="display:inline;margin:0;font:600 13px ${F};color:${INK}">${title}</h2>${right ? `<span style="float:right;color:${MUT};font-size:12px">${right}</span>` : ""}</td></tr>${body}</table>`;
     const sec = (title: string, right: string, xs: [string, string?][], text: string) => { H.push(box(title, right, rows(xs))); T.push(`${title.replace(/&amp;/g, "&").toUpperCase()}\n${text}`); };
     const pill = (t: string) => `<span style="display:inline-block;margin:4px 4px 0 0;padding:1px 9px;border-radius:999px;background:#ddf4ff;color:#0550ae;font-size:12px">${esc(t)}</span>`;
+    // ret-caldera-summary-reply-button (12-07, Fable design): one "Say hi" per post by another member, to the 1:1 message box
+    const other = (h?: string) => !!h && h.toLowerCase() !== d.handle.toLowerCase();
+    const hiUrl = (h: string) => `${hub}/messages/@${encodeURIComponent(h)}?src=sumreply`;
+    const hi = (h: string, kind: "plain" | "accent" = "plain") => btn(hiUrl(h), "Say hi", kind);
     const chip = (t: string) => `<span style="display:inline-block;margin:4px 4px 0 0;padding:1px 8px;border:1px solid ${LINE};border-radius:999px;color:${MUT};font-size:12px">${esc(t)}</span>`;
 
     // Inbox: unread messages (a short preview only; the conversation itself stays on Caldera)
@@ -446,13 +450,13 @@ ${unsub ? `<p style="max-width:560px;margin:14px auto 0;color:#8A8794;font-size:
     const weekAt = H.length, weekAtT = T.length;   // "Your week" goes right under the inbox and notifications
     // Picked for you: posts that match you, then the newest feed posts
     const P: [string, string?][] = [], PT: string[] = [], seen = new Set<string>();
-    for (const x of d.lookingFor || []) { seen.add(x.url); P.push([`${a(x.url, esc(x.sentence), true)}${mut(`You match: ${esc(x.why)}`)}`, btn(x.url, "See the post")]); PT.push(`${x.sentence} (you match: ${x.why}) ${x.url}`); }
+    for (const x of d.lookingFor || []) { seen.add(x.url); const o = other(x.handle); P.push([`${a(x.url, esc(x.sentence), true)}${mut(`${o ? `@${esc(x.handle)} &middot; ` : ""}You match: ${esc(x.why)}`)}`, o ? hi(x.handle, d.messages?.unread ? "plain" : "accent") : btn(x.url, "See the post")]); PT.push(`${x.sentence} (you match: ${x.why}) ${x.url}${o ? `\n  Say hi to @${x.handle}: ${hiUrl(x.handle)}` : ""}`); }
     for (const x of d.recommends || []) { seen.add(x.url); P.push([`${a(x.url, esc(x.sentence), true)}${x.why ? mut(esc(x.why)) : ""}`, btn(x.url, "See why")]); PT.push(`${x.sentence} ${x.url}`); }
-    for (const x of net?.posts || []) { if (seen.has(x.url) || P.length >= 4) continue; P.push([`${a(x.url, esc(x.text), true)}${mut(`in Feed${x.comments ? ` &middot; ${pl(x.comments, "comment")}` : ""}`)}${x.tags.length ? `<div>${x.tags.map(pill).join("")}</div>` : ""}`, btn(x.url, "Open")]); PT.push(`${x.text} ${x.url}`); }
+    for (const x of net?.posts || []) { if (seen.has(x.url) || P.length >= 4) continue; const o = other(x.by); P.push([`${a(x.url, esc(x.text), true)}${mut(`${o ? `@${esc(x.by)} ` : ""}in Feed${x.comments ? ` &middot; ${pl(x.comments, "comment")}` : ""}`)}${x.tags.length ? `<div>${x.tags.map(pill).join("")}</div>` : ""}`, o ? hi(x.by) : btn(x.url, "Open")]); PT.push(`${x.text} ${x.url}${o ? `\n  Say hi to @${x.by}: ${hiUrl(x.by)}` : ""}`); }
     if (P.length) sec("Picked for you", d.lookingFor?.length || d.recommends?.length ? "matches your tags" : "new in the feed", P, PT.join("\n"));
     // Bulletin boards
-    if (net?.boards.length) sec("Bulletin boards", "since your last email", net.boards.map(b => [`<span style="font:12px ${M};color:${MUT}">#${esc(b.group)}</span> ${a(b.url, esc(b.text))}${mut(`@${esc(b.by)}`)}`, `<span style="color:${MUT};font-size:12px">${pl(b.replies, "reply", "replies")}</span>`] as [string, string]),
-      net.boards.map(b => `#${b.group}: ${b.text} (@${b.by}, ${pl(b.replies, "reply", "replies")}) ${b.url}`).join("\n"));
+    if (net?.boards.length) sec("Bulletin boards", "since your last email", net.boards.map(b => [`<span style="font:12px ${M};color:${MUT}">#${esc(b.group)}</span> ${a(b.url, esc(b.text))}${mut(`@${esc(b.by)} &middot; ${pl(b.replies, "reply", "replies")}`)}`, other(b.by) ? hi(b.by) : ""] as [string, string]),
+      net.boards.map(b => `#${b.group}: ${b.text} (@${b.by}, ${pl(b.replies, "reply", "replies")}) ${b.url}${other(b.by) ? `\n  Say hi to @${b.by}: ${hiUrl(b.by)}` : ""}`).join("\n"));
     // People to meet (picked for you from your repos and tags)
     const sug = d.suggestions.slice(0, 3);
     if (sug.length) sec("People to meet", "", sug.map(x => [`${who(x.handle, x.name)}${x.why ? mut(esc(x.why)) : ""}`, btn(at(x.handle), "Follow")] as [string, string]),
