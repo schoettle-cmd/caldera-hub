@@ -126,7 +126,7 @@ export interface EmailCtx {
   page: (res: http.ServerResponse, status: number, title: string, body: string) => void;
   hasFollower: (id: string) => boolean;
   /** "Show me on my city's page" (citypage.ts): the Settings form and its save */
-  cityPref?: { form: (owner: string) => string; set: (owner: string, place: string, on: boolean, req?: any) => string | null };
+  cityPref?: { form: (owner: string) => string; set: (owner: string, place: string, on: boolean, req?: any, ask?: string | null) => string | null };
   /** remember the confirmed address so message alerts and the daily summary can reach them */
   rememberEmail: (owner: string, email: string) => void;
   /** count a sign-up funnel step (funnel.ts) */
@@ -718,7 +718,7 @@ ${(o => o ? `${SETTINGS_CSS}<div class="conn" id="connections">${fleetSettingsRo
         if (!f.get("sure")) { settingsPage(res, acct, "Tick \"I'm sure\" to delete."); return true; }
         c.eraseProfile(acct.profile_id); erase(acct.profile_id);
         c.page(res, 200, "Deleted", `${STYLE}<main class="ep"><h1>Your page is deleted</h1><p class="lede">Your page, city and data are gone, and we've forgotten your email.</p></main>`); return true; }
-      if (act === "city" && c.cityPref) { const m = c.cityPref.set(acct.profile_id, String(f.get("place") || ""), f.get("show") === "1", req) || "Saved."; settingsPage(res, acct, "ok:" + m); return true; }
+      if (act === "city" && c.cityPref) { const m = c.cityPref.set(acct.profile_id, String(f.get("place") || ""), f.get("show") === "1", req, f.get("ask") as string | null) || "Saved."; settingsPage(res, acct, "ok:" + m); return true; }
       if (act === "nudge") { q("UPDATE email_accounts SET nudge_off=? WHERE profile_id=?").run(f.get("on") ? 0 : 1, acct.profile_id); settingsPage(res, q("SELECT * FROM email_accounts WHERE profile_id=?").get(acct.profile_id), f.get("on") ? "ok:Weekly reminder is on." : "ok:Weekly reminder is off."); return true; }
       if (c.tooMany("emailupdate:" + acct.profile_id, 30)) { settingsPage(res, acct, "That's a lot of updates for one hour."); return true; }
       const up = parseProfile(String(f.get("text") || ""));

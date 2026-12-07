@@ -1,8 +1,29 @@
 /** City pages /city/<slug> (MB order caldera-city-optin, 12-03). Only members who ticked "Show me on my city's page" on the
  *  place answer count and show; a city gets a page only at CY_MIN or more of them. Counts come from those rows only. */
 export const CY_MIN = 3;
+/** "Ask me about" tags (order fe-cal-ask-me-about-tags, 12-06): up to 5, each up to 32 chars, comma separated, kept in the member's casing */
+export const ASK_MAX = 5, ASK_LEN = 32;
+export function askParse(v: unknown): { error: string } | { ok: string[] } {
+  const out: string[] = [], seen = new Set<string>();
+  for (const t0 of String(v ?? "").split(",")) { const t = t0.trim().replace(/\s+/g, " ").replace(/^#+/, ""); if (!t) continue;
+    if (t.length > ASK_LEN) return { error: `Each tag can be up to ${ASK_LEN} characters.` };
+    const k = t.toLowerCase(); if (!seen.has(k)) { seen.add(k); out.push(t); } }
+  if (out.length > ASK_MAX) return { error: `Use ${ASK_MAX} tags or fewer.` };
+  return { ok: out };
+}
+/** the ?ask= key: lower case, trimmed */
+export const askKey = (t: unknown) => String(t ?? "").trim().replace(/\s+/g, " ").replace(/^#+/, "").toLowerCase().slice(0, ASK_LEN);
+/** ask tags in the city, most members first (ties A-Z), with the most used spelling: [shown, key, count] */
+export function askTags(ms: CyMember[], max = 10): { t: string; k: string; n: number }[] {
+  const n = new Map<string, { n: number; sp: Map<string, number> }>();
+  for (const m of ms) for (const t of m.ask || []) { const k = askKey(t); if (!k) continue; const e = n.get(k) || n.set(k, { n: 0, sp: new Map() }).get(k)!; e.n++; e.sp.set(t, (e.sp.get(t) || 0) + 1); }
+  return [...n].map(([k, e]) => ({ k, n: e.n, t: [...e.sp].sort((a, b) => b[1] - a[1] || (a[0] === a[0].toLowerCase() ? 1 : 0) - (b[0] === b[0].toLowerCase() ? 1 : 0) || a[0].localeCompare(b[0]))[0][0] }))
+    .sort((a, b) => b.n - a.n || a.k.localeCompare(b.k)).slice(0, max);
+}
+/** members who ask about this key */
+export const askFilter = (ms: CyMember[], key: string) => ms.filter(m => (m.ask || []).some(t => askKey(t) === key));
 import { P3_CHIPS } from "./homeprofile3.js";
-export interface CyMember { handle: string; name?: string | null; headline?: string | null; place: string; build: string[]; kind?: string; avatar?: string | null; id?: string; updated?: string }
+export interface CyMember { handle: string; name?: string | null; headline?: string | null; place: string; build: string[]; kind?: string; avatar?: string | null; id?: string; updated?: string; ask?: string[] }
 export interface CyCity { slug: string; name: string; members: CyMember[]; tag: string | null }
 
 /** "Austin, TX" and "austin" share the slug "austin": the part before the first comma, lower case, ASCII, dashes */
@@ -57,18 +78,26 @@ export function cyMeta(c: CyCity): { title: string; desc: string; h1: string } {
 }
 const cyInit = (n: string) => n.trim().split(/\s+/).slice(0, 2).map(w => w.charAt(0)).join("").toUpperCase() || "?";
 /** the page body between the site header and footer (design: scratchpad city-optin/DESIGN.md) */
-export function cyMain(c: CyCity, o: { signedIn: boolean; viewerUnlisted?: boolean }): string {
-  const m = cyMeta(c), tags = cyTags(c.members).slice(0, 3).map(cyShow), city = cyEsc(c.name);
-  const list = c.members.slice(0, 120).map(p => {
+export function cyMain(c: CyCity, o: { signedIn: boolean; viewerUnlisted?: boolean; ask?: string; viewerNoAsk?: boolean }): string {
+  const m = cyMeta(c), tags = cyTags(c.members).slice(0, 3).map(cyShow), city = cyEsc(c.name), base = `/city/${c.slug}`;
+  const top = askTags(c.members), cur = askKey(o.ask || ""), shown = cur ? askFilter(c.members, cur) : c.members;
+  const curT = cur ? (top.find(t => t.k === cur)?.t || (c.members.flatMap(x => x.ask || []).find(t => askKey(t) === cur)) || cur) : "";
+  const list = shown.slice(0, 120).map(p => {
     const nm = p.name && String(p.name).trim() ? String(p.name) : "@" + p.handle;
     const av = p.avatar ? `<img class="cy-av" src="${cyEsc(p.avatar)}" alt="" width="40" height="40" decoding="async" loading="lazy">` : `<span class="cy-av" aria-hidden="true">${cyEsc(cyInit(nm.replace(/^@/, "")))}</span>`;
     const hl = p.headline && String(p.headline).trim() ? String(p.headline) : p.build.slice(0, 2).map(cyShow).join(" · ");
-    return `<li><a class="cy-c" href="/@${cyEsc(p.handle)}/">${av}<span class="cy-t"><span class="cy-n">${cyEsc(nm)}</span><span class="cy-h">@${cyEsc(p.handle)}</span>${hl ? `<span class="cy-hl">${cyEsc(hl)}</span>` : ""}</span></a></li>`;
+    const at = [...(p.ask || [])].sort((x, y) => (askKey(y) === cur ? 1 : 0) - (askKey(x) === cur ? 1 : 0)).map(t => askKey(t) === cur ? `<mark class="cy-hit">${cyEsc(t)}</mark>` : cyEsc(t)).join(" · ");
+    return `<li><a class="cy-c" href="/@${cyEsc(p.handle)}/"${cur ? ` data-ask="${cyEsc(cur)}"` : ""}>${av}<span class="cy-t"><span class="cy-n">${cyEsc(nm)}</span><span class="cy-h">@${cyEsc(p.handle)}</span>${hl ? `<span class="cy-hl">${cyEsc(hl)}</span>` : ""}${at ? `<span class="cy-am">Ask me about: <span class="cy-at">${at}</span></span>` : ""}</span></a></li>`;
   }).join("");
   const side = !o.signedIn ? `<div class="cy-cta"><a class="btn" href="/join?tp=city-page">Join Caldera</a><p>Based in ${city}? Your page can be listed here too.</p></div>`
-    : o.viewerUnlisted ? `<p class="cy-note">You're based in ${city} too. To be listed, tick "Show me on my city's page" in <a href="/settings#city-page">Settings</a>.</p>` : "";
-  const more = c.members.length > 120 ? `<p class="cy-more">and ${c.members.length - 120} more</p>` : "";
-  return `<main class="cy"><header class="cy-head"><div class="cy-intro"><h1>${cyEsc(m.h1)}</h1><p class="cy-lede">Members based in ${city} who chose to be listed here. Each name opens their public page.</p>${tags.length ? `<p class="cy-tags"><span>What they build:</span> <span class="cy-tl">${tags.map(cyEsc).join(" · ")}</span></p>` : ""}</div>${side}</header><h2 class="cy-sr">Members</h2><ul class="cy-list">${list}</ul>${more}</main>`;
+    : o.viewerUnlisted ? `<p class="cy-note">You're based in ${city} too. To be listed, tick "Show me on my city's page" in <a href="/settings#city-page">Settings</a>.</p>`
+    : o.viewerNoAsk ? `<p class="cy-note">Tell people what to ask you about. Add topics in <a href="/settings#city-page">Settings</a>.</p>` : "";
+  const more = shown.length > 120 ? `<p class="cy-more">and ${shown.length - 120} more</p>` : "";
+  const row = top.length ? `<nav class="cy-ask" id="ask" aria-label="Filter members by topic"><span class="cy-ask-l">Ask someone about</span><a class="cy-chip" href="${base}#ask"${cur ? "" : ' aria-current="true"'}>All <span class="cy-k">${c.members.length}</span></a>`
+    + top.map(t => `<a class="cy-chip" href="${base}?ask=${encodeURIComponent(t.k)}#ask"${t.k === cur ? ' aria-current="true"' : ""}>${cyEsc(t.t)} <span class="cy-k">${t.n}</span></a>`).join("") + `</nav>` : "";
+  const res = !cur ? `<h2 class="cy-sr">Members</h2>`
+    : `<div class="cy-res"><h2>${shown.length ? `${shown.length} ${shown.length === 1 ? "person" : "people"} to ask about ${cyEsc(curT)}` : `No one in ${city} lists ${cyEsc(curT)} yet`}</h2><a href="${base}#ask">Show all ${c.members.length}</a></div>`;
+  return `<main class="cy"><header class="cy-head"><div class="cy-intro"><h1>${cyEsc(m.h1)}</h1><p class="cy-lede">Members based in ${city} who chose to be listed here. Each name opens their public page.</p>${tags.length ? `<p class="cy-tags"><span>What they build:</span> <span class="cy-tl">${tags.map(cyEsc).join(" · ")}</span></p>` : ""}</div>${side}</header>${row}${res}${list ? `<ul class="cy-list">${list}</ul>` : ""}${more}</main>`;
 }
 export function cyHead(c: CyCity, hub: string): string {
   const m = cyMeta(c), url = `${hub.replace(/\/$/, "")}/city/${c.slug}`;
@@ -97,8 +126,22 @@ export const CY_CSS = `.cy{max-width:960px;margin:0 auto;padding:40px 24px 72px}
 .cy-n,.cy-h,.cy-hl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cy-hl{font-size:13.5px;line-height:1.4;color:var(--text)}
 .cy-more{margin:16px 0 0;font-size:13.5px;color:var(--text-muted)}
-@media (max-width:700px){.cy{padding:24px 16px 56px}.cy-head{margin-bottom:20px}.cy-cta{flex-basis:100%}.cy-cta .btn{width:100%;justify-content:center}.cy-list{grid-template-columns:minmax(0,1fr);gap:8px}.cy-c{min-height:64px}}
-@media (prefers-reduced-motion:reduce){.cy-c{transition:none}}`;
+.cy-ask{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 20px;scroll-margin-top:16px}
+.cy-ask-l{margin-right:4px;font-size:13.5px;line-height:1.4;color:var(--text-muted)}
+.cy-chip{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 12px;box-sizing:border-box;border:1px solid var(--line-strong);border-radius:999px;background:var(--bg-raised);color:var(--text);font:400 13.5px/1 var(--font-body);white-space:nowrap;text-decoration:none!important;transition:border-color .12s ease,background-color .12s ease}
+.cy-chip:hover{border-color:var(--accent)}
+.cy-chip:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.cy-chip[aria-current]{border-color:var(--accent);background:var(--accent-soft);color:var(--accent-text)}
+.cy-k{font:400 12px/1 var(--font-mono);color:var(--text-muted);font-variant-numeric:tabular-nums}
+.cy-chip[aria-current] .cy-k{color:inherit}
+.cy-res{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 16px;margin:0 0 12px}
+.cy-res h2{margin:0;font:600 18px/1.3 var(--font-display);color:var(--text-strong)}
+.cy-res a{font-size:13.5px;line-height:1.4;color:var(--accent-text)}
+.cy-am{margin-top:2px;font-size:12.5px;line-height:1.45;color:var(--text-muted);overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.cy-at{color:var(--text)}
+.cy-hit{padding:0 4px;border-radius:4px;background:var(--accent-soft);color:var(--accent-text);font-weight:600}
+@media (max-width:700px){.cy{padding:24px 16px 56px}.cy-head{margin-bottom:20px}.cy-cta{flex-basis:100%}.cy-cta .btn{width:100%;justify-content:center}.cy-list{grid-template-columns:minmax(0,1fr);gap:8px}.cy-c{min-height:64px}.cy-ask{gap:8px 6px;margin-bottom:16px}.cy-ask-l{flex-basis:100%;margin:0}.cy-chip{min-height:44px;padding:0 14px}.cy-res a{display:inline-flex;align-items:center;min-height:44px}}
+@media (prefers-reduced-motion:reduce){.cy-c,.cy-chip{transition:none}}`;
 /** city_landing detail: where the visitor came from */
 export function cyRef(referer: unknown, host: string): string {
   const r = String(referer || ""); if (!r) return "direct";

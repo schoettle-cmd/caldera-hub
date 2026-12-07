@@ -86,3 +86,35 @@ test("card and settings opt-in; page only at 3, only opted-in members; untick dr
     assert.ok(ev.includes("city_optin_saved:card:austin"), ev.join());   // one per visitor per day; the test shares one IP and agent assert.ok(ev.includes("city_landing:austin:search"), ev.join());
   } finally { b.stop(); }
 });
+
+// MB order fe-cal-ask-me-about-tags (12-06): up to 5 "Ask me about" tags in Settings; the city page lists people by tag
+test("ask me about: parse, chips and filter on the city page", async () => {
+  const { askParse, askTags, askFilter } = await mod("citypage.ts");
+  assert.deepEqual(askParse(" Rust, rust ,#Fundraising,, "), { ok: ["Rust", "Fundraising"] });
+  assert.ok("error" in askParse("a,b,c,d,e,f")); assert.ok("error" in askParse("x".repeat(33)));
+  const ms = [{ ...m("a", "Austin"), ask: ["Rust", "Hiring"] }, { ...m("b", "Austin"), ask: ["rust"] }, m("c", "Austin")];
+  assert.deepEqual(askTags(ms).map(t => `${t.t}:${t.n}`), ["Rust:2", "Hiring:1"]); assert.equal(askFilter(ms, "rust").length, 2);
+  const c = cyCities(ms)[0];
+  let h = cyMain(c, { signedIn: false });
+  assert.match(h, /class="cy-ask" id="ask"/); assert.match(h, /href="\/city\/austin\?ask=rust#ask">Rust <span class="cy-k">2<\/span>/); assert.match(h, /Ask me about: <span class="cy-at">Rust · Hiring/);
+  h = cyMain(c, { signedIn: false, ask: "hiring" });
+  assert.match(h, /1 person to ask about Hiring/); assert.equal((h.match(/class="cy-c"/g) || []).length, 1); assert.match(h, /<mark class="cy-hit">Hiring<\/mark> · Rust/);
+  assert.match(cyMain(c, { signedIn: false, ask: "go" }), /No one in Austin lists go yet/);
+  assert.doesNotMatch(cyMain(cyCities([m("a", "X"), m("b", "X"), m("c", "X")])[0], { signedIn: false }), /cy-ask/);   // no tags: no row
+  const b = await boot(); try {
+    const cs = []; for (const [i, n] of ["Ann Ask", "Bob Ask", "Cy Ask"].entries()) cs.push(await google(b, `agents+ask${i}@joininboxhero.com`, n));
+    db(b).prepare("UPDATE profiles SET manifest=json_set(manifest,'$.body.listed',json('true'))").run();
+    const set = (ck, body) => fetch(b.base + "/settings", { method: "POST", redirect: "manual", headers: { "user-agent": UA, cookie: ck, origin: b.pub, "content-type": "application/x-www-form-urlencoded" }, body });
+    await set(cs[0], "do=city&place=Austin&show=1&ask=" + encodeURIComponent("Rust, Obsidian plugins"));
+    await set(cs[1], "do=city&place=Austin&show=1&ask=rust"); await set(cs[2], "do=city&place=Austin&show=1");
+    assert.match(await (await fetch(b.base + "/settings", { headers: { "user-agent": UA, cookie: cs[0] } })).text(), /name="ask" value="Rust, Obsidian plugins"/);
+    await set(cs[1], "do=city&place=Austin&show=1&ask=" + encodeURIComponent("a,b,c,d,e,f"));   // too many: kept as it was
+    let html = await (await fetch(b.base + "/city/austin")).text();
+    assert.match(html, />Rust <span class="cy-k">2<\/span>/); assert.match(html, /Obsidian plugins/);
+    html = await (await fetch(b.base + "/city/austin?ask=rust", { headers: { "user-agent": UA } })).text();
+    assert.match(html, /2 people to ask about Rust/); assert.equal((html.match(/class="cy-c"/g) || []).length, 2);
+    assert.match(await (await fetch(b.base + "/city/austin", { headers: { "user-agent": UA, cookie: cs[2] } })).text(), /Tell people what to ask you about/);
+    const ev = db(b).prepare("SELECT step, detail FROM funnel_events WHERE step IN ('fe_cal_tag_add','fe_cal_tag_filter')").all().map(e => e.step + ":" + e.detail);
+    assert.ok(ev.includes("fe_cal_tag_add:2:2"), ev.join()); assert.ok(ev.includes("fe_cal_tag_filter:austin:rust"), ev.join());
+  } finally { b.stop(); }
+});

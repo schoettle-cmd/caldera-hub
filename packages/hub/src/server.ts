@@ -10,7 +10,7 @@ import { iaCard, iaNote, type IaState } from "./homeintro.js";
 import { p3Card, p3Chips, p3Parse, p3Prefill } from "./homeprofile3.js";
 import { meetupStore, muSection } from "./meetups.js";
 import { upgradeStore, workedOn, ugRow, upScript } from "./upgrades.js";
-import { cySlug, cyCities, cyRef, cyMain, cyHead, type CyMember } from "./citypage.js";
+import { cySlug, cyCities, cyRef, cyMain, cyHead, askParse, askKey, type CyMember } from "./citypage.js";
 import { orpheusHomeCard, orpheusCardDue } from "./homeorpheus.js";
 import { sinceStrip, sinceTarget, type SinceData, type SincePerson } from "./homesince.js";
 import { followStrip, type FollowRow } from "./followstrip.js";
@@ -484,6 +484,7 @@ export function createHub(opts: HubOptions) {
   // friendship every new profile gets), repo (both work on the same public GitHub repo; why = owner/repo)
   try { db.exec("ALTER TABLE traffic ADD COLUMN host TEXT"); } catch { /* already there */ }
   try { db.exec("ALTER TABLE profile3 ADD COLUMN city_optin INTEGER NOT NULL DEFAULT 0"); } catch { /* already there */ }   // "Show me on my city's page" (citypage.ts), default off
+  try { db.exec("ALTER TABLE profile3 ADD COLUMN ask TEXT"); } catch { /* already there */ }   // "Ask me about" tags (citypage.ts askParse), JSON array, up to 5
   try { db.exec("ALTER TABLE agents ADD COLUMN d TEXT"); } catch { /* already there */ }   // the agent's district, resolved when it reports   // which of the district's sites was visited
   for (const col of ["kind TEXT DEFAULT 'request'", "why TEXT"]) { try { db.exec(`ALTER TABLE friends ADD COLUMN ${col}`); } catch { /* already there */ } }
   if (!db.prepare("SELECT 1 FROM friend_meta WHERE k='kinds_v1'").get()) {   // one-time backfill of kinds for rows made before they existed
@@ -669,17 +670,24 @@ export function createHub(opts: HubOptions) {
   }
   /** City pages (citypage.ts): members who ticked "Show me on my city's page", with a public, searchable page. Read on each request, so an untick drops at once. */
   /** "Show me on my city's page" (citypage.ts), for both Settings pages (GitHub/Obsidian and email/Google members) */
-  const CITY_PREF = { get: (o: string) => { const r = q("SELECT place, city_optin FROM profile3 WHERE profile_id=?").get(o) as any; return { place: String(r?.place || ""), on: !!r?.city_optin }; },
-    set: (o: string, place: string, on: boolean, req?: any) => { const pl = String(place || "").trim().replace(/\s+/g, " ").slice(0, 60), yes = on && !!pl;
+  const CITY_PREF = { get: (o: string) => { const r = q("SELECT place, city_optin, ask FROM profile3 WHERE profile_id=?").get(o) as any; let ask: string[] = []; try { ask = JSON.parse(r?.ask || "[]"); } catch { /* none */ } return { place: String(r?.place || ""), on: !!r?.city_optin, ask }; },
+    set: (o: string, place: string, on: boolean, req?: any, ask?: string | null) => { const pl = String(place || "").trim().replace(/\s+/g, " ").slice(0, 60), yes = on && !!pl;
+      let tags: string[] | null = null, askErr = "";
+      if (ask !== undefined && ask !== null) { const a = askParse(ask); if ("ok" in a) tags = a.ok; else askErr = a.error; }
+      const before = CITY_PREF.get(o).ask.map(t => t.toLowerCase());
       q("INSERT INTO profile3 (profile_id, place, city_optin, skipped) VALUES (?,?,?,1) ON CONFLICT(profile_id) DO UPDATE SET place=excluded.place, city_optin=excluded.city_optin").run(o, pl, yes ? 1 : 0);
+      if (tags) { q("UPDATE profile3 SET ask=? WHERE profile_id=?").run(JSON.stringify(tags), o);
+        const added = tags.filter(t => !before.includes(t.toLowerCase())).length;   // fe_cal_tag_add: one per save that adds tags, detail = tags added:total
+        if (added) { if (req) FUNNEL.track(req, "fe_cal_tag_add", `${added}:${tags.length}`); else upCount(o, "fe_cal_tag_add", `${added}:${tags.length}`); } }
       if (yes && req) FUNNEL.track(req, "city_optin_saved", "settings:" + cySlug(pl));
-      return yes ? "Saved. You're on your city's page once 3 or more members there tick the box." : on && !pl ? "Add a place to be listed on a city page." : "Saved. You're not on a city page."; } };
+      const m = yes ? "Saved. You're on your city's page once 3 or more members there tick the box." : on && !pl ? "Add a place to be listed on a city page." : "Saved. You're not on a city page.";
+      return askErr ? `${m} Your topics were not changed: ${askErr}` : m; } };
   function cyMembers(): CyMember[] {
-    const rows = q("SELECT p3.profile_id, p3.place, p3.build, pr.* FROM profile3 p3 JOIN profiles pr ON pr.id=p3.profile_id WHERE p3.city_optin=1 AND p3.place<>''").all() as any[];
+    const rows = q("SELECT p3.profile_id, p3.place, p3.build, p3.ask AS ask3, pr.* FROM profile3 p3 JOIN profiles pr ON pr.id=p3.profile_id WHERE p3.city_optin=1 AND p3.place<>''").all() as any[];
     const out: CyMember[] = [];
     for (const r of rows) { try { if (!searchable(r) || modOf(r.handle, r.id)) continue; const j = jpPerson(r); if (!j) continue;
-      let build: string[] = []; try { build = JSON.parse(r.build || "[]"); } catch { /* none */ }
-      out.push({ id: r.id, handle: j.handle, name: j.name, headline: j.headline, place: String(r.place), build, kind: j.kind, avatar: j.avatar, updated: j.updated }); } catch { /* skip */ } }
+      let build: string[] = [], ask: string[] = []; try { build = JSON.parse(r.build || "[]"); } catch { /* none */ } try { ask = JSON.parse(r.ask3 || "[]"); } catch { /* none */ }
+      out.push({ id: r.id, handle: j.handle, name: j.name, headline: j.headline, place: String(r.place), build, kind: j.kind, avatar: j.avatar, updated: j.updated, ask }); } catch { /* skip */ } }
     return out.sort((a, b) => String(b.updated || "").localeCompare(String(a.updated || "")));
   }
   function joinPreviewPool(from: string): { all: JpPerson[]; inviterFriends: JpPerson[] } {
@@ -3135,8 +3143,10 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
         if (!c) { res.writeHead(404, { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache", "x-robots-tag": "noindex" }); return res.end(notFoundPage()); }
         const me = memberOf(req); let unlisted = false;
         if (me && !c.members.some(m => m.id === me)) { const a3 = p3Of(me); unlisted = !!a3?.place && cySlug(a3.place) === c.slug; }
+        const askQ = askKey(url.searchParams.get("ask") || ""), noAsk = !!me && c.members.some(m => m.id === me && !(m.ask || []).length);
+        if (askQ) FUNNEL.track(req, "fe_cal_tag_filter", `${c.slug}:${askQ}`.slice(0, 60));   // fe-cal-ask-me-about-tags: a visitor filtered the city by topic
         FUNNEL.track(req, "city_landing", `${c.slug}:${cyRef(req.headers.referer, String(req.headers.host || "").split(":")[0])}${me ? ":member" : ""}`);
-        const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><link rel="icon" href="/favicon.svg" type="image/svg+xml">${cyHead(c, PUB())}</head><body>${siteHeader("/people")}${cyMain(c, { signedIn: !!me, viewerUnlisted: unlisted })}<footer class="footer"></footer></body></html>`;
+        const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><link rel="icon" href="/favicon.svg" type="image/svg+xml">${cyHead(c, PUB())}</head><body>${siteHeader("/people")}${cyMain(c, { signedIn: !!me, viewerUnlisted: unlisted, ask: askQ, viewerNoAsk: noAsk })}<footer class="footer"></footer></body></html>`;
         res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" }); return res.end(navify(html, "/people")); } }
       // every indexable member page and city, for search engines (robots.txt points here)
       if (req.method === "GET" && p === "/sitemap-profiles.xml") {

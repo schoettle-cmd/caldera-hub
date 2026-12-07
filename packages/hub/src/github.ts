@@ -63,7 +63,7 @@ export interface GhCtx {
   /** search engines: may this member's page be indexed (listed members, after the notice period), and their choice */
   searchPref?: { on: (pr: any) => boolean; set: (owner: string, on: boolean) => void };
   /** "Show me on my city's page" (citypage.ts): the place answer and the opt-in, default off */
-  cityPref?: { get: (owner: string) => { place: string; on: boolean }; set: (owner: string, place: string, on: boolean, req?: any) => string | null };
+  cityPref?: { get: (owner: string) => { place: string; on: boolean; ask?: string[] }; set: (owner: string, place: string, on: boolean, req?: any, ask?: string | null) => string | null };
   /** the "Public profile page" card (publicprofile.ts) */
   ppForm?: (owner: string) => string;
   privateMode?: { modeFor: (pr: any) => "show" | "anonymous" | "hidden" | "named"; chosen: (pr: any) => string | undefined; set: (owner: string, mode: unknown) => boolean; since: string };
@@ -79,13 +79,17 @@ export interface EmailHooks { status: (owner: string) => { email: string; confir
   suggest?: (owner: string, email: string, verified: boolean, source: string) => void; promptFor?: (owner: string) => { suggestion: { email: string; verified: boolean } | null } | null; dismissPrompt?: (owner: string) => void }
 const GROUP = /^[a-z0-9][a-z0-9-]{1,29}$/;
 /** Settings > Privacy: how private repos show on the public city (one form, both kinds of member). */
-export function cityForm(c: { place: string; on: boolean }, action = ""): string {
+export function cityForm(c: { place: string; on: boolean; ask?: string[] }, action = ""): string {
   const e = (v: string) => v.replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]!));
   return `<form method="post"${action ? ` action="${action}"` : ""} class="card" id="city-page"><input type="hidden" name="do" value="city"><b>Where you're based</b>
 <p class="mut" style="margin:4px 0 10px">A city or region. Members based in the same place may see it in their suggestions. It goes on a public page only if you tick the box below.</p>
 <input type="text" name="place" value="${e(c.place)}" maxlength="60" autocomplete="address-level2" placeholder="e.g. Berlin" aria-label="Where you're based" style="box-sizing:border-box;width:100%;max-width:360px;min-height:44px">
 <label style="display:flex;align-items:center;gap:10px;min-height:44px;margin-top:8px"><input type="checkbox" name="show" value="1" ${c.on ? "checked" : ""}> Show me on my city's page</label>
 <p class="mut" style="margin:0">Anyone can see that page. It lists only members who tick this box, and only once 3 or more in your city do.</p>
+<label for="city-ask" style="display:block;margin-top:16px;font-weight:600">Ask me about</label>
+<p class="mut" style="margin:4px 0 10px">Topics you are happy to get a message about. Up to 5, separated by commas, 32 characters each.</p>
+<input type="text" id="city-ask" name="ask" value="${e((c.ask || []).join(", "))}" maxlength="180" autocomplete="off" autocapitalize="off" placeholder="e.g. Rust, fundraising, Obsidian plugins" style="box-sizing:border-box;width:100%;max-width:360px;min-height:44px">
+<p class="mut" style="margin:8px 0 0">These show on your city's page, and only while you are listed there.</p>
 <div class="row" style="margin-top:12px"><button class="btn small" type="submit">Save</button></div></form>`;
 }
 function searchForm(on: boolean): string {
@@ -977,7 +981,7 @@ ${sug.length ? `<p style="margin:.8em 0 .3em">People you might know:</p>${sug.ma
         if (act === "email-dismiss" && ctx.social?.email) { ctx.social.email.dismissPrompt?.(me); pre = "No problem. You can turn on the daily summary any time under Notifications."; }
         if (act === "private-repos" && ctx.privateMode) pre = ctx.privateMode.set(me, f.get("mode")) ? "Saved. Your public city follows it right away (your private view still shows everything)." : "Pick one of the three options.";
         if (act === "search" && ctx.searchPref) { ctx.searchPref.set(me, !!f.get("on")); pre = f.get("on") ? "Saved. Search engines and AI assistants can find your page." : "Saved. Your page asks search engines not to index it."; }
-        if (act === "city" && ctx.cityPref) pre = esc(ctx.cityPref.set(me, f.get("place") || "", f.get("show") === "1", req) || "Saved.");
+        if (act === "city" && ctx.cityPref) pre = esc(ctx.cityPref.set(me, f.get("place") || "", f.get("show") === "1", req, f.get("ask")) || "Saved.");
         vaultPage(res, q("SELECT * FROM profiles WHERE id=?").get(me), pre); return true;
       }
       const acct = who.acct;
@@ -1015,7 +1019,7 @@ ${sug.length ? `<p style="margin:.8em 0 .3em">People you might know:</p>${sug.ma
         }
         if (act === "private-repos" && ctx.privateMode) ctx.privateMode.set(acct.profile_id, f.get("mode"));
         if (act === "search" && ctx.searchPref) ctx.searchPref.set(acct.profile_id, !!f.get("on"));
-        if (act === "city" && ctx.cityPref) ctx.cityPref.set(acct.profile_id, f.get("place") || "", f.get("show") === "1", req);
+        if (act === "city" && ctx.cityPref) ctx.cityPref.set(acct.profile_id, f.get("place") || "", f.get("show") === "1", req, f.get("ask"));
         if (act === "privacy") { const prev = JSON.parse(acct.edits || "{}"); q("UPDATE gh_accounts SET edits=? WHERE gh_id=?").run(JSON.stringify({ ...prev, listed: f.get("listed") === "on", autoConnectRepos: f.get("autoConnectRepos") === "on" }), acct.gh_id); }
         if (act === "remove-banner") { for (const ext of ["jpg", "png", "webp"]) fs.rmSync(path.join(upDir(acct.gh_id), `banner.${ext}`), { force: true }); }
         let claimCode = "";
