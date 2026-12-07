@@ -243,7 +243,7 @@ export function emailer(ctx: EmailCtx) {
   // first. ok:false or regenerate = not sent; no answer in 2 s, or no MAILGUARD_URL set = sign-in mail and the daily
   // summary still go, the rest is held. MAILGUARD=off skips the guard (a hub that runs without one).
   const KIND: Record<string, string> = { "signup-email": "auth", "signin-code": "auth", "signin-link": "auth", "publish-confirm": "auth", "email-message": "transactional", "email-message-request": "transactional",
-    "email-invite": "transactional", "email-reconnect": "marketing", "email-update-nudge": "marketing", "stuck-claim": "marketing", "battle-report": "daily" };
+    "email-invite": "transactional", "email-reconnect": "marketing", "email-obs-reconnect": "marketing", "email-update-nudge": "marketing", "stuck-claim": "marketing", "battle-report": "daily" };
   /** true, or the guard's check id = send it; false = don't */
   async function guardOk(m: Mail): Promise<boolean | number> {
     if (process.env.MAILGUARD === "off") return true;
@@ -677,10 +677,27 @@ ${tiles}<tr><td class="cd-pad" style="padding:16px 20px 0">${H.join("\n")}</td><
     return true;
   }
 
+  // ---- one Obsidian reconnect email (engine action ret-caldera-obsidian-reconnect-mail, 12-07): the vault stopped syncing
+  // for 7+ days. Same layout, address rules and unsubscribe as the GitHub reconnect email above.
+  function obsReconnectCompose(handle: string, days: number, link: string, unsub: string) {
+    const subject = "Your Caldera page stopped updating: open Obsidian to turn it back on";
+    const html = shell("Your page stopped updating", `<p style="margin:0 0 12px">Your vault last synced with Caldera ${days} days ago, so your page at <a href="${esc(hub)}/@${esc(handle)}/" style="color:#6E4FE0">caldera.social/@${esc(handle)}</a> stopped picking up new notes and your city stopped growing. Your page and city are still there.</p><p style="margin:0 0 12px">Caldera syncs while Obsidian is open with the Caldera plugin on. One tap opens Obsidian and syncs it:</p><p style="margin:18px 0"><a href="${esc(link)}" style="display:inline-block;padding:11px 18px;border-radius:999px;background:#6E4FE0;color:#fff;text-decoration:none;font-weight:600">Open Obsidian and sync</a></p><p style="margin:0 0 12px;color:#55525E;font-size:13px">Nothing changed? In Obsidian, open Settings, then Community plugins, and turn Caldera on.</p><p style="margin:16px 0 0;color:#8A8794;font-size:12px">This is a one-time email. <a href="${esc(unsub)}" style="color:#8A8794">Don't email me again</a>. Caldera is run by ${POSTAL}.</p>`);
+    const text = ascii(`Your vault last synced with Caldera ${days} days ago, so your page at ${hub}/@${handle}/ stopped picking up new notes and your city stopped growing. Your page and city are still there.\n\nCaldera syncs while Obsidian is open with the Caldera plugin on. Open Obsidian and sync (one tap): ${link}\n\nNothing changed? In Obsidian, open Settings, then Community plugins, and turn Caldera on.\n\n--\nThis is a one-time email. Don't email me again: ${unsub}\nCaldera is run by ${POSTAL}. Privacy: ${hub}/privacy`);
+    return { subject, html, text };
+  }
+  async function sendObsReconnect(owner: string, handle: string, days: number): Promise<boolean> {
+    const to = reconnectTo(owner); if (!to) return false;
+    const id = crypto.randomBytes(18).toString("base64url"), unsub = `${hub}/v1/email/invite-unsub?t=${id}`;
+    q("INSERT INTO oneoff_mail VALUES (?,?,?,?,?)").run(id, "obsreconnect", owner, hashOf(to), new Date().toISOString());
+    const m = obsReconnectCompose(handle, days, `${hub}/o/open?src=obsreconnect`, unsub);
+    await send({ to, src: "email-obs-reconnect", subject: m.subject, html: m.html, text: m.text, headers: { "List-Unsubscribe": `<${unsub}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } });
+    return true;
+  }
+
   /** a plain one-off email in the Caldera shell (sign-up links, weekly update nudges) */
   async function note(m: { to: string; subject: string; title: string; html: string; text: string; headers?: Record<string, string>; src?: string }) {
     if (!m.to || suppressed(m.to)) return false;
     await send({ to: m.to, subject: ascii(m.subject), html: shell(esc(m.title), m.html), text: ascii(/450 S Melrose/.test(m.text) ? m.text : `${m.text}\n\n--\nCaldera is run by ${POSTAL}. Privacy: ${hub}/privacy`), headers: m.headers, src: m.src }); return true;
   }
-  return { messagePing, sendRaw: (m: Mail) => send(m), /** the one-click unsubscribe-from-all link for a member (null: no email row) */ unsubUrlOf: (owner: string) => { const r = row(owner); return r ? unsubUrl(r.token) : null; }, learnClick, learnGoal, learnPending, reconnectCompose, reconnectTo: (owner: string) => !!reconnectTo(owner), sendReconnect, note, subscribe, confirm, messageAlert, unsubToken, unsubscribe, status, runDigest, schedule, page, compose, isActive: (d: DigestData) => rank.active(d), hashOf, suggest, suggestion, promptFor, dismissPrompt, matches, hasConfirmed, sendSignin, sendInvite, inviteBlock, inviteUnsub, invitesToday: (inviter: string) => (q("SELECT COUNT(*) n FROM invites_sent WHERE inviter=? AND ts > ?").get(inviter, new Date(Date.now() - DAY).toISOString()) as any).n as number, inviteCap: INVITES_PER_DAY };
+  return { messagePing, sendRaw: (m: Mail) => send(m), /** the one-click unsubscribe-from-all link for a member (null: no email row) */ unsubUrlOf: (owner: string) => { const r = row(owner); return r ? unsubUrl(r.token) : null; }, learnClick, learnGoal, learnPending, reconnectCompose, obsReconnectCompose, sendObsReconnect, reconnectTo: (owner: string) => !!reconnectTo(owner), sendReconnect, note, subscribe, confirm, messageAlert, unsubToken, unsubscribe, status, runDigest, schedule, page, compose, isActive: (d: DigestData) => rank.active(d), hashOf, suggest, suggestion, promptFor, dismissPrompt, matches, hasConfirmed, sendSignin, sendInvite, inviteBlock, inviteUnsub, invitesToday: (inviter: string) => (q("SELECT COUNT(*) n FROM invites_sent WHERE inviter=? AND ts > ?").get(inviter, new Date(Date.now() - DAY).toISOString()) as any).n as number, inviteCap: INVITES_PER_DAY };
 }

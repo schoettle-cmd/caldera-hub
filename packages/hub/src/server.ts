@@ -43,6 +43,7 @@ import { funnel, BOT_UA, funnelDay } from "./funnel";
 import { heroPick, heroSwap, ghButton, type HeroPick } from "./homehero";
 import { pushModule, SW_JS, nbRow, nbPage, NB2_CSS, NB2_JS } from "./neighbourpush";
 import { msgPushModule } from "./msgpush";
+import { obsModule } from "./obsreconnect";
 import { inviteLanding, inviteTitle } from "./invitelanding";
 import { colleagueCard } from "./colleaguecard";
 import { ppPage, ppSettings, ppView, ppDefaults, PP_FIELDS, type PpData, type PpField, type PpShow } from "./publicprofile";
@@ -1247,6 +1248,7 @@ p{color:var(--muted)}ul{padding-left:18px}li{margin:6px 0}.card{border:1px solid
   MAP_HUB = (opts.publicUrl || "https://caldera.social").replace(/\/$/, "");
   let FEED: ReturnType<typeof feed> | null = null;   // the network feed (created once the helpers it needs exist)
   let MSG: ReturnType<typeof messages> | null = null;
+  let OBS: ReturnType<typeof obsModule> | null = null;   // Obsidian reconnect mail (obsreconnect.ts)
   let TEAM: ReturnType<typeof teamModule> | null = null;   // the Caldera team account and its hello message (teamdm.ts)   // direct messages (same)
   let TOOLS: ReturnType<typeof tools> | null = null;   // free tools members give away
   let LISTINGS: ReturnType<typeof listings> | null = null;   // apps and websites members list: details looked up once a day
@@ -1730,7 +1732,7 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
   function authed(req: http.IncomingMessage): string | null {
     const t = String(req.headers.authorization || "").replace(/^Bearer /, "");
     const row = q("SELECT id FROM tokens WHERE token=? AND expires > ?").get(hashToken(t), Date.now()) as any;
-    if (row?.id) FUNNEL.seen(row.id, "obsidian");   // their vault's plugin talked to us: they had Obsidian open
+    if (row?.id) { FUNNEL.seen(row.id, "obsidian"); OBS?.seen(row.id); }   // their vault's plugin talked to us: they had Obsidian open
     return row?.id || null;
   }
 
@@ -2898,6 +2900,11 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
       }
       if (req.method === "GET" && url.searchParams.get("src") === "homescreen") FUNNEL.track(req, "homescreen_open", p.slice(0, 40));
       if (req.method === "GET" && url.searchParams.get("src") === "teamdm") FUNNEL.track(req, "ret_cal_team_dm_visit", p.slice(0, 40));   // a tap in the team hello message (teamdm.ts)
+      if (req.method === "GET" && /^fe_cal_plugin_(readme|settings)$/.test(url.searchParams.get("src") || "")) FUNNEL.track(req, "fe_cal_plugin_readme", url.searchParams.get("src")!.slice(14) + ":" + p.slice(0, 30));   // plugin README / settings tab link (12-07)
+      // the "Open Obsidian and sync" button in the Obsidian reconnect mail: count the tap, then hand over to Obsidian
+      if (req.method === "GET" && p === "/o/open") {
+        if (url.searchParams.get("src") === "obsreconnect") FUNNEL.track(req, "ret_cal_obsidian_reconnect_open", "");
+        return emailPage(res, 200, "Opening Obsidian", `<h1>Opening Obsidian</h1><p>Your browser may ask first: choose Open. Caldera syncs while Obsidian is open with the Caldera plugin on.</p><p><a class="btn" href="obsidian://caldera">Open Obsidian</a></p><p class="mut">Nothing happened? Open Obsidian yourself. If Caldera is off: Settings, then Community plugins, and turn Caldera on.</p><script>setTimeout(function(){location.href='obsidian://caldera'},300)</script>`); }
       if (req.method === "GET" && url.searchParams.get("src") === "mpush") FUNNEL.track(req, "ret_cal_push_open", p.slice(0, 40));   // a tap on a message alert (msgpush.ts)
       if (req.method === "GET" && url.searchParams.get("src") === "npush") FUNNEL.track(req, "ret_push_open", p.slice(0, 40));   // a tap on a neighbour note (neighbourpush.ts)   // a launch from the home screen icon (manifest start_url)
       // the /world strip "From people you follow" (order caldera-follow-button, 12-04): a row tap, detail = the followed handle
@@ -4097,6 +4104,13 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
       json(res, err?.message === "too large" ? 413 : 400, { error: String(err?.message || err) });
     }
   });
+  // Obsidian reconnect mail (ret-caldera-obsidian-reconnect-mail, 12-07): one mail per member whose vault went quiet 7+ days
+  OBS = obsModule({ q: q as any, founderId: () => opts.founder ? byHandle(opts.founder.toLowerCase())?.id || null : null,
+    send: (owner, handle, days) => mail.sendObsReconnect(owner, handle, days), count: upCount });
+  if (opts.email?.send || opts.email?.resendKey) {
+    const go = () => { OBS!.sweep().then(n => { if (n) console.log(`[obsreconnect] sent ${n}`); }).catch((e: any) => console.error("[obsreconnect]", e?.message)); };
+    const t0 = setTimeout(go, 120_000), t = setInterval(go, 6 * 3600_000); (t0 as any).unref?.(); (t as any).unref?.();
+  }
   // team hello message (ret-caldera-team-hello-dm, Mike yes 12-06): from the "Caldera team" account, never the founder's; no email
   TEAM = teamModule({ q: q as any, hub: PUB(), order: () => worldNow().members.map(m => m.handle), profile,
     send: (f, t, text) => MSG ? MSG.system(f, t, text) : false, count: upCount, founderId: () => opts.founder ? byHandle(opts.founder.toLowerCase())?.id || null : null,
