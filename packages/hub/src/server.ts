@@ -44,6 +44,7 @@ import { heroPick, heroSwap, ghButton, type HeroPick } from "./homehero";
 import { pushModule, SW_JS, nbRow, nbPage, NB2_CSS, NB2_JS } from "./neighbourpush";
 import { msgPushModule } from "./msgpush";
 import { obsModule } from "./obsreconnect";
+import { fsModule, fsCard } from "./friendsuggest";
 import { inviteLanding, inviteTitle } from "./invitelanding";
 import { colleagueCard } from "./colleaguecard";
 import { ppPage, ppSettings, ppView, ppDefaults, PP_FIELDS, type PpData, type PpField, type PpShow } from "./publicprofile";
@@ -190,7 +191,7 @@ export const KUDOS: Record<string, string> = { heart: "\u2764\uFE0F", up: "\u{1F
 /** Who's looking, for the inline kudos + friend controls: a signed-in member gets a short-lived action token. */
 export interface BarViewer { handle: string; token: string; sent: string | null; friend: FriendState; why?: string }
 export type FriendState = "self" | "friends" | "incoming" | "requested" | "queued" | "none";
-export interface BarSocial { /** owner only: people who joined from their links (Share my city) */ invited?: number; /** owner only: neighbour notes on/off (neighbourpush.ts) */ nb?: boolean; /** owner only, city page: the daily-upgrade row (upgrades.ts) */ ug?: string; /** owner only, city page: notes this week (obsweek.ts) */ ow?: string; /** owner only, city page: Share my building (bshare.ts) */ sb?: string; views: number; showViews: boolean; tally: [string, number][]; owner: boolean; viewer?: BarViewer | null; inPage?: boolean; name?: string; avatar?: string | null; counts?: { friends: number; followers: number; following: number } }
+export interface BarSocial { /** owner only: people who joined from their links (Share my city) */ invited?: number; /** owner only: neighbour notes on/off (neighbourpush.ts) */ nb?: boolean; /** owner only, city page: the daily-upgrade row (upgrades.ts) */ ug?: string; /** owner only, city page: day-2 neighbours to add (friendsuggest.ts) */ fs?: string; /** owner only, city page: notes this week (obsweek.ts) */ ow?: string; /** owner only, city page: Share my building (bshare.ts) */ sb?: string; views: number; showViews: boolean; tally: [string, number][]; owner: boolean; viewer?: BarViewer | null; inPage?: boolean; name?: string; avatar?: string | null; counts?: { friends: number; followers: number; following: number } }
 export const FRIEND_LABEL: Record<FriendState, string> = { self: "", friends: "Friends \u2713", incoming: "Follow back", requested: "Following", queued: "Following", none: "+ Follow" };
 const compact = (n: number) => n < 1000 ? String(n) : n < 10_000 ? (n / 1000).toFixed(1).replace(/\.0$/, "") + "k" : Math.round(n / 1000) + "k";
 export interface OwnerNav { handle: string; current: "public" | "private"; publicHref: string; privateHref: string; privateExternal?: boolean; signout: string; note?: string; stale?: number; settings?: string; conn?: { github: boolean; obsidian: boolean } }
@@ -225,7 +226,7 @@ function socialChips(base: string, handle: string, so: BarSocial): string {
     const tally = so.tally.filter(([, v]) => v > 0).map(([k, v]) => `${KUDOS[k] || ""}&nbsp;${compact(v)}`).join(" &nbsp;");
     if (tally) stats.push(`<span title="Kudos people sent you">${tally}</span>`);
     // Share my city (daily feature caldera-share-city-card, Fable design share-city): the owner's one share entry point, with the picture
-    return `<div class="cb-social"><div class="cb-stats">${stats.join('<i aria-hidden="true">&middot;</i>')}</div>${so.ow || ""}${so.ug || ""}${shareCityCard(base, handle, so.invited || 0)}${so.sb || ""}${readmeBadgeBox(base, handle)}${so.nb !== undefined ? nbRow(base, so.nb) + `<script>${NB2_JS}</script>` : ""}</div>`;
+    return `<div class="cb-social"><div class="cb-stats">${stats.join('<i aria-hidden="true">&middot;</i>')}</div>${so.ow || ""}${so.ug || ""}${so.fs || ""}${shareCityCard(base, handle, so.invited || 0)}${so.sb || ""}${readmeBadgeBox(base, handle)}${so.nb !== undefined ? nbRow(base, so.nb) + `<script>${NB2_JS}</script>` : ""}</div>`;
   }
   // everyone else: follow, message and kudos act right here on the page (signed-in members, with the action token)
   const v = so.viewer || null, sent = v?.sent || null;
@@ -1249,6 +1250,7 @@ p{color:var(--muted)}ul{padding-left:18px}li{margin:6px 0}.card{border:1px solid
   let FEED: ReturnType<typeof feed> | null = null;   // the network feed (created once the helpers it needs exist)
   let MSG: ReturnType<typeof messages> | null = null;
   let OBS: ReturnType<typeof obsModule> | null = null;   // Obsidian reconnect mail (obsreconnect.ts)
+  let FSUG: ReturnType<typeof fsModule> | null = null;   // day-2 friend suggestions (friendsuggest.ts)
   let TEAM: ReturnType<typeof teamModule> | null = null;   // the Caldera team account and its hello message (teamdm.ts)   // direct messages (same)
   let TOOLS: ReturnType<typeof tools> | null = null;   // free tools members give away
   let LISTINGS: ReturnType<typeof listings> | null = null;   // apps and websites members list: details looked up once a day
@@ -3127,6 +3129,11 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
         if (/^[a-z0-9-]{1,39}$/.test(h) && byHandle(h)) { if (how) FUNNEL.track(req, "cal_bld_share", how); else if (j.ev === "bshare_open") FUNNEL.track(req, "cal_bld_land", h); }
         res.writeHead(204, { "cache-control": "no-store", "access-control-allow-origin": "*" }); return res.end(); }
       // the claim from the sandboxed city page (upgrades.ts): no cookie reaches here, so the page carries a one-time key
+      if (req.method === "POST" && (p === "/v1/fsug/add" || p === "/v1/fsug/no")) { let b0 = ""; for await (const x of req) { b0 += x; if (b0.length > 2000) break; }   // friendsuggest.ts (page key, no cookie)
+        let j: any = {}; try { j = JSON.parse(b0); } catch { /* bad body */ }
+        const k = String(j.k || ""), to = String(j.to || "").toLowerCase();
+        if (FSUG && /^[\w-]{16,40}$/.test(k)) { if (p === "/v1/fsug/no") FSUG.no(k); else if (/^[a-z0-9][a-z0-9-]{0,38}$/.test(to)) FSUG.tap(k, to); }
+        res.writeHead(204, { "cache-control": "no-store", "access-control-allow-origin": "*" }); return res.end(); }
       if (req.method === "POST" && p === "/v1/upgrades/claim") { let b0 = ""; for await (const x of req) { b0 += x; if (b0.length > 2000) break; }
         let k = ""; try { k = String(JSON.parse(b0).k || ""); } catch { /* bad body */ }
         const r = /^[\w-]{16,40}$/.test(k) ? UPS.claim(k) : null; if (r && r.n) upCount(r.owner, "ret_upgrade_claim", String(r.n));
@@ -3340,6 +3347,9 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
               soc.ug = ugRow({ handle: prS.handle, api: PUB(), token: pend.length ? UPS.token(prS.id, () => crypto.randomBytes(18).toString("base64url")) : "", pending: pend });
               if (pend.length) upCount(prS.id, "ret_return_with_pending", String(pend.length)); }
           } catch (e: any) { console.error("upgrades row", e?.message); }
+          if (own && soc && prS && rel === "city.html" && memberOf(req) === prS.id && FSUG) try {   // day-2 neighbours to add (friendsuggest.ts)
+            const list = FSUG.pick(prS); if (list.length) soc.fs = fsCard({ api: PUB(), handle: prS.handle, key: FSUG.shown(prS.id, list, () => crypto.randomBytes(18).toString("base64url")), list });
+          } catch (e: any) { console.error("friend suggest", e?.message); }
           if (own && soc && prS && rel === "city.html") try {   // notes this week (obsweek.ts): Obsidian cities only
             const os = owStats(html); if (os) { const n = OWS.week(prS.id, os); soc.ow = owRow(n, os.total); upCount(prS.id, "ret_cal_obsidian_week_view", n ? "new" : "none"); }
           } catch (e: any) { console.error("obs week", e?.message); }
@@ -4104,6 +4114,10 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
       json(res, err?.message === "too large" ? 413 : 400, { error: String(err?.message || err) });
     }
   });
+  FSUG = fsModule({ q: q as any, order: () => worldNow().members.map(m => m.handle), byHandle: (h: string) => { const pr = byHandle(h); return pr && listed(pr) && !modOf(pr.handle, pr.id) ? pr : null; },
+    stateOf: (me: string, to: string) => friendState(me, to).state, week: (h: string) => { try { const pr = byHandle(h); return pr ? towersOf(pr).reduce((a, t) => a + (t.week || 0), 0) : 0; } catch { return 0; } },
+    avatar: (id: string) => avatarOf(id), skip: (id: string) => !!TEAM && TEAM.isTeam(id),
+    add: (me: string, to: string) => { const r = friendAct(me, byHandle(to)); return r.status === 200 && r.body?.ok ? String(r.body.state || "requested") : null; }, count: upCount });
   // Obsidian reconnect mail (ret-caldera-obsidian-reconnect-mail, 12-07): one mail per member whose vault went quiet 7+ days
   OBS = obsModule({ q: q as any, founderId: () => opts.founder ? byHandle(opts.founder.toLowerCase())?.id || null : null,
     send: (owner, handle, days) => mail.sendObsReconnect(owner, handle, days), count: upCount });
