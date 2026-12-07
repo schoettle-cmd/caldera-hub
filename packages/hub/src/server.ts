@@ -34,6 +34,7 @@ export { effectiveTags, canonical, readmeSignal, depsOf } from "./tagkit";
 import { building } from "./building";
 import { cityArt, cardSvg, postCardSvg, toPng, groupPage, ogTags, LOGO as CARD_LOGO } from "./cards";
 import { towers, bsImage, sbBox, sblTag, type Tower } from "./bshare.js";
+import { teamModule, TEAM_HANDLE, TEAM_NAME, type Activity } from "./teamdm.js";
 import { cardFonts } from "./battlecard";
 import { feed, sentenceText, postTags, sentence } from "./feed";
 import { newsToday } from "./news";
@@ -1238,7 +1239,8 @@ p{color:var(--muted)}ul{padding-left:18px}li{margin:6px 0}.card{border:1px solid
 
   MAP_HUB = (opts.publicUrl || "https://caldera.social").replace(/\/$/, "");
   let FEED: ReturnType<typeof feed> | null = null;   // the network feed (created once the helpers it needs exist)
-  let MSG: ReturnType<typeof messages> | null = null;   // direct messages (same)
+  let MSG: ReturnType<typeof messages> | null = null;
+  let TEAM: ReturnType<typeof teamModule> | null = null;   // the Caldera team account and its hello message (teamdm.ts)   // direct messages (same)
   let TOOLS: ReturnType<typeof tools> | null = null;   // free tools members give away
   let LISTINGS: ReturnType<typeof listings> | null = null;   // apps and websites members list: details looked up once a day
   let GUIDE: ReturnType<typeof setupGuide> | null = null;   // the setup-guide DMs
@@ -2758,7 +2760,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
     avatar: id => { const pr = profile(id); if (!pr?.handle) return null; const b = body(pr); return b.photos?.avatar ? `/@${pr.handle}/${String(b.photos.avatar).replace(/^\.?\//, "")}` : null; }, orph: id => orphLevel(ORPH.fleetOf(id)), standing: id => BATTLE ? BATTLE.standing(id) : null }) : null;
   if (LB && GROWTH) GROWTH.onTick(() => LB.tick());
   (admin as any).leaderboard = LB; (admin as any).sysposts = SYS;
-  MSG = messages({ q, now, hub: opts.publicUrl || "https://caldera.social", profile, byHandle, body, modOf, areFriends, memberOf, sameOrigin, readBody, json, navify, tooMany, coldCap: (id: string) => EMP?.kindOf(id) === "business" ? 5 : 10, seal, unseal,
+  MSG = messages({ q, now, hub: opts.publicUrl || "https://caldera.social", profile, byHandle, body, modOf, areFriends, memberOf, sameOrigin, readBody, json, navify, tooMany, noMail: (x: string) => !!TEAM && TEAM.isTeam(x), coldCap: (id: string) => EMP?.kindOf(id) === "business" ? 5 : 10, seal, unseal,
     onSent: (req, from, toHandle, src) => {   // say-hi starters (12-05): log sayhi_sent, and a reply from its recipient within 7 days
       const to = byHandle(String(toHandle).toLowerCase().replace(/^@/, "")); if (!to) return;
       if (src === "sayhi") { if (q("INSERT OR IGNORE INTO sayhi VALUES (?,?,?,NULL)").run(from, to.id, Date.now()).changes) FUNNEL.track(req, "sayhi_sent", to.handle); }
@@ -2887,6 +2889,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
         } catch { /* best effort */ }
       }
       if (req.method === "GET" && url.searchParams.get("src") === "homescreen") FUNNEL.track(req, "homescreen_open", p.slice(0, 40));
+      if (req.method === "GET" && url.searchParams.get("src") === "teamdm") FUNNEL.track(req, "ret_cal_team_dm_visit", p.slice(0, 40));   // a tap in the team hello message (teamdm.ts)
       if (req.method === "GET" && url.searchParams.get("src") === "npush") FUNNEL.track(req, "ret_push_open", p.slice(0, 40));   // a tap on a neighbour note (neighbourpush.ts)   // a launch from the home screen icon (manifest start_url)
       // the /world strip "From people you follow" (order caldera-follow-button, 12-04): a row tap, detail = the followed handle
       if (req.method === "POST" && p === "/v1/ff/ev") {
@@ -2979,6 +2982,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
         return json(res, 200, { results: GUIDE.backfill(!!b?.dry) });
       }
       if (req.method === "GET" && url.searchParams.get("src") === "email-message-ping" && /^\/messages\/@/.test(p)) FUNNEL.track(req, "ret_cal_unread_ping_open", "");   // the ping's Reply tap
+      if (req.method === "GET" && p === "/messages/@" + TEAM_HANDLE && TEAM) { const me0 = memberOf(req); if (me0) try { TEAM.opened(me0); } catch { /* counting never breaks a page */ } }
       if (/^\/(messages(\/|$)|v1\/messages\/)/.test(p) && await MSG!.route(req, res, url, p)) return;
       if (/^\/(me\/building\/?|v1\/tags|v1\/people\/[a-z0-9-]+\/similar-stack$|v1\/intro\/|v1\/me\/intro-state|v1\/owner\/cal:[^/]+\/intros)/.test(p) && await B.route(req, res, url, p)) return;
 
@@ -4082,6 +4086,23 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
       json(res, err?.message === "too large" ? 413 : 400, { error: String(err?.message || err) });
     }
   });
+  // team hello message (ret-caldera-team-hello-dm, Mike yes 12-06): from the "Caldera team" account, never the founder's; no email
+  TEAM = teamModule({ q: q as any, hub: PUB(), order: () => worldNow().members.map(m => m.handle), profile,
+    send: (f, t, text) => MSG ? MSG.system(f, t, text) : false, count: upCount, founderId: () => opts.founder ? byHandle(opts.founder.toLowerCase())?.id || null : null,
+    newTeam: () => { const id = C.newIdentity();
+      return { id: id.id, boxPublic: id.boxPublic, sealedKey: seal(JSON.stringify(id)),
+        manifest: JSON.stringify(C.sign(id, "profile.manifest", { name: TEAM_NAME, handle: TEAM_HANDLE, boxKey: id.boxPublic, headline: "Notes from the people who run Caldera", listed: false })) }; },
+    active: () => {   // members active this week: a post, an agent post, a meetup, or public commits (their city data)
+      const m = new Map<string, Activity>(), wk = new Date(Date.now() - 7 * DAY).toISOString(), put = (id: string, a: Omit<Activity, "handle">) => { const pr = profile(id); if (pr?.handle && listed(pr) && !m.has(pr.handle)) m.set(pr.handle, { handle: pr.handle, ...a }); };
+      for (const r of q("SELECT author, detail, fields FROM posts WHERE status='open' AND ts > ? ORDER BY ts DESC").all(wk) as any[]) { let t = String(r.detail || ""); if (!t) try { const f = JSON.parse(r.fields || "{}"); t = String(f.title || f.what || f.name || ""); } catch { /* bad row */ } if (t) put(r.author, { kind: "post", text: t }); }
+      for (const r of q("SELECT owner, body FROM agent_posts WHERE status='ok' AND ts > ? ORDER BY ts DESC").all(wk) as any[]) if (r.body) put(r.owner, { kind: "agent", text: String(r.body) });
+      try { for (const r of q("SELECT owner, text FROM meetups WHERE closed IS NULL AND ts > ? ORDER BY ts DESC").all(Date.now() - 7 * DAY) as any[]) if (r.text) put(r.owner, { kind: "meetup", text: String(r.text) }); } catch { /* no meetups table yet */ }
+      for (const h of worldNow().members.map(x => x.handle)) { if (m.has(h)) continue; const pr = byHandle(h); if (!pr) continue;
+        const tw = towersOf(pr).filter(t => t.week > 0).sort((a, b) => b.week - a.week); const n = tw.reduce((a, t) => a + t.week, 0);
+        if (n > 0) put(pr.id, { kind: "commits", commits: n, repo: tw[0]!.repo }); }
+      return m; } });
+  { const go = () => { try { const n = TEAM!.run(); console.log(`[team] hello messages sent ${n}`); } catch (e: any) { console.error("[team]", e?.message); } };
+    const t = setInterval(go, 3600_000), t0 = setTimeout(go, 60_000); (t as any).unref?.(); (t0 as any).unref?.(); }
 
   // ---------------------------------------------------------------- private owner address
   // Listens on 127.0.0.1 only; meant to sit behind `tailscale serve`, which sets Tailscale-User-Login for the
@@ -4214,7 +4235,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
   const reconnectStats = () => { const rows = q("SELECT profile_id FROM gh_accounts WHERE reconnect IS NOT NULL AND reconnect_mailed IS NULL AND claimed IS NULL").all() as any[];
     return { flagged: rows.length, reachable: rows.filter(r => mail.reconnectTo(r.profile_id)).length }; };
 
-  return { upgradesRun: upRun, orpheus: ORPH, connectReport: (from?: string, weeks?: number) => EMP!.connectReport(from, weeks), stuckClaim: (o: any) => EMP.stuckClaim(o), emailPagesDaily: () => EMP.daily(), reconnect: { sweep: (max?: number) => reconnectOn ? reconnectSweep(max) : Promise.resolve(0), stats: reconnectStats, compose: mail.reconnectCompose }, ext, server, privateServer, db, admin, mail, featureMail: FEATURE, feed: FEED!, messages: MSG!, guide: GUIDE, offerNamed: () => offerNamed(), digestFor, networkFor, feedReady, headerItems, privateModes: PM, promptPrivateChoice, act: { token: (v: string, h: string, ttl?: number) => actToken(v, h, ttl), read: readAct },
+  return { upgradesRun: upRun, teamRun: () => TEAM ? TEAM.run() : 0, teamId: () => TEAM ? TEAM.id() : "", orpheus: ORPH, connectReport: (from?: string, weeks?: number) => EMP!.connectReport(from, weeks), stuckClaim: (o: any) => EMP.stuckClaim(o), emailPagesDaily: () => EMP.daily(), reconnect: { sweep: (max?: number) => reconnectOn ? reconnectSweep(max) : Promise.resolve(0), stats: reconnectStats, compose: mail.reconnectCompose }, ext, server, privateServer, db, admin, mail, featureMail: FEATURE, feed: FEED!, messages: MSG!, guide: GUIDE, offerNamed: () => offerNamed(), digestFor, networkFor, feedReady, headerItems, privateModes: PM, promptPrivateChoice, act: { token: (v: string, h: string, ttl?: number) => actToken(v, h, ttl), read: readAct },
     listen: (port = opts.port || 8787, host = process.env.CALDERA_HOST || "127.0.0.1") => new Promise<number>(r => server.listen(port, host, () => r((server.address() as any).port))),
     listenPrivate: (port = opts.privatePort || 0) => new Promise<number>(r => privateServer.listen(port, "127.0.0.1", () => r((privateServer.address() as any).port))) };
 }

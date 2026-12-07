@@ -35,6 +35,8 @@ export interface MsgCtx {
   readBody: (req: http.IncomingMessage) => Promise<any>; json: (res: http.ServerResponse, status: number, body: unknown) => void;
   navify: (html: string, current?: string) => string; /** new message requests a day for this sender (by profile type) */ coldCap?: (id: string) => number; tooMany: (key: string, max: number, windowMs?: number) => boolean;
   seal: (s: string) => string; unseal: (s: string) => string;
+  /** senders whose messages never reach email (the digest) or the 48 h unread ping: the Caldera team account (teamdm.ts) */
+  noMail?: (sender: string) => boolean;
   /** may this member start conversations with non-friends? (brand-new, empty accounts message friends only) */
   canRequest?: (pr: any) => boolean;
   /** a personal alert in the member's bell (message requests only; ordinary messages use the Messages badge) */
@@ -186,7 +188,7 @@ export function messages(c: MsgCtx) {
     const rows = q(`SELECT m.sender, m.body, m.ts, t.status, t.requested_by FROM msg_messages m JOIN msg_threads t ON t.id=m.thread WHERE (t.a=? OR t.b=?) AND m.sender<>? AND m.read_at IS NULL AND m.ts > ? ORDER BY m.ts DESC`).all(me, me, me, since) as any[];
     const by = new Map<string, { handle: string; name: string; count: number; preview: string; request: boolean }>();
     for (const r of rows) {
-      if (r.status === "ignored" || blocked(me, r.sender)) continue;
+      if (r.status === "ignored" || blocked(me, r.sender) || c.noMail?.(r.sender)) continue;
       const pr = c.profile(r.sender); if (!pr?.handle) continue;
       const x = by.get(r.sender) || { handle: pr.handle, name: pr.name || pr.handle, count: 0, preview: open(r.body).replace(/\s+/g, " ").slice(0, 120), request: r.status === "request" };
       x.count++; by.set(r.sender, x);
@@ -220,7 +222,7 @@ export function messages(c: MsgCtx) {
         x.n++; x.last = r; by.set(k, x);
       }
       for (const x of by.values()) {
-        if (x.last.status === "ignored" || emailOff(x.owner) || blocked(x.owner, x.sender)) continue;
+        if (x.last.status === "ignored" || emailOff(x.owner) || blocked(x.owner, x.sender) || c.noMail?.(x.sender)) continue;
         const rk = x.owner + " " + x.sender, rt = retries.get(rk);
         if (rt && rt.next > nowMs) continue;
         const prev = (q("SELECT ts FROM msg_emailed WHERE owner=? AND sender=?").get(x.owner, x.sender) as any)?.ts;
@@ -258,6 +260,7 @@ export function messages(c: MsgCtx) {
     const seen = new Set<string>();
     for (const r of rows) {
       if (sent >= 50) break; if (seen.has(r.thread)) continue; seen.add(r.thread);
+      if (c.noMail?.(r.sender)) continue;
       const owner = r.a === r.sender ? r.b : r.a;
       if (emailOff(owner) || blocked(owner, r.sender) || c.noPing?.(r.sender)) continue;
       const pr = c.profile(r.sender), mine = c.profile(owner); if (!usable(pr) || !usable(mine)) continue;
