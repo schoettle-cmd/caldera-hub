@@ -49,7 +49,9 @@ export const HOME_ARMS: Record<string, [string, string][]> = {
 // c dropped 2026-11-13 (countloop DROP at 800/arm: 9 of 915 acted, 1.0%, P(best) 2%; product-strategy)
 // home2 CONCLUDED 2026-12-01 (Mike: "use A"; at ~2,700/arm a 6 sign-ups 0.8% acted, d 6 0.7%, g 5 0.6%): control "a" for everyone
 // round 2 (LOOP NEXT TESTS "winner vs e, f, h, i, j"), started 2026-12-01 evening: a vs f "Meet developers by what they actually build" vs h "What does your code look like as a city?"; same salt, read from 12-02
-export const ARM_IDS = ["a", "f", "h"];
+// round 2 DROP a, f 2026-12-07 (countloop at 600/arm: a 1 of 624 acted 0 sign-ups, f 1 of 600 acted 0 sign-ups, h 7 of 619 acted 3 sign-ups, P(best) 96%): h is the new default.
+// round 3 (LOOP NEXT TESTS: remaining e, i, j; two arms 50/50 per the split-test rule), live 2026-12-07: h vs j "Connect with the people making what you care about" (e skipped: its "visitors parachute in" claim is not a shipped feature); read from 12-08 as home2r3
+export const ARM_IDS = ["h", "j"];
 
 let warned = false;
 /** this visitor's arm today ("a".."j"); vid = the funnel's visitor hash */
