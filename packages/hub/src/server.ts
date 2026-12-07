@@ -10,6 +10,7 @@ import { iaCard, iaNote, type IaState } from "./homeintro.js";
 import { p3Card, p3Chips, p3Parse, p3Prefill } from "./homeprofile3.js";
 import { meetupStore, muSection } from "./meetups.js";
 import { upgradeStore, workedOn, ugRow, upScript } from "./upgrades.js";
+import { owStats, owStore, owRow } from "./obsweek.js";
 import { cySlug, cyCities, cyRef, cyMain, cyHead, askParse, askKey, type CyMember } from "./citypage.js";
 import { orpheusHomeCard, orpheusCardDue } from "./homeorpheus.js";
 import { sinceStrip, sinceTarget, type SinceData, type SincePerson } from "./homesince.js";
@@ -186,7 +187,7 @@ export const KUDOS: Record<string, string> = { heart: "\u2764\uFE0F", up: "\u{1F
 /** Who's looking, for the inline kudos + friend controls: a signed-in member gets a short-lived action token. */
 export interface BarViewer { handle: string; token: string; sent: string | null; friend: FriendState; why?: string }
 export type FriendState = "self" | "friends" | "incoming" | "requested" | "queued" | "none";
-export interface BarSocial { /** owner only: people who joined from their links (Share my city) */ invited?: number; /** owner only: neighbour notes on/off (neighbourpush.ts) */ nb?: boolean; /** owner only, city page: the daily-upgrade row (upgrades.ts) */ ug?: string; /** owner only, city page: Share my building (bshare.ts) */ sb?: string; views: number; showViews: boolean; tally: [string, number][]; owner: boolean; viewer?: BarViewer | null; inPage?: boolean; name?: string; avatar?: string | null; counts?: { friends: number; followers: number; following: number } }
+export interface BarSocial { /** owner only: people who joined from their links (Share my city) */ invited?: number; /** owner only: neighbour notes on/off (neighbourpush.ts) */ nb?: boolean; /** owner only, city page: the daily-upgrade row (upgrades.ts) */ ug?: string; /** owner only, city page: notes this week (obsweek.ts) */ ow?: string; /** owner only, city page: Share my building (bshare.ts) */ sb?: string; views: number; showViews: boolean; tally: [string, number][]; owner: boolean; viewer?: BarViewer | null; inPage?: boolean; name?: string; avatar?: string | null; counts?: { friends: number; followers: number; following: number } }
 export const FRIEND_LABEL: Record<FriendState, string> = { self: "", friends: "Friends \u2713", incoming: "Follow back", requested: "Following", queued: "Following", none: "+ Follow" };
 const compact = (n: number) => n < 1000 ? String(n) : n < 10_000 ? (n / 1000).toFixed(1).replace(/\.0$/, "") + "k" : Math.round(n / 1000) + "k";
 export interface OwnerNav { handle: string; current: "public" | "private"; publicHref: string; privateHref: string; privateExternal?: boolean; signout: string; note?: string; stale?: number; settings?: string; conn?: { github: boolean; obsidian: boolean } }
@@ -221,7 +222,7 @@ function socialChips(base: string, handle: string, so: BarSocial): string {
     const tally = so.tally.filter(([, v]) => v > 0).map(([k, v]) => `${KUDOS[k] || ""}&nbsp;${compact(v)}`).join(" &nbsp;");
     if (tally) stats.push(`<span title="Kudos people sent you">${tally}</span>`);
     // Share my city (daily feature caldera-share-city-card, Fable design share-city): the owner's one share entry point, with the picture
-    return `<div class="cb-social"><div class="cb-stats">${stats.join('<i aria-hidden="true">&middot;</i>')}</div>${so.ug || ""}${shareCityCard(base, handle, so.invited || 0)}${so.sb || ""}${readmeBadgeBox(base, handle)}${so.nb !== undefined ? nbRow(base, so.nb) + `<script>${NB2_JS}</script>` : ""}</div>`;
+    return `<div class="cb-social"><div class="cb-stats">${stats.join('<i aria-hidden="true">&middot;</i>')}</div>${so.ow || ""}${so.ug || ""}${shareCityCard(base, handle, so.invited || 0)}${so.sb || ""}${readmeBadgeBox(base, handle)}${so.nb !== undefined ? nbRow(base, so.nb) + `<script>${NB2_JS}</script>` : ""}</div>`;
   }
   // everyone else: follow, message and kudos act right here on the page (signed-in members, with the action token)
   const v = so.viewer || null, sent = v?.sent || null;
@@ -2189,6 +2190,7 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
     const extra: Record<string, number> = {}; for (const u of UPS.claimed(pr.id)) if (u.kind === "floor" && u.repo) extra[u.repo] = (extra[u.repo] || 0) + 1;
     return towers(JSON.parse(m[1]), extra); } catch { return []; } };
   const MEET = meetupStore(q);
+  const OWS = owStore(q as any);
   // Daily upgrades (upgrades.ts, ret-caldera-daily-upgrade-claim): one per member per day they push public work
   const UPS = upgradeStore(q as any);
   const upCount = (owner: string, step: string, detail: string) => { try { q("INSERT OR IGNORE INTO funnel_events VALUES (?,?,?,?,?)").run(funnelDay(), "up:" + owner.slice(-12), step, detail.slice(0, 40), now()); } catch { /* counting never breaks a run */ } };
@@ -3316,6 +3318,9 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
               soc.ug = ugRow({ handle: prS.handle, api: PUB(), token: pend.length ? UPS.token(prS.id, () => crypto.randomBytes(18).toString("base64url")) : "", pending: pend });
               if (pend.length) upCount(prS.id, "ret_return_with_pending", String(pend.length)); }
           } catch (e: any) { console.error("upgrades row", e?.message); }
+          if (own && soc && prS && rel === "city.html") try {   // notes this week (obsweek.ts): Obsidian cities only
+            const os = owStats(html); if (os) { const n = OWS.week(prS.id, os); soc.ow = owRow(n, os.total); upCount(prS.id, "ret_cal_obsidian_week_view", n ? "new" : "none"); }
+          } catch (e: any) { console.error("obs week", e?.message); }
           if (prS && rel === "city.html") try {   // Share my building: the owner's box, and the tag a friend sees on #b=<repo>
             const tw = towersOf(prS), tag = sblTag({ handle: prS.handle, viewer: own ? "own" : viewer ? "in" : "out", api: PUB(), towers: tw });
             if (tag) html = html.replace(/<\/body>/i, () => tag + "</body>");
