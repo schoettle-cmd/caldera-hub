@@ -290,7 +290,7 @@ test("a message email that fails (Resend 429) is retried on a later sweep instea
 });
 
 test("48-hour unread ping (ret-caldera-say-hi-reply-ping): once per thread, confirmed address only, not when off, event logged", async () => {
-  const d = __mkdtemp(path.join(os.tmpdir(), "caldera-msgping-")); const sent = [];
+  const d = __mkdtemp(path.join(os.tmpdir(), "caldera-msgping-")); const sent = []; process.env.CALDERA_HOLD_OFF = "1";   // the ping is on hold live (12-07); this tests the send itself
   const hub = createHub({ dataDir: d, publicUrl: "http://hub.test", limits: { newProfilesPerDay: 100 }, email: { send: async m => { sent.push(m); } } });
   const base = "http://127.0.0.1:" + await hub.listen(0);
   try {

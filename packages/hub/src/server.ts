@@ -430,6 +430,10 @@ pin.onclick=function(){d.requestWindow({width:420,height:260}).then(function(w){
 document.getElementById('back').onclick=function(){if(pw)pw.close()}})();</script></body></html>`;
 }
 
+/** Sends on hold (Growth Reengage 12-07 ret-caldera-hold-read-routed-mails, rule 13 f: at most 2 live growth changes per
+ *  product). Held until the 2026-12-14 read; take a name out of this list only on the retention owner's word. */
+const HOLD = new Set(["obsidian-reconnect-mail", "say-hi-reply-ping", "kudos-received-mail"]);
+export const HELD = (name: string) => HOLD.has(name) && process.env.CALDERA_HOLD_OFF !== "1";   // tests of the held sends set CALDERA_HOLD_OFF=1
 export function createHub(opts: HubOptions) {
   C.FLAGS.garden = !!opts.garden;   // paused unless this hub turns it on
   fs.mkdirSync(path.join(opts.dataDir, "profiles"), { recursive: true });
@@ -2785,7 +2789,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
     notify: (to, a) => { alerts.post({ title: a.title, body: a.body, ctaLabel: a.ctaLabel, ctaUrl: a.ctaUrl, target: to, key: a.key, by: "messages" }); },
     // a new message emails the recipient (summary address, else their GitHub-verified one) when email is set up on this hub
     mailAlert: (opts.email?.send || opts.email?.resendKey) ? (to, a) => mail.messageAlert(to, a) : undefined,
-    mailPing: (opts.email?.send || opts.email?.resendKey) ? (to, a) => mail.messagePing(to, a) : undefined,
+    mailPing: (opts.email?.send || opts.email?.resendKey) && !HELD("say-hi-reply-ping") ? (to, a) => mail.messagePing(to, a) : undefined,
     onPing: owner => upCount(owner, "ret_cal_unread_ping", ""),
     noPing: sender => !!opts.founder && profile(sender)?.handle === String(opts.founder).toLowerCase(),
     sign: (s: string) => crypto.createHmac("sha256", PRIV_KEY).update(s).digest("hex") });
@@ -4127,7 +4131,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
     sendHello: (o, a) => mail.sendHello(o, a), sendKudos: (o, a) => mail.sendKudos(o, a), held: (o: string) => mail.marketedToday(o), count: upCount });
   if (opts.email?.send || opts.email?.resendKey) {
     const hi = () => { LIFE.helloSweep().then(n => { if (n) console.log(`[hellomail] sent ${n}`); }).catch((e: any) => console.error("[hellomail]", e?.message)); };
-    const kd = () => { LIFE.kudosSweep().then(n => { if (n) console.log(`[kudosmail] sent ${n}`); }).catch((e: any) => console.error("[kudosmail]", e?.message)); };
+    const kd = () => { if (HELD("kudos-received-mail")) return; LIFE.kudosSweep().then(n => { if (n) console.log(`[kudosmail] sent ${n}`); }).catch((e: any) => console.error("[kudosmail]", e?.message)); };
     const t0 = setTimeout(() => { hi(); kd(); }, 180_000), t1 = setInterval(hi, 6 * 3600_000), t2 = setInterval(kd, 30 * 60_000);
     for (const t of [t0, t1, t2]) (t as any).unref?.();
   }
@@ -4135,7 +4139,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
   OBS = obsModule({ q: q as any, founderId: () => opts.founder ? byHandle(opts.founder.toLowerCase())?.id || null : null,
     send: (owner, handle, days) => mail.sendObsReconnect(owner, handle, days), held: (o: string) => mail.marketedToday(o), count: upCount });
   if (opts.email?.send || opts.email?.resendKey) {
-    const go = () => { OBS!.sweep().then(n => { if (n) console.log(`[obsreconnect] sent ${n}`); }).catch((e: any) => console.error("[obsreconnect]", e?.message)); };
+    const go = () => { if (HELD("obsidian-reconnect-mail")) return; OBS!.sweep().then(n => { if (n) console.log(`[obsreconnect] sent ${n}`); }).catch((e: any) => console.error("[obsreconnect]", e?.message)); };
     const t0 = setTimeout(go, 120_000), t = setInterval(go, 6 * 3600_000); (t0 as any).unref?.(); (t as any).unref?.();
   }
   // team hello message (ret-caldera-team-hello-dm, Mike yes 12-06): from the "Caldera team" account, never the founder's; no email
