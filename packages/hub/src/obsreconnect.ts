@@ -14,6 +14,8 @@ export interface ObsCtx {
   q: Q;
   founderId: () => string | null;
   /** send the mail (false: no reachable address) */
+  /** this member already had today's Caldera marketing mail */
+  held?: (owner: string) => boolean;
   send: (owner: string, handle: string, days: number) => Promise<boolean>;
   count: (owner: string, step: string, detail: string) => void;
   now?: () => number;
@@ -51,9 +53,11 @@ export function obsModule(c: ObsCtx) {
     let n = 0;
     for (const m of due()) {
       if (n >= max) break;
+      if (c.held?.(m.id)) continue;   // today's slot is used: asked again next run
       q("INSERT OR IGNORE INTO obs_reconnect VALUES (?,?,?,0)").run(m.id, new Date(now()).toISOString(), m.days);   // before sending: never twice
       let ok = false; try { ok = await c.send(m.id, m.handle, m.days); } catch (e: any) { console.error("[obsreconnect]", e?.message); }
       if (ok) { q("UPDATE obs_reconnect SET sent=1 WHERE owner=?").run(m.id); c.count(m.id, "ret_cal_obsidian_reconnect", String(m.days)); n++; }
+      else if (c.held?.(m.id)) q("DELETE FROM obs_reconnect WHERE owner=? AND sent=0").run(m.id);   // refused on the daily cap: still due
     }
     return n;
   }

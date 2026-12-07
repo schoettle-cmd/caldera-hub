@@ -31,3 +31,23 @@ test("the guard decides: blocked mail is not sent; on no answer only auth and da
     await mail.note({ to: "a@x.test", subject: "Code", title: "Code", html: "<p>123</p>", text: "123", src: "signin-code" }); assert.equal(sent.length, 2, "sign-in still goes");
   } finally { globalThis.fetch = real; g.closeAllConnections?.(); g.close(); hub.server?.close?.(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("one marketing mail a day: a refused or used slot is not asked again, transactional mail still goes", async () => {
+  let block = true; const checks = [];
+  const g = http.createServer((req, res) => { let b = ""; req.on("data", d => b += d); req.on("end", () => { checks.push(JSON.parse(b));
+    res.setHeader("content-type", "application/json"); res.end(JSON.stringify(block ? { ok: false, reasons: ["cap_product_day"] } : { ok: true })); }); });
+  await new Promise(r => g.listen(0, "127.0.0.1", r)); process.env.MAILGUARD_URL = `http://127.0.0.1:${g.address().port}/mailguard/check`; delete process.env.MAILGUARD;
+  const sent = [], real = globalThis.fetch;
+  globalThis.fetch = async (u, o) => { if (String(u).includes("resend")) { sent.push(JSON.parse(o.body)); return { ok: true, status: 200, json: async () => ({ id: "x" }), text: async () => "" }; } return real(u, o); };
+  const dir = __mkdtemp(path.join(os.tmpdir(), "cal-mg-"));
+  const hub = createHub({ dataDir: dir, publicUrl: "https://hub.test", email: { resendKey: "re_test" } });
+  try {
+    const mail = hub.mail || hub.email;
+    const m = (to, src) => mail.note({ to, subject: "Hi", title: "Hi", html: "<p>Hello</p>", text: "Hello", src });
+    await m("a@x.test", "email-hello"); await m("a@x.test", "email-hello"); await m("a@x.test", "email-obs-reconnect");
+    assert.equal(checks.length, 1, "refused on the cap: no second check today"); assert.equal(sent.length, 0);
+    block = false; await m("b@x.test", "email-hello"); await m("b@x.test", "email-kudos");
+    assert.equal(checks.length, 2, "slot used: no second check"); assert.equal(sent.length, 1);
+    await m("b@x.test", "email-invite"); assert.equal(sent.length, 2, "transactional is not capped here");
+  } finally { globalThis.fetch = real; g.closeAllConnections?.(); g.close(); hub.server?.close?.(); }
+});

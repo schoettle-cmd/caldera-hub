@@ -21,6 +21,8 @@ export interface LifeCtx {
   profile: (id: string) => any;
   tags: (pr: any) => Set<string>;
   skip: (id: string) => boolean;
+  /** this member already had today's Caldera marketing mail */
+  held?: (owner: string) => boolean;
   sendHello: (owner: string, a: { name: string; people: Hello[] }) => Promise<boolean>;
   sendKudos: (owner: string, a: { name: string; from: string; fromName: string; n: number }) => Promise<boolean>;
   count: (owner: string, step: string, detail: string) => void;
@@ -55,12 +57,14 @@ export function lifeModule(c: LifeCtx) {
     const tagsOf = (h: string) => { if (!tc.has(h)) { const p = c.byHandle(h); tc.set(h, p && !c.skip(p.id) ? c.tags(c.profile(p.id) || p) : null); } return tc.get(h)!; };
     for (const p of helloDue()) {
       if (n >= max) break;
+      if (c.held?.(p.id)) continue;   // today's slot is used: asked again next run
       const people = helloPick(order, p.handle, c.tags(c.profile(p.id) || p), tagsOf);
       if (!people.length) continue;   // nobody nearby shares a tag: nothing true to say (asked again next run)
       for (const x of people) x.name = String(c.byHandle(x.handle)?.name || x.handle);
       q("INSERT OR IGNORE INTO hello_mail VALUES (?,?,0,?)").run(p.id, new Date(now()).toISOString(), people.map(x => x.handle).join(","));   // before sending: never twice
       let ok = false; try { ok = await c.sendHello(p.id, { name: String(p.name || ""), people }); } catch (e: any) { console.error("[hellomail]", e?.message); }
       if (ok) { q("UPDATE hello_mail SET sent=1 WHERE owner=?").run(p.id); c.count(p.id, "fe_cal_hello_mail_sent", String(people.length)); n++; }
+      else if (c.held?.(p.id)) q("DELETE FROM hello_mail WHERE owner=? AND sent=0").run(p.id);   // refused on the daily cap: still due
     }
     return n;
   }
@@ -74,11 +78,13 @@ export function lifeModule(c: LifeCtx) {
       if (seen.has(r.recipient)) continue; seen.add(r.recipient);
       if (c.skip(r.recipient) || q("SELECT 1 FROM kudos_mail WHERE owner=? AND day=?").get(r.recipient, day)) continue;
       const last = q("SELECT MAX(ts) t FROM kudos_mail WHERE owner=?").get(r.recipient) as any; if (last?.t && last.t >= r.ts) continue;   // already told about these
+      if (c.held?.(r.recipient)) continue;
       const me = c.profile(r.recipient), from = c.profile(r.sender); if (!me?.handle || !from?.handle) continue;
       const cnt = (q("SELECT COUNT(*) n FROM kudos WHERE recipient=? AND sender<>recipient AND ts > ?").get(r.recipient, last?.t && last.t > since ? last.t : since) as any).n as number;
       q("INSERT OR IGNORE INTO kudos_mail VALUES (?,?,?,?)").run(r.recipient, day, new Date(t).toISOString(), r.sender);
       let ok = false; try { ok = await c.sendKudos(r.recipient, { name: String(me.name || ""), from: from.handle, fromName: String(from.name || from.handle), n: cnt }); } catch (e: any) { console.error("[kudosmail]", e?.message); }
       if (ok) { c.count(r.recipient, "ret_cal_kudos_mail_sent", String(cnt)); n++; }
+      else if (c.held?.(r.recipient)) q("DELETE FROM kudos_mail WHERE owner=? AND day=?").run(r.recipient, day);
     }
     return n;
   }

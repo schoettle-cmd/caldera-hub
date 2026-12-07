@@ -4124,7 +4124,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
   const LIFE = lifeModule({ q: q as any, order: () => worldNow().members.map(m => m.handle), byHandle: (h: string) => { const pr = byHandle(h); return pr && listed(pr) && !modOf(pr.handle, pr.id) ? pr : null; },
     profile, tags: (pr: any) => { try { return interests(pr).topics; } catch { return new Set<string>(); } },
     skip: (id: string) => (!!TEAM && TEAM.isTeam(id)) || (!!opts.founder && byHandle(opts.founder.toLowerCase())?.id === id),
-    sendHello: (o, a) => mail.sendHello(o, a), sendKudos: (o, a) => mail.sendKudos(o, a), count: upCount });
+    sendHello: (o, a) => mail.sendHello(o, a), sendKudos: (o, a) => mail.sendKudos(o, a), held: (o: string) => mail.marketedToday(o), count: upCount });
   if (opts.email?.send || opts.email?.resendKey) {
     const hi = () => { LIFE.helloSweep().then(n => { if (n) console.log(`[hellomail] sent ${n}`); }).catch((e: any) => console.error("[hellomail]", e?.message)); };
     const kd = () => { LIFE.kudosSweep().then(n => { if (n) console.log(`[kudosmail] sent ${n}`); }).catch((e: any) => console.error("[kudosmail]", e?.message)); };
@@ -4133,7 +4133,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
   }
   // Obsidian reconnect mail (ret-caldera-obsidian-reconnect-mail, 12-07): one mail per member whose vault went quiet 7+ days
   OBS = obsModule({ q: q as any, founderId: () => opts.founder ? byHandle(opts.founder.toLowerCase())?.id || null : null,
-    send: (owner, handle, days) => mail.sendObsReconnect(owner, handle, days), count: upCount });
+    send: (owner, handle, days) => mail.sendObsReconnect(owner, handle, days), held: (o: string) => mail.marketedToday(o), count: upCount });
   if (opts.email?.send || opts.email?.resendKey) {
     const go = () => { OBS!.sweep().then(n => { if (n) console.log(`[obsreconnect] sent ${n}`); }).catch((e: any) => console.error("[obsreconnect]", e?.message)); };
     const t0 = setTimeout(go, 120_000), t = setInterval(go, 6 * 3600_000); (t0 as any).unref?.(); (t as any).unref?.();

@@ -47,3 +47,16 @@ test("kudos sweep: one mail a day per member, newest sender, count; old kudos no
   k("c", "me", 0.2); await s.m.kudosSweep(); assert.equal(s.kud.length, 1, "max one a day");
   assert.deepEqual(s.counts.find(c => c[1] === "ret_cal_kudos_mail_sent"), ["id-me", "ret_cal_kudos_mail_sent", "2"]);
 });
+
+test("hello sweep: a member held by the daily mail cap is not marked, and gets it on a later run", async () => {
+  const db = new DatabaseSync(":memory:"), q = sql => db.prepare(sql);
+  q("CREATE TABLE profiles (id TEXT, handle TEXT, name TEXT, created TEXT)").run();
+  q("CREATE TABLE msg_messages (sender TEXT)").run();
+  for (const h of ["me", "e"]) q("INSERT INTO profiles VALUES (?,?,?,?)").run("id-" + h, h, h, iso(h === "me" ? 5 : 1));
+  let held = false, calls = 0, ok = false;
+  const m = M.lifeModule({ q, order: () => ["me", "e"], byHandle: h => ({ id: "id-" + h, handle: h, name: h }), profile: id => q("SELECT * FROM profiles WHERE id=?").get(id),
+    tags: () => new Set(["rust"]), skip: () => false, held: () => held, sendHello: async () => { calls++; if (!ok) held = true; return ok; }, sendKudos: async () => true, count: () => {}, now: () => T });
+  await m.helloSweep(); await m.helloSweep();
+  assert.equal(calls, 1); assert.equal(m.helloDue().length, 1, "still due");
+  held = false; ok = true; assert.equal(await m.helloSweep(), 1); assert.equal(m.helloDue().length, 0);
+});

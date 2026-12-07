@@ -235,7 +235,7 @@ export function emailer(ctx: EmailCtx) {
     });
     sendChain = turn.catch(() => {});
     // the provider refused it for good: tell the guard, so it doesn't count as sent (nor on the learning arm) and a re-send isn't a repeat
-    turn.catch(() => { if (typeof g === "number") guardRelease(g); });
+    turn.catch(() => { if (typeof g === "number") guardRelease(g); if (kindOf(m) === "marketing") q("DELETE FROM mail_marketed WHERE hash=? AND day=?").run(hashOf(m.to), laDay()); });
     return turn;
   }
   let sendChain: Promise<void> = Promise.resolve(), lastSend = 0;
@@ -244,10 +244,18 @@ export function emailer(ctx: EmailCtx) {
   // summary still go, the rest is held. MAILGUARD=off skips the guard (a hub that runs without one).
   const KIND: Record<string, string> = { "signup-email": "auth", "signin-code": "auth", "signin-link": "auth", "publish-confirm": "auth", "email-message": "transactional", "email-message-request": "transactional",
     "email-invite": "transactional", "email-reconnect": "marketing", "email-obs-reconnect": "marketing", "email-hello": "marketing", "email-kudos": "marketing", "email-update-nudge": "marketing", "stuck-claim": "marketing", "battle-report": "daily" };
+  // The guard allows 1 Caldera marketing mail per person per Pacific day. Remember who has had theirs (passed here, or refused on
+  // that cap), so a second sender or a 15-minute retry never asks again (ops 20261207: blocked:caldera:cap_product_day).
+  q("CREATE TABLE IF NOT EXISTS mail_marketed (hash TEXT, day TEXT, PRIMARY KEY (hash, day))").run();
+  const laDay = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(new Date());
+  const marketed = (to: string) => !!q("SELECT 1 FROM mail_marketed WHERE hash=? AND day=?").get(hashOf(to), laDay());
+  const markMarketed = (to: string) => { q("INSERT OR IGNORE INTO mail_marketed VALUES (?,?)").run(hashOf(to), laDay()); };
+  const kindOf = (m: Mail) => m.kind || KIND[m.src || ""] || "transactional";
   /** true, or the guard's check id = send it; false = don't */
   async function guardOk(m: Mail): Promise<boolean | number> {
     if (process.env.MAILGUARD === "off") return true;
-    const kind = m.kind || KIND[m.src || ""] || "transactional", template = m.src || m.kind || "note";
+    const kind = kindOf(m), template = m.src || m.kind || "note";
+    if (kind === "marketing" && marketed(m.to)) return false;   // today's slot is used: not a new check
     const hdr = m.headers || {}, unsub = Object.keys(hdr).some(k => /^list-unsubscribe$/i.test(k));
     const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 2000);
     try {
@@ -260,8 +268,10 @@ export function emailer(ctx: EmailCtx) {
         // the guard's email link tags for the session tracer (es_src/es_p/es_s + utm on caldera.social links, href only;
         // growth/linktags.py, Mike 11-08). The text part a reader sees stays as written.
         if (typeof g.html === "string" && g.html && m.html) m.html = g.html;
+        if (kind === "marketing") markMarketed(m.to);
         return Number(g.id) > 0 ? Number(g.id) : true;
       }
+      if (kind === "marketing" && /\bcap_(product_)?day\b/.test(((g && g.reasons) || []).join(" "))) markMarketed(m.to);
       console.log("[mailguard] blocked", template, kind, String(m.to || "").replace(/(.{2}).*@/, "$1…@"), ((g && g.reasons) || []).join("; ").slice(0, 200));
       return false;
     } catch (e) { const ok = kind === "auth" || kind === "daily"; if (!ok) console.log("[mailguard] held (no answer)", template, kind); return ok; }
@@ -690,8 +700,8 @@ ${tiles}<tr><td class="cd-pad" style="padding:16px 20px 0">${H.join("\n")}</td><
     const id = crypto.randomBytes(18).toString("base64url"), unsub = `${hub}/v1/email/invite-unsub?t=${id}`;
     q("INSERT INTO oneoff_mail VALUES (?,?,?,?,?)").run(id, "obsreconnect", owner, hashOf(to), new Date().toISOString());
     const m = obsReconnectCompose(handle, days, `${hub}/o/open?src=obsreconnect`, unsub);
-    await send({ to, src: "email-obs-reconnect", subject: m.subject, html: m.html, text: m.text, headers: { "List-Unsubscribe": `<${unsub}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } });
-    return true;
+    const ok = (await send({ to, src: "email-obs-reconnect", subject: m.subject, html: m.html, text: m.text, headers: { "List-Unsubscribe": `<${unsub}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } })) !== false;
+    return ok;
   }
 
   // ---- first hello (engine action fe-cal-first-hello-mail, 12-07, lifemail.ts): a member who never sent a message gets ONE
@@ -712,8 +722,8 @@ ${tiles}<tr><td class="cd-pad" style="padding:16px 20px 0">${H.join("\n")}</td><
     const id = crypto.randomBytes(18).toString("base64url"), unsub = `${hub}/v1/email/invite-unsub?t=${id}`;
     q("INSERT INTO oneoff_mail VALUES (?,?,?,?,?)").run(id, "hello", owner, hashOf(to), new Date().toISOString());
     const m = helloCompose(a, unsub);
-    await send({ to, src: "email-hello", subject: m.subject, html: m.html, text: m.text, headers: { "List-Unsubscribe": `<${unsub}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } });
-    return true;
+    const ok = (await send({ to, src: "email-hello", subject: m.subject, html: m.html, text: m.text, headers: { "List-Unsubscribe": `<${unsub}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } })) !== false;
+    return ok;
   }
   // ---- kudos received (engine action ret-caldera-kudos-received-mail, 12-07, lifemail.ts): confirmed summary address only
   // (email on), at most one a day; who sent it and one tap to say thanks in their conversation.
@@ -729,8 +739,8 @@ ${tiles}<tr><td class="cd-pad" style="padding:16px 20px 0">${H.join("\n")}</td><
     const r = row(owner), to = r && r.confirmed ? addr(r) : "";
     if (!to || suppressed(to)) return false;
     const unsub = unsubUrl(r.token), m = kudosCompose(a, unsub);
-    await send({ to, src: "email-kudos", subject: m.subject, html: m.html, text: m.text, headers: { "List-Unsubscribe": `<${unsub}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } });
-    return true;
+    const ok = (await send({ to, src: "email-kudos", subject: m.subject, html: m.html, text: m.text, headers: { "List-Unsubscribe": `<${unsub}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } })) !== false;
+    return ok;
   }
 
   /** a plain one-off email in the Caldera shell (sign-up links, weekly update nudges) */
@@ -738,5 +748,5 @@ ${tiles}<tr><td class="cd-pad" style="padding:16px 20px 0">${H.join("\n")}</td><
     if (!m.to || suppressed(m.to)) return false;
     await send({ to: m.to, subject: ascii(m.subject), html: shell(esc(m.title), m.html), text: ascii(/450 S Melrose/.test(m.text) ? m.text : `${m.text}\n\n--\nCaldera is run by ${POSTAL}. Privacy: ${hub}/privacy`), headers: m.headers, src: m.src }); return true;
   }
-  return { messagePing, sendRaw: (m: Mail) => send(m), /** the one-click unsubscribe-from-all link for a member (null: no email row) */ unsubUrlOf: (owner: string) => { const r = row(owner); return r ? unsubUrl(r.token) : null; }, learnClick, learnGoal, learnPending, reconnectCompose, obsReconnectCompose, sendObsReconnect, helloCompose, sendHello, kudosCompose, sendKudos, reconnectTo: (owner: string) => !!reconnectTo(owner), sendReconnect, note, subscribe, confirm, messageAlert, unsubToken, unsubscribe, status, runDigest, schedule, page, compose, isActive: (d: DigestData) => rank.active(d), hashOf, suggest, suggestion, promptFor, dismissPrompt, matches, hasConfirmed, sendSignin, sendInvite, inviteBlock, inviteUnsub, invitesToday: (inviter: string) => (q("SELECT COUNT(*) n FROM invites_sent WHERE inviter=? AND ts > ?").get(inviter, new Date(Date.now() - DAY).toISOString()) as any).n as number, inviteCap: INVITES_PER_DAY };
+  return { messagePing, sendRaw: (m: Mail) => send(m), /** the one-click unsubscribe-from-all link for a member (null: no email row) */ unsubUrlOf: (owner: string) => { const r = row(owner); return r ? unsubUrl(r.token) : null; }, learnClick, learnGoal, learnPending, reconnectCompose, obsReconnectCompose, sendObsReconnect, helloCompose, sendHello, kudosCompose, sendKudos, reconnectTo: (owner: string) => !!reconnectTo(owner), marketedToday: (owner: string) => { const to = reconnectTo(owner); return !!to && marketed(to); }, sendReconnect, note, subscribe, confirm, messageAlert, unsubToken, unsubscribe, status, runDigest, schedule, page, compose, isActive: (d: DigestData) => rank.active(d), hashOf, suggest, suggestion, promptFor, dismissPrompt, matches, hasConfirmed, sendSignin, sendInvite, inviteBlock, inviteUnsub, invitesToday: (inviter: string) => (q("SELECT COUNT(*) n FROM invites_sent WHERE inviter=? AND ts > ?").get(inviter, new Date(Date.now() - DAY).toISOString()) as any).n as number, inviteCap: INVITES_PER_DAY };
 }
