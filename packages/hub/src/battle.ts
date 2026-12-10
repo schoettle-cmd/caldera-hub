@@ -335,6 +335,9 @@ export interface NightIn {
   bombs?: NightBomb[];
   /** Frontier lands (frontier.ts): only an Armory bomb aimed at one can hit it. They fire nothing, have no shield and are
    *  nobody's rival. Ids are "uc:<login>". */ lands?: Fighter[];
+  /** Challenge links (challenge.ts): challenger -> the unclaimed preview cities they challenged for tonight ("uc:<login>").
+   *  A target for that challenger only: their first aimed shots go there, nobody else can pick it, and it fires nothing. */
+  challenges?: Map<string, Fighter[]>;
 }
 export interface NightBomb { id: number; a: string; w: Weapon; k: string; word: string; target: string | null }
 export const band = (side: number) => side <= 3 ? 0 : side <= 5 ? 1 : side <= 8 ? 2 : 3;
@@ -432,7 +435,8 @@ export function resolveNight(o: NightIn): { shots: Shot[]; raiders: string[]; fi
   for (const a of F) {
     const pc = 1 / Math.max(1, a.heads), rivals = rivalsOf(a);
     const ok = (t: Fighter | undefined): t is Fighter => !!t && t.id !== a.id && targetable(t) && !o.lastPairs?.has(a.id + ">" + t.id);
-    const aimed = (o.aims?.get(a.id) || []).map(id => byId.get(id)).filter(ok).slice(0, WAR.manualCap);
+    const ch = (o.challenges?.get(a.id) || []).filter(t => t.id !== a.id && targetable(t) && !byId.has(t.id));   // challenge links: their own target only
+    const aimed = [...ch, ...(o.aims?.get(a.id) || []).map(id => byId.get(id)).filter(ok)].slice(0, WAR.manualCap);
     const sb = o.strikes?.get(a.id), sbt = sb ? byId.get(sb) : undefined; if (ok(sbt)) aimed.push(sbt);   // strike back: a 4th aimed shot, one of the city's own missiles
     // city vs city: every shot goes to another city, spread round-robin over the night's rivals (a city never targets itself)
     firedOf(a.ars, a.order).forEach((w, i) => fire(a.id, pc, a.ars.cepX || 1, w, i < aimed.length ? aimed[i]! : rivals.length ? rivals[(i - aimed.length) % rivals.length]! : null, i < aimed.length ? 1 : 0));

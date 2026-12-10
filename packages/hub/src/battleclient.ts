@@ -1000,6 +1000,23 @@ export function battleClient() {
   var ORDN = { atk: 'All-in attack', bal: 'Balanced', tur: 'Turtle' }, AVC = ['#6D4AE8', '#138A6A', '#B5650A', '#2F6FD0', '#B2394B', '#5A6478'];
   var tnErr = '', tnBusy = false, armOpen = false, tnFocus = '';
   /** the Tonight state: run (the battle is on), lk (defenses locked) */
+  // challenge links (order cal-product-challenge-link-v1): challenge a GitHub user who is not on Caldera; their preview city is your target tonight
+  function chForm() { return '<form class="b-ch" data-chform novalidate><label for="b-ch-in"><b>Challenge a GitHub user</b> <span>Their public GitHub city joins tonight\'s battle as your target. Send them the link so they can claim it and defend.</span></label>'
+    + '<span class="b-ch-row"><input id="b-ch-in" name="login" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="39" placeholder="GitHub username" pattern="[A-Za-z0-9-]{1,39}"><button type="submit" class="b-aim"><i>Challenge</i></button></span><output class="b-ch-out" aria-live="polite"></output></form>'; }
+  document.addEventListener('submit', function (e) {
+    var f = e.target && e.target.closest ? e.target.closest('[data-chform]') : null; if (!f) return; e.preventDefault();
+    var inp = f.querySelector('input'), out = f.querySelector('output'), btn = f.querySelector('button'), v = String(inp.value || '').trim().replace(/^@/, '');
+    if (!/^[A-Za-z0-9-]{1,39}$/.test(v)) { out.textContent = 'Type a GitHub username.'; return; }
+    btn.disabled = true; out.textContent = 'Sending...';
+    fetch('/v1/challenges', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ login: v }) })
+      .then(function (r) { return r.json().catch(function () { return {}; }); })
+      .then(function (j) { btn.disabled = false;
+        if (!j || !j.ok) { out.textContent = (j && j.error) || 'That did not work. Try again.'; return; }
+        out.innerHTML = '<b>@' + esc(v) + ' is in tonight\'s battle.</b> Only your missiles can hit that city. Send the link so they can claim it and fire back. <a href="' + esc(j.url) + '">See the page</a> <button type="button" class="b-ch-cp" data-ch-copy="' + esc(j.share) + '">Copy link</button>'; inp.value = ''; })
+      .catch(function () { btn.disabled = false; out.textContent = 'That did not work. Try again.'; });
+  });
+  document.addEventListener('click', function (e) { var b = e.target && e.target.closest ? e.target.closest('[data-ch-copy]') : null; if (!b) return;
+    var t = b.getAttribute('data-ch-copy'); try { navigator.clipboard.writeText(t).then(function () { b.textContent = 'Copied'; }); } catch (x) {} });
   function tnState() { var T = me.tonight, t = nowS(), run = !!T.running || t >= T.startAt; return { T: T, t: t, run: run, lk: run || !!T.locked || t >= T.lockAt }; }
   function chipsHtml() {
     var R = me.rank, A2 = me.armory;
@@ -1059,7 +1076,7 @@ export function battleClient() {
     var s3 = '<div class="b-step"><h3><i>3</i>Tonight\'s orders</h3><p>Pick one. Rivals see your orders only in the replay.</p><div role="radiogroup" aria-label="Tonight\'s orders">'
       + opt('atk', '<span class="plus">Reach 2 more rivals</span><span class="minus">25 points more of every hit gets through</span>') + opt('bal', '<span>Your reach and your shield as you earned them</span>')
       + opt('tur', '<span class="plus">20 points less of every hit gets through</span><span class="minus">1 missile in 3 stays home and is not kept</span>') + '</div></div>';
-    return head + (T.dome ? '<p class="b-sub" style="margin-top:10px">First battles: your beginner dome holds 99% of every hit for your first 30 days.</p>' : '') + work + tiles + '<div class="b-steps">' + s1 + s2 + s3 + '</div>'
+    return head + (T.dome ? '<p class="b-sub" style="margin-top:10px">First battles: your beginner dome holds 99% of every hit for your first 30 days.</p>' : '') + work + tiles + '<div class="b-steps">' + s1 + s2 + s3 + '</div>' + (me.chOn ? chForm() : '')
       + '<div class="b-foot"><span role="status">' + (T.savedAt && !tnErr ? '<span class="ok">Saved ' + hhmm(T.savedAt) + '.</span> ' : '') + 'You can change all of this until ' + lkPT + ' PT.</span><button type="button" class="b-gb" data-armo aria-expanded="' + armOpen + '">Armory: add a bomb</button></div>'
       + (tnErr ? '<p class="b-arm-err" role="alert">' + esc(tnErr) + '</p>' : '') + (armOpen ? armoryHtml(false) : '')
       + (document.getElementById('chFbk') ? '<a class="b-fb" href="#feedback" data-fbk>Feedback</a>' : '');   // phones: the floating tab is off on /world (DESIGN.md F8)
@@ -1811,6 +1828,7 @@ html.b-sum-on{overflow:hidden}
 /* Tonight card fix (Fable 11-25, reports/2026-11-25-world-ui/DESIGN.md) */
 /* F8 one frame: the steps lose their own box; hairlines only */
 .b-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:14px;border-top:1px solid var(--rule)}
+.b-ch{margin-top:14px;padding-top:12px;border-top:1px solid var(--rule);display:grid;gap:8px}.b-ch label span{display:block;opacity:.75;font-size:13px;margin-top:2px}.b-ch-row{display:flex;gap:8px}.b-ch-row input{flex:1;min-width:0;padding:8px 10px;border:1px solid var(--rule);border-radius:8px;background:transparent;color:inherit;font:inherit}.b-ch-row .b-aim{width:auto;padding:0 14px}.b-ch-out{font-size:13px}.b-ch-cp{margin-left:6px;font:inherit;font-size:12px;padding:3px 8px;border:1px solid var(--rule);border-radius:6px;background:transparent;color:inherit;cursor:pointer}
 .b-step{min-width:0;padding:14px 16px 0}
 .b-step:first-child{padding-left:0}.b-step:last-child{padding-right:0}
 .b-step+.b-step{border-left:1px solid var(--rule)}

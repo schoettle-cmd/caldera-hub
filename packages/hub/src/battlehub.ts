@@ -20,6 +20,7 @@ import { WAR, RAIDERS, SWITCH_NIGHT, battleAt, lockAt, bdOf, lastNight, arsenal,
 import { battleCardSvg, battleStorySvg, battleCardAlt, weeklyCardSvg, weeklyCardAlt, fetchAvatar, avatarUri, type CardNight, type CardMe, type CardWeek, type CardWeekMe } from "./battlecard";
 import type { GrowthMember } from "./growthhub";
 import { giftMail } from "./giftmail";
+import { withDuels } from "./challenge";
 import { battleTrack } from "./battletrack";
 import { homeNight, type HomeBattle } from "./homebattle";
 import { ARMORY, bombOf, armoryNow, armoryStore, armoryPrefs, alertDue, alertText, armoryEmail, checkWord, cleanTz, clockIn, openAlertAt, remindAt, type BombKind } from "./armory";
@@ -28,6 +29,10 @@ type Q = (sql: string) => { run: (...a: any[]) => any; get: (...a: any[]) => any
 export interface BattleMail { to: string; subject: string; html: string; text: string; headers?: Record<string, string>; src?: string; kind?: string; learnProgram?: string }
 export interface BattleHubCtx {
   q: Q; hub: string; postal: string;
+  /** challenge links (challenge.ts forNight): challenger -> preview-city targets, and duel aims; mark = count joins */
+  /** challenge links on (CHALLENGE_LIVE) for this member: the battle screen shows the challenge form */
+  challengeOn?: (id: string) => boolean;
+  challenges?: (night: number, fighting: Set<string>, mark: boolean) => { challenges: Map<string, Fighter[]>; duels: [string, string][] };
   growth: { sim: () => { sims: Map<string, SimOut>; events: GEvent[]; ai: Map<string, Map<string, number>> }; onTick: (fn: () => void | Promise<void>) => void;
     /** the farm recount reads the event log and AI map directly */ store?: { events: (since?: number) => GEvent[]; ai: () => Map<string, Map<string, number>> } };
   members: () => GrowthMember[];
@@ -134,7 +139,10 @@ export function battleHub(c: BattleHubCtx) {
     const prev = S.shots(night - 1), lastPairs = new Set(prev.filter(s => s.f > 0).map(s => s.a + ">" + s.d));
     const week = new Map<string, number>(); for (const s of S.shots(night - 6, night - 1)) if (s.f > 0) week.set(s.d, (week.get(s.d) || 0) + dmgAll(s));
     const bombs = A.live(night).filter(b => b.state === "paid").map(b => ({ id: b.id, a: b.p, w: bombOf(b.kind)!.w, k: b.kind, word: b.word, target: b.target }));
-    const r = resolveNight({ night, fighters, lastPairs, week, aims: S.aims(night), strikes, open: openDamage(x, T, on), bombs, lands: landsNow() });
+    // challenge links (challenge.ts): each challenger's unclaimed preview cities, and duels for cities claimed before the lock
+    const ch = c.challenges?.(night, new Set(fighters.map(f => f.id)), !o.dry);
+    const aims = ch?.duels.length ? withDuels(S.aims(night), ch.duels) : S.aims(night);
+    const r = resolveNight({ night, fighters, lastPairs, week, aims, strikes, open: openDamage(x, T, on), bombs, lands: landsNow(), challenges: ch?.challenges });
     // orders and placement stay hidden until the replay: the night's meta keeps them (o: order, pl: guarded tower, sb: strike back)
     const meta = { night: dayKey(night), at: T, raiders: r.raiders, fighters: fighters.map(f => ({ id: f.id, h: f.h, ammo: f.ars.ammo, usd: f.ars.usd, n: f.ars.n, tech: f.ars.tech, guide: f.ars.guide, shots: f.ars.shots.length, best: f.ars.best, sh: f.sh, beg: f.beg ? 1 : 0, c: f.ars.c, pr: f.ars.pr, rel: f.ars.rel, ai: f.ars.aiX, st: f.ars.streakX,
       ...(f.order && f.order !== "bal" ? { o: f.order, fired: firedOf(f.ars, f.order).length } : {}), ...(f.place != null && f.place >= 0 ? { pl: f.place } : {}), ...(strikes.has(f.id) ? { sb: 1 } : {}) })) };
@@ -508,7 +516,7 @@ export function battleHub(c: BattleHubCtx) {
         points: rows.map(r => ({ what: r.kind === "night" ? (r.note === "held" ? "Held night" : "Won night") : r.kind === "order" ? "Order: " + r.note : r.kind === "streak" ? "7-night streak" : r.note, n: r.amount })),
         seen: S.seen(id, lastN) ? 1 : 0, sum: summaryOf(lastN, x) ? { cities: summaryOf(lastN, x)!.cities, hits: summaryOf(lastN, x)!.hits, usd: summaryOf(lastN, x)!.usd } : null };
     }
-    return { h: "@" + m.handle, war: on.has(id) ? 1 : 0, waive: opt.waive, report: freqOf(opt), email: !!c.emailOf(id), emailLive: c.emailOn(),
+    return { h: "@" + m.handle, chOn: c.challengeOn?.(id) ? 1 : 0, war: on.has(id) ? 1 : 0, waive: opt.waive, report: freqOf(opt), email: !!c.emailOf(id), emailLive: c.emailOn(),
       arsenal: f ? { usd: f.ars.usd, n: f.ars.n, tech: f.ars.tech, why: f.ars.techWhy, guide: f.ars.guide, cep: f.ars.cepX, reach: f.ars.reach, left: f.ars.left, ammo: f.ars.ammo, c: f.ars.c, pr: f.ars.pr, rel: f.ars.rel, ci: f.ars.ci, ai: f.ars.aiX, streak: f.ars.streakX, best: f.ars.best, shots: f.ars.shots.length } : null,
       shield: f?.sh ?? 0, beginner: f?.beg ? 1 : 0, next: battleAt(n + 1), lockAt: lockAt(n + 1), aims, aimCap: WAR.manualCap, rivals, last,
       tonight, orders: on.has(id) ? ordersOf(x, m, n).map(o => ({ kind: o.kind, key: o.key, text: o.text, points: o.points, done: o.done ? 1 : 0 })) : [],

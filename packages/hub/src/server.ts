@@ -72,7 +72,9 @@ import { closenessOrder, buildWorld, foldLive, agentRank, worldPage, type World,
 import { buildLand, landJob, landStore, type LandIn, type LandWorld } from "./land";
 import { growthHub, type GrowthMember } from "./growthhub";
 import { battleHub } from "./battlehub";
-import { WAR, season, lastNight } from "./battle";
+import { WAR, season, lastNight, usdOf } from "./battle";
+import { challengeHub } from "./challenge";
+import { challengePage, challengeCard, challengeButton } from "./challengepage";
 import { pointsStore, type PointsStore } from "./points";
 import { pointsHub, PR_CSS } from "./promote";
 import { frontier } from "./frontier";
@@ -1959,7 +1961,10 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
   // ---------------------------------------------------------------- the World's battles (battle.ts, battlehub.ts): opt-in, idle, overnight, on the growth tick
   // Kill switch CALDERA_BATTLE=0 (no Battle view, no nights). The battle-report email sends only with CALDERA_BATTLE_EMAIL=1.
   WAR.cap = process.env.CALDERA_BATTLE_CAP === "1";   // spec 11-24 1b/1c, off until Mike's yes
+  let CH: ReturnType<typeof challengeHub> | null = null;   // challenge links (challenge.ts), set up after the GitHub preview
   const BATTLE = !GROWTH || opts.battle === false || process.env.CALDERA_BATTLE === "0" ? null : battleHub({ q, hub: opts.publicUrl || "https://caldera.social", postal: POSTAL, now: opts.now,
+    challengeOn: (id: string) => !!CH?.canCreate(id),
+    challenges: (n, fighting, mark) => CH ? CH.forNight(n, fighting, mark) : { challenges: new Map(), duels: [] },
     growth: GROWTH, members: growthMembers, memberOf: r => memberOf(r), sameOrigin: r => sameOrigin(r), readBody: r => readBody(r), json: (r, s, b) => json(r, s, b), page: (t, h) => mail.page(t, h),
     emailOf: id => {
       const ok = (e: string | null | undefined) => e && !q("SELECT 1 FROM email_suppress WHERE hash=?").get(mail.hashOf(e)) ? e : null;
@@ -2839,7 +2844,8 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
     saveArm: (req) => { const v = FUNNEL.vid(req); return v ? saveArm(v) : null; }, track: (req, step) => FUNNEL.track(req, step, SAVE_TEST),
     careerArm: (req) => { const v = FUNNEL.vid(req); return v ? careerArm(v) : null; }, trackCareer: (req, step) => { FUNNEL.track(req, step, CAREER_TEST); if (humanClick(req)) FUNNEL.track(req, step === "cg-b" ? "cg-b-h" : "cg-a-h", CAREER_TEST); },
     memberOf: memberOfLogin, memberCity: (h: string) => { const pr = byHandle(h); return pr && !modOf(pr.handle, pr.id) ? publicCityOf(h) : null; }, pause: opts.githubFetch ? 0 : 150,
-    hidden: (login: string) => { const l = FR?.store.get(login); return !!l && (l.state === "hidden" || l.state === "removed") || !!FR?.store.blocked(login); } });
+    hidden: (login: string) => { const l = FR?.store.get(login); return !!l && (l.state === "hidden" || l.state === "removed") || !!FR?.store.blocked(login); },
+    challengeButton: (login: string, req: http.IncomingMessage) => CH && CH.canCreate(memberOf(req)) && !memberOfLogin(login) ? challengeButton(login) : "" });
 
   // ---------------------------------------------------------------- the Frontier (frontier.ts): unclaimed GitHub lands on the world's edge
   const FR: ReturnType<typeof frontier> | null = process.env.CALDERA_FRONTIER === "0" ? null : frontier({ q, hub: () => opts.publicUrl || "https://caldera.social",
@@ -2855,6 +2861,22 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
     connect: (a, b, why) => { befriend(a, b, "invite", now(), why); worldCache = null; },
     changed: () => { worldCache = null; worldPng = null; } });
   (admin as any).frontier = FR;
+  // ---------------------------------------------------------------- challenge links (challenge.ts, Studio order cal-product-challenge-link-v1): CHALLENGE_LIVE=1 turns them on
+  CH = challengeHub({ q, now: opts.now, live: () => process.env.CHALLENGE_LIVE === "1",
+    memberOf: r => memberOf(r),
+    agentOwner: r => { const m = /^Bearer\s+(\S+)$/i.exec(String(r.headers.authorization || "")); if (!m) return null;
+      const t = q("SELECT owner FROM agent_tokens WHERE hash=? AND revoked IS NULL").get(crypto.createHash("sha256").update(m[1]!).digest("hex")) as any; return t?.owner || null; },
+    handleOf: id => profile(id)?.handle || null, byHandle: h => byHandle(h)?.id || null,
+    memberByLogin: login => { const h = memberOfLogin(login); const pr = h ? byHandle(h) : null; return pr ? { id: pr.id, created: Date.parse(pr.created) || 0 } : null; },
+    hidden: login => { const l = FR?.store.get(login); return !!l && (l.state === "hidden" || l.state === "removed") || !!FR?.store.blocked(login); },
+    ghRepos: async login => { const g = await GHP.get(login, null); return g.ok ? g.p.city.districts.flatMap((d: any) => d.repos || []) : null; },
+    sameOrigin: r => sameOrigin(r), readBody: r => readBody(r), json: (r, s2, b) => json(r, s2, b), tooMany, ipOf,
+    visitor: r => r.headers.cookie ? FUNNEL.vid(r) : null,
+    page: v => challengePage(v), card: v => challengeCard(v),
+    shots: n => BATTLE ? BATTLE.store.shots(n).map(s => ({ a: s.a, d: s.d, f: s.f, usd: usdOf(s) })) : [],
+    ran: n => !!BATTLE?.store.hasNight(n),
+    notFound: r => { r.writeHead(404, { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache", "x-robots-tag": "noindex" }); r.end(notFoundPage()); },
+    hub: () => hubUrl() });
   // the seed list: a few lands every 2 minutes, from 3 minutes after start, until the list is done (CALDERA_FRONTIER_SEED=0: off)
   if (FR && !opts.githubFetch && process.env.CALDERA_FRONTIER_SEED !== "0") {
     try { const n = FR.reheight(); if (n) console.log(`[frontier] reheight: ${n} lands`); } catch (e: any) { console.error("[frontier] reheight", e?.message); }
@@ -3028,6 +3050,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
         } }
       if (req.method === "GET" && p === "/v1/world") { res.setHeader("cache-control", "public, max-age=60"); const w = worldNow(); return json(res, 200, { at: w.at, members: w.members, links: w.links, city: w.city, orpheus: ORPH.publicList(h => { const pr = byHandle(h); return !!pr && listed(pr); }) }); }
       if (POINTS && /^\/(points(\/|$)|v1\/points\/|p\/\d)/.test(p) && await POINTS.route(req, res, url, p)) return;   // Caldera Points (promote.ts)
+      if (CH && (p.startsWith("/vs/") || p === "/v1/challenges" || p === "/v1/challenges/counts") && await CH.route(req, res, url, p)) return;
       if (BATTLE && (p.startsWith("/v1/world/battle") || p === "/u/battle" || p === "/u/armory" || p.startsWith("/email/")) && await BATTLE.route(req, res, p, url)) return;
       if (FR && (p.startsWith("/v1/frontier/") || p.startsWith("/claim/") || p === "/add") && await FR.route(req, res, url)) return;
       if (GROWTH && (p.startsWith("/v1/world/") || p === "/hooks/github") && await GROWTH.route(req, res, p, url)) return;

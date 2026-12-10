@@ -1,0 +1,222 @@
+/**
+ * Challenge links (Studio order cal-product-challenge-link-v1, 12-09).
+ *
+ * A member challenges a GitHub login. That login's preview city (public GitHub counts only, no member data, no mail) joins
+ * tonight's battle as a target for that challenger only. The public page /vs/<handle>/<login> shows who challenged whom, the
+ * countdown, both cities and "Claim your city to defend"; after the night, the result. Claiming goes through the existing
+ * /join/developer?gh=<login> door (GitHub, Google, email; 13+ block). A claimed city before the lock is a member with the
+ * beginner dome and fires back. "Do not challenge me" puts the login on an opt-out list: no new challenges, and the page shows
+ * nothing more.
+ *
+ * Switch: CHALLENGE_LIVE=1. Off (the default): every route here answers 404 and no create button shows.
+ * We never contact the challenged person. All page text is handles and numbers only (no free text from anyone).
+ */
+import crypto from "node:crypto";
+import type http from "node:http";
+import { battleAt, lockAt, lastNight, towersOf, type Fighter } from "./battle";
+
+type Q = (sql: string) => { run: (...a: any[]) => any; get: (...a: any[]) => any; all: (...a: any[]) => any[] };
+
+export const CHALLENGE = { perDay: 3, pairDays: 7, tag: "cal-product-challenge-link-v1" } as const;
+export const CH_EVENTS = ["challenge_create", "challenge_view", "challenge_claim_tap", "challenge_join", "challenge_optout"] as const;
+export type ChEvent = typeof CH_EVENTS[number];
+export const GH_LOGIN_RX = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
+const DAY = 86_400_000;
+
+/** midnight in Los Angeles at or before t (the LA day for the 3-a-day cap) */
+export function laDayStart(t: number): number {
+  const f = new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
+  const p = Object.fromEntries(f.formatToParts(new Date(t)).map(x => [x.type, x.value]));
+  const wall = Date.UTC(+p.year!, +p.month! - 1, +p.day!, +p.hour!, +p.minute!, +p.second!);
+  return t - (wall - Date.UTC(+p.year!, +p.month! - 1, +p.day!));
+}
+/** the night a challenge made at t fights in: tonight, or tomorrow once tonight's lock (19:45 PT) has passed */
+export function nightFor(t: number): number { const n = lastNight(t) + 1; return t < lockAt(n) ? n : n + 1; }
+
+export interface ChallengeRow { id: string; by: string; login: string; night: number; at: number; tw: number[]; state: "open" | "gone"; claimed: string | null }
+export interface ChallengeCtx {
+  q: Q;
+  now?: () => number;
+  /** CHALLENGE_LIVE=1 */ live: () => boolean;
+  /** the member signed in on this browser */ memberOf: (req: http.IncomingMessage) => string | null;
+  /** the member who owns the agent token in "authorization: Bearer" (the member API), or null */ agentOwner: (req: http.IncomingMessage) => string | null;
+  handleOf: (id: string) => string | null;
+  /** member id by handle */ byHandle: (handle: string) => string | null;
+  /** the member who holds this GitHub login (a claimed city), or null */ memberByLogin: (login: string) => { id: string; created: number } | null;
+  /** a login we must not show: removed.txt, a hidden or blocked Frontier land */ hidden: (login: string) => boolean;
+  /** public GitHub repos for the preview city (cached a day by ghpreview), or null when GitHub has no such user */ ghRepos: (login: string) => Promise<{ commits?: number; week?: number; kind?: string }[] | null>;
+  sameOrigin: (req: http.IncomingMessage) => boolean; readBody: (req: http.IncomingMessage) => Promise<any>;
+  json: (res: http.ServerResponse, status: number, body: unknown) => void;
+  /** a person in a browser (not a crawler or script) with a session: their visitor id, else null */ visitor: (req: http.IncomingMessage) => string | null;
+  tooMany: (key: string, max: number, windowMs?: number) => boolean; ipOf: (req: http.IncomingMessage) => string;
+  /** the /vs page and its card (challengepage.ts) */ page: (v: VsView) => string; card: (v: VsView) => Promise<Buffer>;
+  /** the night's stored shots, for the result */ shots: (night: number) => { a: string; d: string; f: number; usd: number }[];
+  /** the night has run */ ran: (night: number) => boolean;
+  /** the 404 page */ notFound: (res: http.ServerResponse) => void;
+  hub: () => string;
+}
+export interface VsView {
+  id: string; handle: string; login: string; night: number; battleAt: number; lockAt: number; now: number;
+  state: "before" | "after" | "optout"; claimed: boolean; towers: number; challengerTowers: number | null;
+  result: { hits: number; usd: number; replay: string } | null; url: string; card: string; claimUrl: string; optoutUrl: string;
+}
+
+const sha = (s: string) => crypto.createHash("sha256").update("caldera-challenge:" + s).digest("hex");
+
+export function challengeStore(q: Q) {
+  q(`CREATE TABLE IF NOT EXISTS gh_challenges (id TEXT PRIMARY KEY, by TEXT NOT NULL, login TEXT NOT NULL, night INTEGER NOT NULL, at INTEGER NOT NULL,
+     tw TEXT NOT NULL DEFAULT '[]', state TEXT NOT NULL DEFAULT 'open', claimed TEXT)`).run();
+  q(`CREATE INDEX IF NOT EXISTS gh_challenges_by ON gh_challenges(by, at)`).run();
+  q(`CREATE INDEX IF NOT EXISTS gh_challenges_login ON gh_challenges(login, at)`).run();
+  q(`CREATE INDEX IF NOT EXISTS gh_challenges_night ON gh_challenges(night)`).run();
+  // the opt-out list keeps a hash of the login only
+  q(`CREATE TABLE IF NOT EXISTS challenge_optout (h TEXT PRIMARY KEY, at INTEGER)`).run();
+  // counts only: one row per visitor (or member) per day, kind and challenge
+  q(`CREATE TABLE IF NOT EXISTS challenge_events (day TEXT, kind TEXT, ch TEXT, who TEXT, PRIMARY KEY (day, kind, ch, who))`).run();
+  const row = (r: any): ChallengeRow | null => r ? { ...r, tw: JSON.parse(r.tw || "[]") } : null;
+  return {
+    get: (id: string) => row(q("SELECT * FROM gh_challenges WHERE id=?").get(id)),
+    /** the newest challenge from this member to this login */
+    pair: (by: string, login: string) => row(q("SELECT * FROM gh_challenges WHERE by=? AND login=? ORDER BY at DESC LIMIT 1").get(by, login.toLowerCase())),
+    countSince: (by: string, t: number) => (q("SELECT COUNT(*) n FROM gh_challenges WHERE by=? AND at>=?").get(by, t) as any).n as number,
+    add: (r: Omit<ChallengeRow, "state" | "claimed">) => { q("INSERT INTO gh_challenges (id, by, login, night, at, tw) VALUES (?,?,?,?,?,?)").run(r.id, r.by, r.login.toLowerCase(), r.night, r.at, JSON.stringify(r.tw)); },
+    forNight: (night: number) => (q("SELECT * FROM gh_challenges WHERE night=? AND state='open'").all(night) as any[]).map(r => row(r)!),
+    claim: (id: string, member: string) => q("UPDATE gh_challenges SET claimed=? WHERE id=? AND claimed IS NULL").run(member, id).changes > 0,
+    optedOut: (login: string) => !!q("SELECT 1 FROM challenge_optout WHERE h=?").get(sha("lg:" + login.toLowerCase())),
+    optOut: (login: string, at: number) => { q("INSERT OR IGNORE INTO challenge_optout VALUES (?,?)").run(sha("lg:" + login.toLowerCase()), at); q("UPDATE gh_challenges SET state='gone' WHERE login=?").run(login.toLowerCase()); },
+    event: (kind: ChEvent, ch: string, who: string, at: number) => { q("INSERT OR IGNORE INTO challenge_events VALUES (?,?,?,?)").run(new Date(at - 8 * 3600_000).toISOString().slice(0, 10), kind, ch, who); },
+    /** counts per kind, per day (last `days`), and in all */
+    counts: (days = 14) => {
+      const out: Record<string, Record<string, number>> = {}, all: Record<string, number> = {};
+      for (const r of q("SELECT day, kind, COUNT(*) n FROM challenge_events GROUP BY day, kind ORDER BY day DESC").all() as any[]) {
+        all[r.kind] = (all[r.kind] || 0) + r.n; if (Object.keys(out).length < days || out[r.day]) (out[r.day] ||= {})[r.kind] = r.n; }
+      return { tag: CHALLENGE.tag, all, days: out, challenges: (q("SELECT COUNT(*) n FROM gh_challenges").get() as any).n, optouts: (q("SELECT COUNT(*) n FROM challenge_optout").get() as any).n };
+    },
+  };
+}
+export type ChallengeStore = ReturnType<typeof challengeStore>;
+
+/** Why a member may not challenge this login now, or null when they may. */
+export function createError(S: ChallengeStore, o: { by: string; byLogin?: string | null; login: string; now: number; member: boolean; hidden: boolean }): string | null {
+  const lc = o.login.toLowerCase();
+  if (!GH_LOGIN_RX.test(o.login)) return "That is not a GitHub username.";
+  if (S.optedOut(lc) || o.hidden) return "This person asked not to be challenged.";
+  if (o.member || (o.byLogin && o.byLogin.toLowerCase() === lc)) return "That city already has an owner. Aim at it in the battle instead.";
+  if (S.countSince(o.by, laDayStart(o.now)) >= CHALLENGE.perDay) return `You can send ${CHALLENGE.perDay} challenges a day. Send more tomorrow.`;
+  const p = S.pair(o.by, lc); if (p && o.now - p.at < CHALLENGE.pairDays * DAY) return "You challenged this person in the last 7 days.";
+  return null;
+}
+
+/** the night's challenge targets for resolveNight: challenger -> preview cities ("uc:<login>"), and duel aims for claimed ones */
+export function nightTargets(rows: ChallengeRow[], o: { memberByLogin: (login: string) => { id: string; created: number } | null; fighting: Set<string>; lock: number }) {
+  const challenges = new Map<string, Fighter[]>(), duels: [string, string][] = [], joined: [string, string][] = [];
+  for (const r of rows) {
+    if (!o.fighting.has(r.by)) continue;
+    const m = o.memberByLogin(r.login);
+    if (m) {   // claimed: a member now. Before the lock, a duel both ways (the beginner dome comes with a new member); after it, nothing tonight
+      if (m.id !== r.by && m.created < o.lock && o.fighting.has(m.id)) { duels.push([r.by, m.id], [m.id, r.by]); joined.push([r.id, m.id]); }
+      continue;
+    }
+    if (!r.tw.length) continue;
+    const f: Fighter = { id: "uc:" + r.login, h: r.login, ars: { shots: [], usd: 0, ammo: 0, n: 0, cepX: 1, reach: 0 } as any, sh: 0, beg: false, lots: "", towers: r.tw.length, tw: r.tw, side: 0, out7: 0, heads: 1, idle: null };
+    const l = challenges.get(r.by) || []; if (!l.some(x => x.id === f.id)) l.push(f); challenges.set(r.by, l);
+  }
+  return { challenges, duels, joined };
+}
+/** put each duel target first in the attacker's aims (manual aims keep their order after it) */
+export function withDuels(aims: Map<string, string[]>, duels: [string, string][]): Map<string, string[]> {
+  const out = new Map([...aims].map(([k, v]) => [k, [...v]] as [string, string[]]));
+  for (const [a, d] of duels) { const l = out.get(a) || []; out.set(a, [d, ...l.filter(x => x !== d)]); }
+  return out;
+}
+
+export function challengeHub(c: ChallengeCtx) {
+  const S = challengeStore(c.q), now = () => (c.now ? c.now() : Date.now());
+  const vsUrl = (handle: string, login: string) => `/vs/${encodeURIComponent(handle)}/${encodeURIComponent(login.toLowerCase())}`;
+  async function create(by: string, loginIn: string): Promise<{ ok: true; id: string; url: string; share: string; night: number } | { ok: false; status: number; error: string }> {
+    const login = String(loginIn || "").trim().replace(/^@/, ""), t = now(), handle = c.handleOf(by);
+    if (!handle) return { ok: false, status: 403, error: "Sign in to send a challenge." };
+    const m = GH_LOGIN_RX.test(login) ? c.memberByLogin(login) : null;
+    const err = createError(S, { by, byLogin: handle, login, now: t, member: !!m || !!c.byHandle(login.toLowerCase()), hidden: GH_LOGIN_RX.test(login) && c.hidden(login) });
+    if (err) return { ok: false, status: 400, error: err };
+    const repos = await c.ghRepos(login).catch(() => null);
+    if (!repos) return { ok: false, status: 404, error: "GitHub has no public user with that name." };
+    const tw = towersOf(repos); if (!tw.length) return { ok: false, status: 400, error: "That GitHub account has no public repos to build a city from." };
+    // checked again after the GitHub wait: two taps at once still make one challenge
+    const err2 = createError(S, { by, byLogin: handle, login, now: t, member: false, hidden: false }); if (err2) return { ok: false, status: 400, error: err2 };
+    const id = crypto.randomBytes(6).toString("base64url"), night = nightFor(t);
+    S.add({ id, by, login: login.toLowerCase(), night, at: t, tw });
+    S.event("challenge_create", id, by, t);
+    const url = vsUrl(handle, login);
+    return { ok: true, id, url, share: c.hub() + url + "?ref=ch-" + id, night };
+  }
+
+  /** the newest challenge behind a /vs page */
+  function find(handle: string, login: string): ChallengeRow | null { const by = c.byHandle(handle.toLowerCase()); return by ? S.pair(by, login) : null; }
+
+  function view(r: ChallengeRow, handle: string): VsView {
+    const t = now(), url = vsUrl(handle, r.login), m = c.memberByLogin(r.login);
+    if (m && !r.claimed) S.claim(r.id, m.id);
+    const after = c.ran(r.night) && t >= battleAt(r.night);
+    let result: VsView["result"] = null;
+    if (after) { const d = new Set(["uc:" + r.login, ...(m ? [m.id] : [])]); const sh = c.shots(r.night).filter(s => s.a === r.by && d.has(s.d));
+      result = { hits: sh.filter(s => s.f > 0).length, usd: Math.round(sh.reduce((x, s) => x + (s.usd || 0), 0)), replay: "/world?view=battle&replay=1" }; }
+    return { id: r.id, handle, login: r.login, night: r.night, battleAt: battleAt(r.night), lockAt: lockAt(r.night), now: t, state: S.optedOut(r.login) ? "optout" : after ? "after" : "before",
+      claimed: !!m, towers: r.tw.length, challengerTowers: null, result, url, card: url + "/card.png", claimUrl: url + "/claim", optoutUrl: url + "/optout" };
+  }
+
+  async function route(req: http.IncomingMessage, res: http.ServerResponse, url: URL, p: string): Promise<boolean> {
+    if (!p.startsWith("/vs/") && p !== "/v1/challenges" && p !== "/v1/challenges/counts") return false;
+    if (p === "/v1/challenges/counts") { c.json(res, 200, S.counts()); return true; }   // counts only (no names, no logins), for the Studio Lead
+    if (!c.live()) { c.notFound(res); return true; }
+    if (p === "/v1/challenges") {
+      if (req.method !== "POST") { c.json(res, 405, { error: "POST only" }); return true; }
+      const viaAgent = c.agentOwner(req), by = viaAgent || c.memberOf(req);
+      if (!by) { c.json(res, 401, { error: "Sign in to send a challenge." }); return true; }
+      if (!viaAgent && !c.sameOrigin(req)) { c.json(res, 403, { error: "Bad origin." }); return true; }
+      if (c.tooMany("ch:" + by, 20, 3600_000)) { c.json(res, 429, { error: "Too many tries. Wait a minute." }); return true; }
+      const b = await c.readBody(req).catch(() => ({})), r = await create(by, String(b?.login || ""));
+      if (!r.ok) { c.json(res, r.status, { error: r.error }); return true; }
+      c.json(res, 200, r); return true;
+    }
+    const m = p.match(/^\/vs\/([a-z0-9-]{1,39})\/([A-Za-z0-9-]{1,39})(\/card\.png|\/claim|\/optout)?$/);
+    if (!m) { c.notFound(res); return true; }
+    const [, handle, login, act] = m, r = find(handle!, login!);
+    if (!r || c.hidden(r.login)) { c.notFound(res); return true; }
+    const h = c.handleOf(r.by) || handle!;
+    if (act === "/optout") {
+      if (req.method === "POST") {
+        if (c.tooMany("chopt:" + c.ipOf(req), 10, 3600_000)) { c.json(res, 429, { error: "Too many tries." }); return true; }
+        S.optOut(r.login, now()); S.event("challenge_optout", r.id, c.visitor(req) || "ip:" + crypto.createHash("sha256").update(c.ipOf(req)).digest("hex").slice(0, 12), now());
+        res.writeHead(303, { location: vsUrl(h, r.login), "cache-control": "no-store" }); res.end(); return true;
+      }
+      res.writeHead(303, { location: vsUrl(h, r.login) }); res.end(); return true;
+    }
+    if (S.optedOut(r.login)) {   // nothing more after an opt-out: no cities, no names beyond the address, no card
+      if (act === "/card.png" || act === "/claim") { c.notFound(res); return true; }
+      send(res, 200, "text/html; charset=utf-8", c.page({ ...view(r, h), state: "optout" }), "no-store"); return true;
+    }
+    if (act === "/claim") {
+      const v = c.visitor(req); if (v) S.event("challenge_claim_tap", r.id, v, now());
+      res.writeHead(302, { location: `/join/developer?gh=${encodeURIComponent(r.login)}&ref=ch-${r.id}`, "cache-control": "no-store" }); res.end(); return true;
+    }
+    const v = view(r, h);
+    if (act === "/card.png") { const png = await c.card(v); send(res, 200, "image/png", png, "public, max-age=600"); return true; }
+    const vis = c.visitor(req); if (vis) S.event("challenge_view", r.id, vis, now());
+    send(res, 200, "text/html; charset=utf-8", c.page(v), "no-cache"); return true;
+  }
+  function send(res: http.ServerResponse, status: number, type: string, body: string | Buffer, cache: string) {
+    res.writeHead(status, { "content-type": type, "cache-control": cache, "x-content-type-options": "nosniff" }); res.end(body);
+  }
+
+  /** for the night run (battlehub): tonight's targets; marks claims and counts challenge_join */
+  function forNight(night: number, fighting: Set<string>, mark = true) {
+    if (!c.live()) return { challenges: new Map<string, Fighter[]>(), duels: [] as [string, string][] };
+    const rows = S.forNight(night), t = nightTargets(rows, { memberByLogin: c.memberByLogin, fighting, lock: lockAt(night) });
+    if (mark) for (const [id, mid] of t.joined) { S.claim(id, mid); S.event("challenge_join", id, mid, now()); }
+    return { challenges: t.challenges, duels: t.duels };
+  }
+  /** can this member send challenges (the create button shows) */
+  const canCreate = (id: string | null) => !!id && c.live();
+  return { store: S, create, route, forNight, canCreate, view, find, counts: () => S.counts() };
+}
