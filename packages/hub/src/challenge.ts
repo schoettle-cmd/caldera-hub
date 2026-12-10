@@ -14,6 +14,7 @@
 import crypto from "node:crypto";
 import type http from "node:http";
 import { battleAt, lockAt, lastNight, towersOf, type Fighter } from "./battle";
+import { refParam } from "./refcount";
 
 type Q = (sql: string) => { run: (...a: any[]) => any; get: (...a: any[]) => any; all: (...a: any[]) => any[] };
 
@@ -148,7 +149,7 @@ export function challengeHub(c: ChallengeCtx) {
     S.add({ id, by, login: login.toLowerCase(), night, at: t, tw });
     S.event("challenge_create", id, by, t);
     const url = vsUrl(handle, login);
-    return { ok: true, id, url, share: c.hub() + url + "?ref=ch-" + id, night };
+    return { ok: true, id, url, share: c.hub() + url + refParam(handle, "?"), night };
   }
 
   /** the newest challenge behind a /vs page */

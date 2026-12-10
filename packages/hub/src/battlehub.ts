@@ -24,6 +24,7 @@ import { withDuels } from "./challenge";
 import { battleTrack } from "./battletrack";
 import { homeNight, type HomeBattle } from "./homebattle";
 import { ARMORY, bombOf, armoryNow, armoryStore, armoryPrefs, alertDue, alertText, armoryEmail, checkWord, cleanTz, clockIn, openAlertAt, remindAt, type BombKind } from "./armory";
+import { refParam } from "./refcount";
 
 type Q = (sql: string) => { run: (...a: any[]) => any; get: (...a: any[]) => any; all: (...a: any[]) => any[] };
 export interface BattleMail { to: string; subject: string; html: string; text: string; headers?: Record<string, string>; src?: string; kind?: string; learnProgram?: string }
@@ -516,7 +517,7 @@ export function battleHub(c: BattleHubCtx) {
         points: rows.map(r => ({ what: r.kind === "night" ? (r.note === "held" ? "Held night" : "Won night") : r.kind === "order" ? "Order: " + r.note : r.kind === "streak" ? "7-night streak" : r.note, n: r.amount })),
         seen: S.seen(id, lastN) ? 1 : 0, sum: summaryOf(lastN, x) ? { cities: summaryOf(lastN, x)!.cities, hits: summaryOf(lastN, x)!.hits, usd: summaryOf(lastN, x)!.usd } : null };
     }
-    return { h: "@" + m.handle, chOn: c.challengeOn?.(id) ? 1 : 0, war: on.has(id) ? 1 : 0, waive: opt.waive, report: freqOf(opt), email: !!c.emailOf(id), emailLive: c.emailOn(),
+    return { h: "@" + m.handle, ref: refParam(m.handle), chOn: c.challengeOn?.(id) ? 1 : 0, war: on.has(id) ? 1 : 0, waive: opt.waive, report: freqOf(opt), email: !!c.emailOf(id), emailLive: c.emailOn(),
       arsenal: f ? { usd: f.ars.usd, n: f.ars.n, tech: f.ars.tech, why: f.ars.techWhy, guide: f.ars.guide, cep: f.ars.cepX, reach: f.ars.reach, left: f.ars.left, ammo: f.ars.ammo, c: f.ars.c, pr: f.ars.pr, rel: f.ars.rel, ci: f.ars.ci, ai: f.ars.aiX, streak: f.ars.streakX, best: f.ars.best, shots: f.ars.shots.length } : null,
       shield: f?.sh ?? 0, beginner: f?.beg ? 1 : 0, next: battleAt(n + 1), lockAt: lockAt(n + 1), aims, aimCap: WAR.manualCap, rivals, last,
       tonight, orders: on.has(id) ? ordersOf(x, m, n).map(o => ({ kind: o.kind, key: o.key, text: o.text, points: o.points, done: o.done ? 1 : 0 })) : [],

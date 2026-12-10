@@ -5,6 +5,7 @@
  * Events: cal_bld_share (copy, share or download; detail = how), cal_bld_land (a friend opens the link),
  * cal_bld_join (sign-up with tp=bshare, join.ts). No giver reward.
  */
+import { refParam } from "./refcount";
 export interface Tower { repo: string; floors: number; commits: number; lang: string; week: number }
 const hpx = (commits: number) => 16 + Math.min(230, Math.round(34 * Math.log2(1 + Math.max(0, commits) / 8)));   // city.ts bh(), city scale
 /** public towers from city-data, tallest first; claimed upgrade floors count (8 px each, as in the city) */
@@ -61,7 +62,7 @@ var t=r.querySelector('.sb-t'),p=r.querySelector('.sb-p'),m=r.querySelector('.sb
 var h=r.getAttribute('data-h'),api=r.getAttribute('data-api')||'https://caldera.social',tm=0;
 function nf(n){return String(n).replace(/\\B(?=(\\d{3})+(?!\\d))/g,',')}
 function cur(){var o=sel.options[sel.selectedIndex],fl=+o.getAttribute('data-f')||0,c=+o.getAttribute('data-c')||0;return{repo:o.value,line:nf(fl)+(fl===1?' floor':' floors')+' from '+nf(c)+(c===1?' commit':' commits')+' this year'}}
-function link(x){return 'https://caldera.social/@'+h+'/city.html#b='+encodeURIComponent(x.repo)+'&src=bshare'}
+function link(x){return 'https://caldera.social/@'+h+'/city.html'+(r.getAttribute('data-ref')||'')+'#b='+encodeURIComponent(x.repo)+'&src=bshare'}
 function png(x){return api+'/@'+h+'/b/'+encodeURIComponent(x.repo)+'.png'}
 function say(s){ok.textContent=s;clearTimeout(tm);if(s==='Link copied')tm=setTimeout(function(){ok.textContent=''},4000)}
 function ev(n,x){try{fetch(api+'/v1/bshare/ev',{method:'POST',mode:'no-cors',keepalive:true,body:JSON.stringify({ev:n,h:h,repo:x.repo})})['catch'](function(){})}catch(e){}}
@@ -93,7 +94,7 @@ const GLY = '<svg class="sb-g" viewBox="0 0 16 16" width="16" height="16" aria-h
 export function sbBox(o: { handle: string; name: string; api: string; towers: Tower[] }): string {
   if (!o.towers.length) return "";
   const opts = o.towers.slice(0, 60).map((t, i) => `<option value="${x(t.repo)}" data-f="${t.floors}" data-c="${t.commits}"${i ? "" : " selected"}>${x(t.repo)}, ${nf(t.floors)} ${t.floors === 1 ? "floor" : "floors"}</option>`).join("");
-  return `<section class="sb" data-h="${x(o.handle)}" data-nm="${x(o.name)}" data-api="${x(o.api)}" aria-label="Share my building"><div class="sb-top"><button type="button" class="sb-t" aria-expanded="false" aria-controls="sb-p">${GLY}Share my building</button><span class="sb-m">An image of one tower and a link that opens your city on it</span></div>`
+  return `<section class="sb" data-h="${x(o.handle)}" data-ref="${refParam(o.handle, "?")}" data-nm="${x(o.name)}" data-api="${x(o.api)}" aria-label="Share my building"><div class="sb-top"><button type="button" class="sb-t" aria-expanded="false" aria-controls="sb-p">${GLY}Share my building</button><span class="sb-m">An image of one tower and a link that opens your city on it</span></div>`
     + `<div class="sb-p" id="sb-p" hidden><img class="sb-img" alt="" width="1200" height="630" decoding="async"><div class="sb-side"><label class="sb-lb" for="sb-pick">Building</label><select class="sb-sel" id="sb-pick">${opts}</select><p class="sb-f"></p>`
     + `<div class="sb-acts"><button type="button" class="sb-b sb-b1" data-a="copy">Copy link</button><button type="button" class="sb-b" data-a="share" hidden>Share</button><a class="sb-b" data-a="dl" target="_blank" rel="noopener" download>Download image</a></div>`
     + `<input class="sb-in" type="text" readonly hidden aria-label="Link to this building" spellcheck="false"><p class="sb-ok" role="status"></p></div></div></section>${SB_JS}`;

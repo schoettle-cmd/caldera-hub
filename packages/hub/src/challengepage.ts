@@ -6,6 +6,7 @@ import type { VsView } from "./challenge";
 import { toPng } from "./cards";
 import { cardFonts } from "./battlecard";
 import { CLAIM_CSS } from "./frontierpage";
+import { refParam } from "./refcount";
 
 const SITE = "https://caldera.social";
 
@@ -202,7 +203,7 @@ function pair(v: VsView, capA: string, capB: string): string {
 }
 
 function shareRow(v: VsView): string {
-  const link = `${SITE}${v.url}?ref=ch-${v.id}`;
+  const link = `${SITE}${v.url}${refParam(v.handle, "?")}`;
   const text = `@${v.handle} challenged @${v.login} on Caldera. The battle is tonight at 20:00 PT.`;
   return `<div class="vs-share"><div class="vs-new-share"><button type="button" data-copy="${esc(link)}">Copy link</button><button type="button" data-vs-share="${esc(text)}">Share</button></div></div>`;
 }

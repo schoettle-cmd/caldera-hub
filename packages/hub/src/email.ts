@@ -14,6 +14,7 @@ export const POSTAL = "mjonesone, LLC, 450 S Melrose Dr, Vista, CA 92081";
 
 /** `src` = which email this is (e.g. "email-digest"): every link back to our own site gets ?src=<it> so visits from email are attributable */
 import type { NewsItem } from "./news";
+import { refParam } from "./refcount";
 export interface Mail { to: string; subject: string; html: string; text: string; headers?: Record<string, string>; src?: string; kind?: string;
   /** Growth Engine's shared learning loop: which program and arm this send is (goes to the mail guard, which counts the send) */
   learn?: { program: string; arm: string };
@@ -533,7 +534,7 @@ ${unsub ? `<p style="max-width:560px;margin:14px auto 0;color:#8A8794;font-size:
       T.push(`FINISH YOUR PAGE: ${d.nudge.label}. ${d.nudge.why} ${d.nudge.how}: ${d.nudge.url}`); }
     if (d.alerts?.length) { H.push(`<p style="margin:0 0 16px;font-size:13px;color:${MUT}"><b style="color:${INK}">From Caldera:</b> ${d.alerts.map(x => a(x.url, esc(x.title))).join(" &middot; ")}</p>`);
       T.push(`FROM CALDERA\n${d.alerts.map(x => `${x.title}: ${x.url}`).join("\n")}`); }
-    const invite = `${hub}/?invite=${encodeURIComponent(d.handle)}`;
+    const invite = `${hub}/?invite=${encodeURIComponent(d.handle)}${refParam(d.handle, "&")}`;
     T.push(`Bring a friend: ${invite}`);
     // header: breadcrumb + the four numbers that matter today
     const day = new Date().toISOString().slice(0, 10);

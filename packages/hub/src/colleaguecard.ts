@@ -5,6 +5,7 @@
  * colleague_invite_copy (copy or share, POST /v1/colleague/ev), colleague_join (sign-up with tp=colleague, join.ts).
  * Closing it hides it for good (colleague_card.closed).
  */
+import { refParam } from "./refcount";
 export const CW_CSS = `
 .cw{--cw-sur:#1F1D27;--cw-field:#15141A;--cw-line:#2E2B3A;--cw-ctl:#6B6680;--cw-ink:#ECE9F2;--cw-mut:#B7B2C4;--cw-acc:#CFC7FF;
   position:fixed;z-index:30;left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom,0px));
@@ -45,7 +46,7 @@ export const CW_CSS = `
 `;
 const esc = (v: string) => v.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 export function colleagueCard(base: string, handle: string, joined: number): string {
-  const h = esc(handle), url = `${esc(base)}/i/${h}?via=colleague`;
+  const h = esc(handle), url = `${esc(base)}/i/${h}?via=colleague${refParam(handle, "&amp;")}`;
   return `<style>${CW_CSS}</style><section class="cw" id="cw" aria-labelledby="cw-h" data-url="${url}"><img class="cw-img" src="/@${h}/card.png" width="1200" height="630" alt="Your city card">`
     + `<div class="cw-body"><h2 class="cw-h" id="cw-h">Invite one person you work with</h2><p class="cw-p">They land on a page with your city and join in one tap.</p>`
     + (joined > 0 ? `<p class="cw-n">${joined === 1 ? "1 colleague" : joined.toLocaleString("en-US") + " colleagues"} joined from your link</p>` : "") + `</div>`

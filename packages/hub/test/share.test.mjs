@@ -46,7 +46,7 @@ test("every viewer gets a Share button with the profile's public address", async
   const owner = await page("ana", await ownerCookie(ids.ana));
   // the owner: one "Share my city" card in place of the menu (daily feature caldera-share-city-card, Fable design share-city)
   assert.doesNotMatch(owner, /class="cb-shb"/, "one share entry point for the owner");
-  assert.match(owner, /<section class="sc"[^>]*data-url="https:\/\/hub\.test\/@ana\/\?from=ana"/);
+  assert.match(owner, /<section class="sc"[^>]*data-url="https:\/\/hub\.test\/@ana\/\?from=ana&amp;ref=[0-9a-f]{12}"/);
   assert.match(owner, /<img class="sc-img" src="https:\/\/hub\.test\/@ana\/card\.png"[^>]*alt="Preview picture of your city"/);
   assert.match(owner, />Share my city<\/h2><p class="sc-p">Post your city\. People who join from your link count as your invites\.<\/p><\/div>/, "no count line at 0");
   assert.match(owner, /href="https:\/\/hub\.test\/go\/share\?n=x&amp;h=ana"/); assert.match(owner, /href="https:\/\/hub\.test\/go\/share\?n=linkedin&amp;h=ana"/);
@@ -57,10 +57,10 @@ test("Share my city: /go/share counts the tap and builds the network link itself
   const BR = { "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15" };
   const x = await fetch(`${base}/go/share?n=x&h=ana`, { redirect: "manual", headers: BR });
   assert.equal(x.status, 302); const lx = new URL(x.headers.get("location"));
-  assert.equal(lx.origin + lx.pathname, "https://twitter.com/intent/tweet"); assert.equal(lx.searchParams.get("url"), "https://hub.test/@ana/?from=ana");
+  assert.equal(lx.origin + lx.pathname, "https://twitter.com/intent/tweet"); const city = lx.searchParams.get("url"); assert.match(city, /^https:\/\/hub\.test\/@ana\/\?from=ana&ref=[0-9a-f]{12}$/);
   assert.equal(lx.searchParams.get("text"), "This is my city on Caldera. It grows with my work. Come see it and build your own.");
   const li = await fetch(`${base}/go/share?n=linkedin&h=ana`, { redirect: "manual", headers: BR });
-  assert.equal(li.headers.get("location"), "https://www.linkedin.com/sharing/share-offsite/?url=" + encodeURIComponent("https://hub.test/@ana/?from=ana"));
+  assert.equal(li.headers.get("location"), "https://www.linkedin.com/sharing/share-offsite/?url=" + encodeURIComponent(city));
   assert.equal((await fetch(`${base}/go/share?n=copy&h=ana&b=1`, { headers: BR })).status, 204);
   assert.equal((await fetch(`${base}/go/share?n=x&h=${encodeURIComponent("//evil.test")}`, { redirect: "manual", headers: BR })).headers.get("location"), "https://twitter.com/intent/tweet?text=" + encodeURIComponent("This is my city on Caldera. It grows with my work. Come see it and build your own.") + "&url=" + encodeURIComponent("https://hub.test/"));
   const { DatabaseSync } = await import("node:sqlite"), db = new DatabaseSync(path.join(dir, "hub.sqlite"));

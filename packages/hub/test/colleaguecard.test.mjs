@@ -41,7 +41,7 @@ test("colleague card: full profile only, plain world view, copy counted, close h
   const ana = await ownerCookie(ids.ana), bo = await ownerCookie(ids.bo), B = { ...UA, "user-agent": "Mozilla/5.0 (Macintosh) Chrome/145.0" };
   const w = await (await fetch(base + "/world", { headers: { ...B, cookie: ana } })).text();
   assert.ok(w.includes('<section class="cw" id="cw"'), "shown to a member with a name, headline and city");
-  assert.ok(w.includes('data-url="https://hub.test/i/ana?via=colleague"') && w.includes(">Invite one person you work with</h2>"));
+  assert.ok(/data-url="https:\/\/hub\.test\/i\/ana\?via=colleague&amp;ref=[0-9a-f]{12}"/.test(w) && w.includes(">Invite one person you work with</h2>"));
   assert.ok(!w.includes('class="cw-n"'), "no count at 0");
   assert.ok(w.indexOf('id="cw"') > w.lastIndexOf("</canvas>"), "after the map in the DOM");
   assert.ok(!(await (await fetch(base + "/world", { headers: { ...B, cookie: bo } })).text()).includes('id="cw"'), "no headline: no card");

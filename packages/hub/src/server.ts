@@ -90,6 +90,7 @@ import { tie, tieBanner, tieCard, tieHref, fleetOffer, homeOffer, worldOffer } f
 import { homeBattle } from "./homebattle";
 import { orpheusTie } from "./orpheustie";
 import { FLEET_TOKENS, FLEET_LINK_CSS, fleetAgents, fleetProfile, fleetSettingsRow, FLEET_SETTINGS_CSS, FLEET_SETTINGS_JS, orphLevel } from "./fleet";
+import { refCounter, refParam } from "./refcount";
 export { profileMeta } from "./seometa";
 
 const hashToken = (t: string) => crypto.createHash("sha256").update(t).digest("hex");
@@ -224,7 +225,7 @@ function socialChips(base: string, handle: string, so: BarSocial): string {
   const count = (k: string) => so.tally.find(([x]) => x === k)?.[1] || 0;
   // Share: anyone can pass this page to a friend (the public address; the page's preview card does the rest)
   const shName = String(so.name || "").trim().slice(0, 60) || "@" + handle;
-  const share = `<span class="cb-sh"><button type="button" class="cb-shb" aria-haspopup="menu" aria-expanded="false" data-url="${e(base)}/@${e(handle)}/" data-nm="${e(shName)}" title="Share ${so.owner ? "your page" : e(shName) + "'s page"} with a friend"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><path d="M16 6l-4-4-4 4"/><path d="M12 2v13"/></svg>Share</button><div class="cb-shp" role="menu" hidden></div></span>`;
+  const share = `<span class="cb-sh"><button type="button" class="cb-shb" aria-haspopup="menu" aria-expanded="false" data-url="${e(base)}/@${e(handle)}/${so.owner ? refParam(handle, "?") : ""}" data-nm="${e(shName)}" title="Share ${so.owner ? "your page" : e(shName) + "'s page"} with a friend"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><path d="M16 6l-4-4-4 4"/><path d="M12 2v13"/></svg>Share</button><div class="cb-shp" role="menu" hidden></div></span>`;
   if (so.owner) {
     const tally = so.tally.filter(([, v]) => v > 0).map(([k, v]) => `${KUDOS[k] || ""}&nbsp;${compact(v)}`).join(" &nbsp;");
     if (tally) stats.push(`<span title="Kudos people sent you">${tally}</span>`);
@@ -268,7 +269,7 @@ export const SHARE_CITY_X = "This is my city on Caldera. It grows with my work. 
 export function shareCityCard(base: string, handle: string, invited: number): string {
   const e = (v: string) => v.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
   const go = (n: string) => `${e(base)}/go/share?n=${n}&amp;h=${e(handle)}`;
-  return `<section class="sc" aria-labelledby="sc-h" data-api="${e(base)}" data-h="${e(handle)}" data-url="${e(base)}/@${e(handle)}/?from=${e(handle)}">`
+  return `<section class="sc" aria-labelledby="sc-h" data-api="${e(base)}" data-h="${e(handle)}" data-url="${e(base)}/@${e(handle)}/?from=${e(handle)}${refParam(handle, "&amp;")}">`
     + `<img class="sc-img" src="${e(base)}/@${e(handle)}/card.png" width="1200" height="630" alt="Preview picture of your city" loading="lazy">`
     + `<div class="sc-body"><h2 class="sc-h" id="sc-h">Share my city</h2><p class="sc-p">Post your city. People who join from your link count as your invites.</p>`
     + (invited > 0 ? `<p class="sc-n">${invited === 1 ? "1 person" : invited.toLocaleString("en-US") + " people"} joined from your link</p>` : "") + `</div>`
@@ -279,7 +280,7 @@ export function shareCityCard(base: string, handle: string, invited: number): st
 /** README badge copy box (order caldera-github-readme-badge, 12-04; Opus design readme-badge): owner view, under Share my city */
 export function readmeBadgeBox(base: string, handle: string): string {
   const e = (v: string) => v.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
-  const md = `[![See my Caldera city](https://caldera.social/v1/badge/${handle}.svg)](https://caldera.social/c/${handle}?tp=badge)`;
+  const md = `[![See my Caldera city](https://caldera.social/v1/badge/${handle}.svg)](https://caldera.social/c/${handle}?tp=badge${refParam(handle, "&")})`;
   return `<section class="rb" aria-labelledby="rb-h" data-api="${e(base)}" data-h="${e(handle)}">`
     + `<div class="rb-body"><h2 class="rb-h" id="rb-h">Add your city to your GitHub README</h2>`
     + `<p class="rb-p">People who visit your GitHub can open your city from it. Paste this into README.md in your <code>${e(handle)}/${e(handle)}</code> repo.</p></div>`
@@ -1267,7 +1268,7 @@ p{color:var(--muted)}ul{padding-left:18px}li{margin:6px 0}.card{border:1px solid
   let JOIN: ReturnType<typeof joinModule> | null = null;   // /join, the profile-type selector, and the sign-up touchpoints
   let EMP: ReturnType<typeof emailPages> | null = null;   // pages made by email + an AI (no GitHub, no Obsidian)
   function erase(id: string) {
-    FLOWS.erased(id);
+    FLOWS.erased(id); REFS.erase(id);
     FEED?.erase(id); MSG?.erase(id); CHAT?.erase(id); GUIDE?.erase(id); TOOLS?.erase(id); GIFTS?.erase(id); EMP?.erase(id); PM.erase(id);
     q("DELETE FROM alerts WHERE target=?").run(id); q("DELETE FROM handle_aliases WHERE id=?").run(id);
     const pr = profile(id);
@@ -2009,6 +2010,7 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
   const autoOff = (pr: any) => { const b = body(pr); return b.autoConnectGithub === false || b.autoConnectRepos === false; };
   const circleHooks: { joined?: (id: string) => void; signedIn?: (id: string) => void } = {};
   const FUNNEL = funnel({ q, ipOf, botUa: BOT_UA });
+  const REFS = refCounter({ q, ipOf, idOf: h => byHandle(h)?.id || null, memberOf: req => memberOf(req) });   // member link counter (cal-growth-ref-counter-v1)
   // named crawlers and the quote-prefixed Tor agent: refused on /auth/* (scripts with generic agents are only kept out of
   // the counts by looksAutomated, so test clients and health checks still work)
   const AUTH_CRAWLER_UA = /^\\x22|^"|\+https?:\/\/|bot\/|crawler|spider|slurp|externalagent|claudebot|claude-user|claude-searchbot|anthropic-ai|gptbot|chatgpt-user|oai-searchbot|perplexity|bytespider|facebookexternalhit|ahrefs|semrush|mj12|petalsearch|yandex|baiduspider/i;
@@ -2022,6 +2024,7 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
   // Caldera x Orpheus tie (tie.ts): the first-value card, once per member, and tie_show / tie_click per day for Growth
   const TIE = tie({ q, botUa: BOT_UA, ipOf, tooMany: (k, m) => tooMany(k, m), memberOf: r => memberOf(r), emailOf: memberEmail,
     founder: () => (opts.founder ? byHandle(String(opts.founder).toLowerCase())?.id : null) || null });
+  (admin as any).refStats = (days?: number) => REFS.stats(days);   // admin.js ref-stats
   (admin as any).tieStats = (days?: number) => TIE.stats(days);   // admin.js tie-stats
   // Caldera x Orpheus tie, Part 2 (orpheustie.ts): the handle link, unlink, and the daily fleet feed
   // Founding Fleet window words on the first-value card (Growth Engine 11-24): only while useorpheus.com/api/fleet says open
@@ -2075,7 +2078,7 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
   const AUTH_OF: Record<string, "auth_start" | "auth_ok" | "auth_fail"> = { click: "auth_start", signin: "auth_ok", created: "auth_ok", fail: "auth_fail" };   // click-ext (scripts, crawlers, other sites) is not a start
   const GH = github({ battleSettings: id => { try { return BATTLE?.settingsHtml(id) || ""; } catch { return ""; } }, 
     // Settings > Activity (LOOP e): the season in progress (battle.ts season(); 42 days back when the battles are off)
-    activity: GROWTH ? (id => GROWTH.store.activity(id, BATTLE ? BATTLE.seasonStart() : Date.now() - WAR.seasonDays * DAY)) : undefined, firstValue: (o) => FLOWS.firstValue(o), listings: () => LISTINGS, track: (req, step, detail, owner) => { FUNNEL.track(req, step, detail); if (step === "created") { JOIN?.signup(req); heroCreated(req); ghBtnCreated(req); }
+    activity: GROWTH ? (id => GROWTH.store.activity(id, BATTLE ? BATTLE.seasonStart() : Date.now() - WAR.seasonDays * DAY)) : undefined, firstValue: (o) => FLOWS.firstValue(o), listings: () => LISTINGS, track: (req, step, detail, owner) => { FUNNEL.track(req, step, detail); if (step === "created") { REFS.signup(req); JOIN?.signup(req); heroCreated(req); ghBtnCreated(req); }
     if (step === "click") { let u: URL | undefined; try { u = new URL(req.url || "/", "http://x"); } catch { /* none */ } FLOWS.start(req, "github", doorOf(req, u)); } else if (step === "fail") FLOWS.fail(req, "github"); else if (step === "signin" || step === "created") { FLOWS.ok(req, "github", owner, step === "created"); if (step === "created") FLOWS.firstValue(owner); }
     const a = AUTH_OF[step]; if (a) FUNNEL.track(req, a, step === "fail" ? detail : "github"); }, accountOk: ext.githubAccountOk, privateMode: PM, searchPref: { on: searchable, set: (o: string, on: boolean) => q("INSERT OR REPLACE INTO search_prefs VALUES (?,?,?)").run(o, on ? 1 : 0, now()) }, cityPref: CITY_PREF, ppForm: (o: string) => { const pr = profile(o); if (!pr?.handle) return ""; const st = ppState(o); return ppSettings(ppData(pr), st.on, st.show, PUB()); }, q, seal, unseal, accept, erase, dataDir: opts.dataDir, publicUrl: opts.publicUrl || "https://caldera.social", privateUrl: opts.privateUrl,
     json, readBody, allowNewProfile, byHandle, reserved: TAKEN, fetch: opts.githubFetch,
@@ -2168,7 +2171,7 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
     const to = await repoJob.publicEmail(login); if (!to) throw new Error(`@${login} has no public email on GitHub. Copy your invite link instead.`);
     const repo = rel.find(r => r.relation === "repo" && r.repo)?.repo, fol = rel.some(r => r.relation === "following"), fer = rel.some(r => r.relation === "follower");
     const why = repo ? `you both work on ${repo}` : fol && fer ? "you follow each other on GitHub" : fol ? `@${pr.handle} follows you on GitHub` : `you follow @${pr.handle} on GitHub`;
-    return mail.sendInvite({ inviter: id, inviterName: pr.name || "", inviterHandle: pr.handle, login, to, why, link: `${PUB()}/i/${encodeURIComponent(pr.handle)}` });
+    return mail.sendInvite({ inviter: id, inviterName: pr.name || "", inviterHandle: pr.handle, login, to, why, link: `${PUB()}/i/${encodeURIComponent(pr.handle)}${refParam(pr.handle, "?")}` });
   }
   circleHooks.signedIn = (id: string) => scanSoon(id);
   (admin as any).repoConnect = (o: { dry?: boolean } = {}) => repoJob.run(o);
@@ -2750,7 +2753,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
     rememberEmail: (owner, email) => { try { mail.suggest(owner, email, true, "email-signup"); } catch { /* fine */ } },
     memberByEmail: (email) => memberByEmail(email),
     mailExisting: async (member, email, back, inv) => mail.note({ to: email, ...existingMemberMail(member, email, back, back, inv), src: "signup-email" }),
-    eraseProfile: (id) => erase(id), track: (req, step, detail) => { FUNNEL.track(req, step, detail); if (step === "email-created") { JOIN?.signup(req); heroCreated(req); } },
+    eraseProfile: (id) => erase(id), track: (req, step, detail) => { FUNNEL.track(req, step, detail); if (step === "email-created") { REFS.signup(req); JOIN?.signup(req); heroCreated(req); } },
     onPublished: () => { worldCache = null; }, recordReferral });
   EMP.schedule();
   GIFTS = gifts({ q, now, profile, byHandle, listed, modOf, memberOf, sameOrigin, readBody, json, tooMany, founder: opts.founder ? opts.founder.toLowerCase() : null,
@@ -2906,6 +2909,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
       // ids arrive percent-encoded ("cal%3A...") when a proxy passes the raw URI through; API routes match the decoded form
       const p = url.pathname.startsWith("/v1/") ? url.pathname.replace(/%3A/gi, ":") : url.pathname;
       if (req.method === "OPTIONS") return json(res, 204, {});
+      REFS.hit(req, url);
       if (url.search.includes("asc=")) AS.capture(req, res, url);   // Agency Super click id, 30-day first-party cookie
       // email click-through per member (2026-10-29): our emails tag every link ?src=email-<kind>; a signed-in member who
       // arrives through one is recorded once per day per kind, so the Features tab can measure whether the daily summary
@@ -3463,7 +3467,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
       if (req.method === "GET" && p === "/go/share") {   // Share my city: count the tap, then the network's share page (built here: no open redirect)
         const n = String(url.searchParams.get("n") || ""), h = String(url.searchParams.get("h") || "").toLowerCase(), ok = /^(copy|x|linkedin|sheet)$/.test(n) ? n : "?";
         FUNNEL.track(req, "share_city_click", ok);
-        const pr = /^[a-z0-9][a-z0-9-]{0,39}$/.test(h) ? byHandle(h) : null, link = pr ? `${PUB()}/@${pr.handle}/?from=${pr.handle}` : PUB() + "/";
+        const pr = /^[a-z0-9][a-z0-9-]{0,39}$/.test(h) ? byHandle(h) : null, link = pr ? `${PUB()}/@${pr.handle}/?from=${pr.handle}${refParam(pr.handle, "&")}` : PUB() + "/";
         if (url.searchParams.get("b") === "1" || (ok !== "x" && ok !== "linkedin")) { res.writeHead(204, { "cache-control": "no-store", "x-robots-tag": "noindex" }); res.end(); return; }
         const to = ok === "x" ? `https://twitter.com/intent/tweet?text=${encodeURIComponent(SHARE_CITY_X)}&url=${encodeURIComponent(link)}` : `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(link)}`;
         res.writeHead(302, { location: to, "cache-control": "no-store", "x-robots-tag": "noindex" }); res.end(); return;
@@ -3876,7 +3880,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
       if (req.method === "GET" && m) {
         if (authed(req) !== m[1]) return json(res, 401, { error: "sign in as this profile" });
         const pr = profile(m[1]); if (!pr?.handle) return json(res, 404, { error: "publish your profile first" });
-        const link = `${PUB()}/i/${encodeURIComponent(pr.handle)}`;
+        const link = `${PUB()}/i/${encodeURIComponent(pr.handle)}${refParam(pr.handle, "?")}`;
         return json(res, 200, { people: await githubPeople(m[1]), inviteLink: link, invitesLeft: Math.max(0, mail.inviteCap - mail.invitesToday(m[1])),
           message: `I'm on Caldera, a social network for GitHub and Obsidian (my repos are a little city). Join me: ${link}` });
       }

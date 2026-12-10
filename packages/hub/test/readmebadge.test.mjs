@@ -37,7 +37,7 @@ test("badge image, /c/<handle>?tp=badge landing with counts and the tp cookie, o
     // the owner's page: the copy box with the markdown, under Share my city
     const page = await (await fetch(`${b.base}/@${h}/`, { headers: { "user-agent": UA, cookie: own } })).text();
     assert.match(page, /class="rb"/); assert.match(page, /Add your city to your GitHub README/);
-    assert.ok(page.includes(`[![See my Caldera city](https://caldera.social/v1/badge/${h}.svg)](https://caldera.social/c/${h}?tp=badge)`));
+    assert.match(page, new RegExp(`\\(https://caldera\\.social/v1/badge/${h}\\.svg\\)\\]\\(https://caldera\\.social/c/${h}\\?tp=badge(&|&amp;)ref=[0-9a-f]{12}\\)`));
     const other = await (await fetch(`${b.base}/@${h}/`, { headers: { "user-agent": UA } })).text(); assert.doesNotMatch(other, /class="rb"/, "owner only");
     // a click from GitHub: 302 to the city, counted, cookie credits a later sign-up
     const c = await fetch(`${b.base}/c/${h}?tp=badge`, { redirect: "manual", headers: NAV });

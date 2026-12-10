@@ -6,6 +6,7 @@
  */
 import { fleetSettingsRow, FLEET_SETTINGS_CSS, FLEET_SETTINGS_JS } from "./fleet";
 import { trackTag } from "./hookpin.js";
+import { refParam } from "./refcount";
 export interface Conn {
   hosted: boolean;                                       // a GitHub sign-up the hub builds (no vault yet)
   github: { on: boolean; login?: string; listed?: string };   // listed: the GitHub login the page's links name
@@ -84,7 +85,7 @@ export function connectionsPanel(o: PanelOpts): string {
 <p style="margin:14px 0 4px"><b>Private repos</b></p><p class="mut">Add private repos as padlocked buildings: size and activity only, never names or code. The Caldera GitHub app can only read repository metadata.</p>${o.app ? `<a class="btn small" href="https://github.com/apps/${esc(o.app.slug)}/installations/new">${o.installation ? "Change which repos" : "Add private repos"}</a>` : ""}`
       : `<p class="mut">Sign in with GitHub works on any device, and people you know from GitHub connect with you automatically.</p>`;
     const bu = `${pub.replace(/\/$/, "")}/@${handle}/`;
-    gh += `<p style="margin:14px 0 4px"><b>Your city in your GitHub README</b></p><p class="mut">Everyone who visits your GitHub sees your city and clicks through to it.</p><img src="https://caldera.social/v1/badge/${esc(handle)}.svg" alt="Your See my Caldera city badge" width="196" height="32" style="max-width:100%;height:auto;display:block;margin:6px 0"><pre id="badge-md" style="white-space:pre-wrap;word-break:break-all">${esc(`[![See my Caldera city](https://caldera.social/v1/badge/${handle}.svg)](https://caldera.social/c/${handle}?tp=badge)`)}</pre><button class="btn small" type="button" data-copy-text="badge-md">Copy for my README</button>`;
+    gh += `<p style="margin:14px 0 4px"><b>Your city in your GitHub README</b></p><p class="mut">Everyone who visits your GitHub sees your city and clicks through to it.</p><img src="https://caldera.social/v1/badge/${esc(handle)}.svg" alt="Your See my Caldera city badge" width="196" height="32" style="max-width:100%;height:auto;display:block;margin:6px 0"><pre id="badge-md" style="white-space:pre-wrap;word-break:break-all">${esc(`[![See my Caldera city](https://caldera.social/v1/badge/${handle}.svg)](https://caldera.social/c/${handle}?tp=badge${refParam(handle, "&")})`)}</pre><button class="btn small" type="button" data-copy-text="badge-md">Copy for my README</button>`;
   } else if (conn.github.listed) {
     gh = `<p>Your page already lists <b>github.com/${esc(conn.github.listed)}</b>. Sign in with that GitHub account once to link it:</p><a rel="nofollow" class="btn small" href="/auth/github?h=${hs}">Sign in with GitHub</a>
 <p class="mut" style="margin-top:8px">Linking lets you sign in with GitHub on any device, and connects you with people you know from GitHub.</p>`;

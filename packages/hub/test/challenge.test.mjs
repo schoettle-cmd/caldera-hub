@@ -42,7 +42,7 @@ test("challenge: the switch off answers 404 everywhere and no create button", as
 
 test("challenge: create caps: 3 a LA day, same pair once in 7 days, opt-out, members, hidden, own login", async () => {
   const h = ctx({ claimed: [["bob-gh", { id: "m2", created: 0 }]] });
-  const ok = await h.H.create("m1", "octocat"); assert.equal(ok.ok, true); assert.match(ok.share, /^https:\/\/caldera\.social\/vs\/alice\/octocat\?ref=ch-/);
+  const ok = await h.H.create("m1", "octocat"); assert.equal(ok.ok, true); assert.match(ok.share, /^https:\/\/caldera\.social\/vs\/alice\/octocat$/);
   assert.equal((await h.H.create("m1", "octocat")).ok, false, "same pair again");
   assert.equal((await h.H.create("m1", "bob-gh")).ok, false, "a claimed city (member)");
   assert.equal((await h.H.create("m1", "bob")).ok, false, "a member's handle");

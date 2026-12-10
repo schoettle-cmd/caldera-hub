@@ -1206,7 +1206,7 @@ export function battleClient() {
     if ((b = t.closest('[data-scopy]'))) { var u = shareUrl(), lb = b; try { navigator.clipboard.writeText(u).then(function () { lb.textContent = 'Copied'; setTimeout(function () { lb.textContent = 'Copy link'; }, 2000); }, function () { prompt('Link to your night', u); }); } catch (e2) { prompt('Link to your night', u); } return; }
     if ((b = t.closest('[data-snat]'))) { try { navigator.share({ title: 'Caldera', url: shareUrl() }).catch(function () {}); } catch (e3) {} return; }
   }
-  function shareUrl() { return location.origin + '/world?view=battle&replay=1&city=' + encodeURIComponent(String(me.h).replace(/^@/, '')); }
+  function shareUrl() { return location.origin + '/world?view=battle&replay=1&city=' + encodeURIComponent(String(me.h).replace(/^@/, '')) + (me.ref ? '&' + me.ref : ''); }
   function summaryHtml() {
     var L = me.last, r = L.res, T = BEV.resBig(r), q2 = r === 'QUIET', riv = me.tonight && me.tonight.rival, tot = (L.points || []).reduce(function (a, p) { return a + p.n; }, 0);
     var eb = '<p class="b-eb" style="color:var(--gd)">Last night / ' + esc(dLabel(L.key)) + '</p>';

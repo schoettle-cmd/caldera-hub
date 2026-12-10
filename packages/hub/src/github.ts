@@ -21,6 +21,7 @@ import { listingLine, parseListingLine, cleanLabel, MAX_LABEL, toListing, withLi
 import { cleanImage } from "./images";
 import { connectionsPanel, settingsNav, sectionHead, activityCard, SETTINGS_CSS, type Conn, type ActivityData } from "./settings";
 import { alertItem, ALERT_CSS, ALERT_JS, type AlertRow } from "./alerts";
+import { refParam } from "./refcount";
 
 export interface GhPerson { login: string; avatar: string; url: string; relation: string; invited: boolean; canEmail: boolean }
 export interface GhCtx {
@@ -539,7 +540,7 @@ ${hookCheck}
 3. In ~/.claude/settings.json, add hooks (keep existing ones) that run \`node ~/.caldera/agent-hook.mjs\` for UserPromptSubmit, PreToolUse, PostToolUse, Stop, Notification and SessionEnd.
 4. Test: echo '{"hook_event_name":"UserPromptSubmit","session_id":"caldera-test-1","cwd":"'$PWD'","prompt":"Testing the Caldera agent hook"}' | node ~/.caldera/agent-hook.mjs, then send SessionEnd for the same session.${hookTasksNote}` : "";
     const claim = a.claim_code && a.claim_expires > Date.now() ? a.claim_code : "";
-    const invite = `${pub}/?invite=${encodeURIComponent(a.handle)}`, msg = `I'm on Caldera, a social network for GitHub and Obsidian (my repos are a little city). Join me: ${invite}`;
+    const invite = `${pub}/?invite=${encodeURIComponent(a.handle)}${refParam(a.handle, "&")}`, msg = `I'm on Caldera, a social network for GitHub and Obsidian (my repos are a little city). Join me: ${invite}`;
     const ghp = people.length ? `<div class="card" id="github-people"><b>Your GitHub people</b><p class="mut">People you follow, who follow you, or who work on your repos, who aren't on Caldera yet. When they join, you'll start out connected.</p>
 <pre id="gh-msg" style="white-space:pre-wrap">${esc(msg)}</pre><button class="btn small" type="button" data-copy-text="gh-msg">Copy invite message</button>
 <div style="margin-top:10px">${people.slice(0, 30).map(x => `<div class="row" style="justify-content:space-between;margin:6px 0"><span class="row"><img src="${esc(x.avatar)}" alt="" width="28" height="28" style="border-radius:50%"><a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">@${esc(x.login)}</a> <span class="mut">${esc(x.relation)}</span></span>`
@@ -707,7 +708,7 @@ ${left.map(i => `<div style="margin:12px 0"><b>${esc(i.label)}</b> <span class="
 ${em?.confirmed ? `<p>Sending to <b>${esc(em.email)}</b>.</p>${btn("email-off", "Turn off", {})}` : `${em ? `<p class="mut">Check ${esc(em.email)} for a confirmation link.</p>` : ""}<form method="post" class="row"><input type="hidden" name="do" value="email"><input type="text" name="email" inputmode="email" autocomplete="email" placeholder="you@example.com" value="${esc(em?.email || edits.ghEmail || "")}" style="flex:1 1 220px"><button class="btn small" type="submit">Email me a daily summary</button></form>`}</div>` : ""}`;
   }
   function growthCards(a: any, edits: any): string {
-    const soc = ctx.social, me = a.profile_id as string, url = `${pub}/@${a.handle}/`, invite = `${pub}/?invite=${encodeURIComponent(a.handle)}`;
+    const soc = ctx.social, me = a.profile_id as string, url = `${pub}/@${a.handle}/`, invite = `${pub}/?invite=${encodeURIComponent(a.handle)}${refParam(a.handle, "&")}`;
     const wk = new Date(Date.now() - 7 * DAY).toISOString();
     const v = q("SELECT COUNT(*) n, COUNT(DISTINCT visitor || substr(ts,1,10)) u FROM page_views WHERE handle=? AND ts > ?").get(a.handle, wk) as any;
     const brought = soc?.invitedCount(me) || 0, rq = soc ? soc.openRequests(me) : { incoming: [], outgoing: [] };

@@ -16,6 +16,7 @@ import http from "node:http";
 import crypto from "node:crypto";
 import { linkMentions, tellMentioned, MENTION_CSS, MENTION_JS } from "./mentions.js";
 import { agentPosts, AGENT_CSS, AGENT_JS, AGENT_LIMITS } from "./agentposts";
+import { refParam } from "./refcount";
 
 const DAY = 86_400_000;
 const esc = (v: unknown) => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
@@ -718,7 +719,7 @@ ${chips("ask", ASK_CHIPS)}${chips("rec", REC_CHIPS)}
 <div class="fd-prev" data-prev hidden></div><p class="fd-err" data-err hidden></p>
 <div class="fd-foot" data-foot><span class="fd-count">Text only. Caldera sends it to the people who fit.</span><button type="button" class="fd-btn pri fd-postbtn" data-post-it>Post</button></div></div></section><section class="fd-card fd-match" data-newmatch hidden></section>`;
   }
-  const SCRIPT = (me: string | null, invite: string) => `<style>${MENTION_CSS}</style>${me ? "" : GATE_CSS + `<script>${GATE_JS}</script>`}<script>${MENTION_JS}</script><script>(function(){var ME=${JSON.stringify(me)},INV=${JSON.stringify(invite)},HINT=${JSON.stringify(TYPE_HINT)};
+  const SCRIPT = (me: string | null, invite: string) => `<style>${MENTION_CSS}</style>${me ? "" : GATE_CSS + `<script>${GATE_JS}</script>`}<script>${MENTION_JS}</script><script>(function(){var ME=${JSON.stringify(me)},INV=${JSON.stringify(invite)},REF=${JSON.stringify(invite ? refParam(invite, "&") : "")},HINT=${JSON.stringify(TYPE_HINT)};
 ${sentence.toString()}
 function $(s,r){return (r||document).querySelector(s)}function $$(s,r){return Array.prototype.slice.call((r||document).querySelectorAll(s))}
 function tip(m){var t=document.createElement('div');t.className='fd-tip';t.setAttribute('role','status');t.textContent=m;document.body.appendChild(t);setTimeout(function(){t.remove()},2600)}
@@ -727,7 +728,7 @@ function need(back,k){var e=encodeURIComponent,b=back||location.pathname;if(!win
 calGate({kind:k||'join',title:({comment:'Join Caldera to comment',reply:'Join Caldera to reply',help:'Join Caldera to offer help',kudos:'Join Caldera to send kudos',post:'Join Caldera to post'})[k]||'Join Caldera to do that',name:'Caldera',api:'',
 gh:'/auth/github?back='+e(b),obsidian:'/#obsidian',start:'/start',signin:'/signin?back='+e(b)})}
 // share: the permalink, plus the sharer's invite so sign-ups from it credit them
-function shareUrl(u){return ME&&INV?u+(u.indexOf('?')<0?'?':'&')+'invite='+encodeURIComponent(INV):u}
+function shareUrl(u){return ME&&INV?u+(u.indexOf('?')<0?'?':'&')+'invite='+encodeURIComponent(INV)+REF:u}
 function shareMenu(card,btn){var pop=btn.parentNode.querySelector('.fd-pop');if(!pop.hidden){pop.hidden=true;return}var u=shareUrl(card.getAttribute('data-url')),t=card.getAttribute('data-text'),e=encodeURIComponent;
 var links=[['Copy link',null],['Post on X','https://twitter.com/intent/tweet?text='+e(t)+'&url='+e(u)],['Share on LinkedIn','https://www.linkedin.com/sharing/share-offsite/?url='+e(u)],['Post on Bluesky','https://bsky.app/intent/compose?text='+e(t+' '+u)],['Post on Mastodon','https://mastodonshare.com/?text='+e(t)+'&url='+e(u)],['Send on WhatsApp','https://wa.me/?text='+e(t+' '+u)],['Text message','sms:?&body='+e(t+' '+u)]];
 pop.textContent='';if(navigator.share){var b0=document.createElement('button');b0.textContent='Share...';b0.addEventListener('click',function(){try{navigator.share({title:'Caldera',text:t,url:u}).catch(function(){})}catch(x){}pop.hidden=true});pop.appendChild(b0)}
