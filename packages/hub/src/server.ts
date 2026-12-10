@@ -87,7 +87,7 @@ import { mentionSearch } from "./mentions.js";
 import { privateModes, scrubPrivateLive } from "./privatemode";
 import { profileMeta } from "./seometa";
 import { agencySuper } from "./agencysuper";
-import { tie, tieBanner, tieCard, tieHref, fleetOffer, homeOffer, worldOffer } from "./tie";
+import { tie, fleetOffer, worldOffer } from "./tie";
 import { homeBattle } from "./homebattle";
 import { orpheusTie } from "./orpheustie";
 import { FLEET_TOKENS, FLEET_LINK_CSS, fleetAgents, fleetProfile, fleetSettingsRow, FLEET_SETTINGS_CSS, FLEET_SETTINGS_JS, orphLevel } from "./fleet";
@@ -2040,7 +2040,6 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
   // Caldera x Orpheus tie, Part 2 (orpheustie.ts): the handle link, unlink, and the daily fleet feed
   // Founding Fleet window words on the first-value card (Growth Engine 11-24): only while useorpheus.com/api/fleet says open
   const OFFER = fleetOffer(opts.orpheusFetch || fetch, opts.now || Date.now);
-  const tieW = () => { const w = OFFER.words(); return { w: w || undefined, camp: w ? "founding_fleet" : "tie" }; };
   const ORPH = orpheusTie({ q, key: () => opts.orpheusKey ?? process.env.CALDERA_ORPHEUS_TIE_KEY ?? "", fetch: opts.orpheusFetch || fetch, base: opts.orpheusUrl,
     secure: /^https:/.test(opts.publicUrl || ""), memberOf: r => memberOf(r), sameOrigin: r => sameOrigin(r), profile, byHandle, hidden: (pr: any) => !!modOf(pr.handle, pr.id),
     page: (t, h) => mail.page(t, h), tooMany: (k, m) => tooMany(k, m), count: (e, pl) => TIE.count(e, pl), own: id => TIE.own(id),
@@ -2705,7 +2704,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
         } catch { /* never break a page */ }
         try {   // Founding Fleet window words on the homepage block and the /world Extras line (only while Orpheus says open)
           const pn = (() => { try { return new URL(req.url || "/", "http://hub").pathname; } catch { return ""; } })();
-          if (pn === "/" || pn === "/index.html") out = homeOffer(out, OFFER.words()); else if (pn === "/world") out = worldOffer(out, OFFER.words());
+          if (pn === "/world") out = worldOffer(out, OFFER.words());
         } catch { /* never break a page */ }
         try {   // "Last night's battle" under the hero (LOOP.md b, homebattle.ts): the same block in every arm of hometest.ts
           const pn = (() => { try { return new URL(req.url || "/", "http://hub").pathname; } catch { return ""; } })();
@@ -2756,7 +2755,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
   const emailPage = (res: http.ServerResponse, status: number, title: string, body: string) => { res.writeHead(status, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" });
     res.end(navify(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title} - Caldera</title><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono&display=swap"></head><body>${body}</body></html>`)); };
   JOIN = joinModule({ listedHandle: h => { const p = byHandle(h); return p?.handle && listed(p) && !modOf(p.handle, p.id) ? p.handle : null; }, preview: from => joinPreviewPool(from), googleFirst: (u) => !!EMP?.googleFirst(u), googleOn: () => !!EMP?.googleOn(), q, ipOf, page: emailPage, memberOf, byHandle, track: (req, step, detail) => FUNNEL.track(req, step as any, detail), devArm: (req) => { const v = FUNNEL.vid(req); return v ? devArm(v) : null; } });
-  EMP = emailPages({ cityPref: { form: (o: string) => { const pr = profile(o), st = pr?.handle ? ppState(o) : null; return cityForm(CITY_PREF.get(o), "/settings/page") + (pr?.handle && st ? ppSettings(ppData(pr), st.on, st.show, PUB()) : ""); }, set: CITY_PREF.set }, tie: (o, at) => { const t = TIE.take(o, at); if (!t) return ""; const x = tieW(); return tieCard(tieHref("first_value", x.camp), t.counted, at, x.w); },
+  EMP = emailPages({ cityPref: { form: (o: string) => { const pr = profile(o), st = pr?.handle ? ppState(o) : null; return cityForm(CITY_PREF.get(o), "/settings/page") + (pr?.handle && st ? ppSettings(ppData(pr), st.on, st.show, PUB()) : ""); }, set: CITY_PREF.set }, tie: () => "",   // tie card off (test caldera_orpheus_tie ended 12-09, order cal-product-tie-card-off-v1)
     orpheus: o => { const pr = profile(o); if (!pr?.handle) return null; const f = ORPH.fleetOf(o); return { handle: pr.handle, fleet: f ? { founding: f.founding } : null }; }, asRemember: (r, e) => AS.remember(r, e), flows: { start: (r, m, d) => FLOWS.start(r, m, d), fail: (r, m) => FLOWS.fail(r, m), ok: (r, m, o, cr) => FLOWS.ok(r, m, o, cr), firstValue: (o) => FLOWS.firstValue(o), door: (r, u) => doorOf(r, u) }, googleFetch: (opts.githubFetch || fetch) as typeof fetch, ghRead: (l, r) => GHP.get(l, r ?? null) as any, ghMember: (l) => memberOfLogin(l), ghVerified: (id) => !!q("SELECT 1 FROM gh_links WHERE profile_id=?").get(id), q, seal, unseal, accept, dataDir: opts.dataDir, publicUrl: opts.publicUrl || "https://caldera.social", reserved: TAKEN, byHandle, profile,
     startOwner, memberOf, sameOrigin, allowNewProfile, tooMany, note: (m) => mail.note(m),
     page: emailPage,
@@ -3437,8 +3436,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
           // just claimed (from /settings?welcome=1): one short line on the city, nothing else competing with it
           const welcome = own && prS && (rel === "city.html" || rel === "index.html") && url.searchParams.get("welcome") ? welcomeBanner(m[1], rel === "city.html") : "";
           if (welcome) FUNNEL.track(req, "landed");
-          const tieT = welcome && prS ? TIE.take(prS.id, "page") : null;   // the Orpheus tie row under the strip, once per member
-          const sum = welcome ? welcome + (tieT ? tieBanner(tieHref("first_value", tieW().camp), tieT.counted ? originOf(opts.publicUrl || "https://caldera.social") : null, undefined, tieW().w) : "") : (own && prS && (rel === "index.html" || rel === "city.html") && memberOf(req) === prS.id ? summaryBanner(prS.id, m[1]) : "");
+          const sum = welcome ? welcome   /* Orpheus tie row off (cal-product-tie-card-off-v1) */ : (own && prS && (rel === "index.html" || rel === "city.html") && memberOf(req) === prS.id ? summaryBanner(prS.id, m[1]) : "");
           // the Orpheus boost (FLEET.md 3 + 4): badge after the name and the Agent fleet card for every viewer; the owner's empty slot when not linked
           if (rel === "index.html" && prS) { const fo = ORPH.fleetOf(prS.id), isOwner = !!own && memberOf(req) === prS.id; html = fleetProfile(html, fo, { owner: isOwner, handle: m[1], hub: PUB() }); if (fo && !isOwner) FUNNEL.track(req, "badge_shown", "profile"); }
           // the battle rank name and badges after the name (LOOP.md c.5; sandboxed page: inline styles)

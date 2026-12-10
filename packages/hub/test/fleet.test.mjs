@@ -286,7 +286,7 @@ test("/people: the row sits between the head and the tools, filled from v1/direc
 });
 
 // ---------------------------------------------------------------- the first-value card for email sign-ups (at "email")
-test("email sign-up: the first-value card on the first page after the email, once per member, counted at email", async () => {
+test("email sign-up: no Orpheus tie card on the first page after the email (cal-product-tie-card-off-v1)", async () => {
   const b = await boot();
   try {
     const form = (p, body, cookie = "") => fetch(b.base + p, { method: "POST", redirect: "manual", headers: { "content-type": "application/x-www-form-urlencoded", origin: "http://hub.test", "user-agent": UA, ...(cookie ? { cookie } : {}) }, body: new URLSearchParams(body).toString() });
@@ -299,14 +299,8 @@ test("email sign-up: the first-value card on the first page after the email, onc
     assert.equal(c.status, 302); assert.equal(c.headers.get("location"), "/settings?new=1#work");
     const ck = c.headers.get("set-cookie").split(";")[0];
     const one = await get(b, "/settings?new=1", ck);
-    assert.match(one, /<section class="card tie" id="tie" data-tie="email" aria-label="Orpheus"><h2>Show your agents on your profile<\/h2>/);
-    assert.match(one, /utm_medium=first_value/); assert.match(one, /at:'email'/);
-    assert.doesNotMatch(await get(b, "/settings?new=1", ck), /id="tie"/, "once per member");
-    const day = Object.values(b.h.admin.tieStats().tie_at)[0] || {};
-    assert.equal(day["tie_show:first_value:email"], 1);
-    // the click beacon is accepted at email
-    const r = await fetch(b.base + "/v1/tie", { method: "POST", headers: { "content-type": "text/plain", "user-agent": UA }, body: JSON.stringify({ ev: "tie_click", place: "first_value", at: "email" }) });
-    assert.equal(r.status, 204);
+    assert.match(one, /Your page is live/); assert.doesNotMatch(one, /id="tie"|data-tie=|Show your agents on your profile|v1\/tie/);
+    assert.equal(Object.keys(b.h.admin.tieStats().tie_at).length, 0, "no show counted");
   } finally { b.close(); }
 });
 

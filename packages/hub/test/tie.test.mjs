@@ -37,37 +37,16 @@ const get = (b, p, cookie) => fetch(b.base + p, { headers: { "user-agent": UA, .
 const ev = (b, body, { ua = UA, cookie } = {}) => fetch(b.base + "/v1/tie", { method: "POST", headers: { "content-type": "text/plain", "user-agent": ua, ...(cookie ? { cookie } : {}) }, body: typeof body === "string" ? body : JSON.stringify(body) }).then(r => r.status);
 const today = (b) => Object.values(b.h.admin.tieStats().tie)[0] || {};
 
-test("settings?new=1: the card shows once under Congratulations, then never again (not on the page either)", async () => {
+test("tie card off (cal-product-tie-card-off-v1): no card under Congratulations, none under the welcome strip, nothing counted", async () => {
   const b = await boot();
   try {
     const c = await join(b, "ada@mail.test", "Ada Lovelace");
     const one = await get(b, "/settings?new=1", c);
-    assert.match(one, /Congratulations, your account(&#39;|')s created<\/h2>[\s\S]*?<\/section><section class="card tie" id="tie" data-tie="settings"/, "right under Congratulations");
-    assert.ok(one.includes(`href="${HREF}"`), "utm_medium=first_value, utm_campaign=tie");
-    for (const w of ["Show your agents on your profile", "Try Orpheus free", "7 days free. No card to start.", "Orpheus puts every account on one board and moves idle agents to the one with the most room. Connect it and your profile shows your fleet."]) assert.ok(one.includes(w), w);
-    assert.match(one, /class="btn small ghost"[^>]*onclick="try\{navigator\.sendBeacon\('\/v1\/tie',JSON\.stringify\(\{ev:'tie_click',place:'first_value',at:'settings'\}\)\)\}catch\(e\)\{\}"/);
-    assert.match(one, /\.ep \.card\.tie\{/);
-    assert.doesNotMatch(await get(b, "/settings?new=1", c), /data-tie=/, "second visit: gone");
-    assert.doesNotMatch(await get(b, "/@ada-lovelace/?welcome=1", c), /cb-tie/, "once per member across both places");
-    assert.equal(today(b)["tie_show:first_value"], 1);
-    assert.equal(Object.values(b.h.admin.tieStats().tie_at)[0]["tie_show:first_value:settings"], 1);
-  } finally { b.close(); }
-});
-
-test("own page ?welcome=1: the tie row under the welcome strip, once; visitors never see it", async () => {
-  const b = await boot();
-  try {
-    const c = await join(b, "bo@mail.test", "Bo Diddley");
-    assert.doesNotMatch(await get(b, "/@bo-diddley/?welcome=1"), /cb-tie/, "a visitor");
-    const one = await get(b, "/@bo-diddley/?welcome=1", c);
-    assert.match(one, /<div id="cb-wel"[\s\S]*?<\/button><\/div><div id="cb-tie" data-tie="page"/, "strip, then the tie row");
-    assert.ok(one.includes(`href="${HREF}"`));
-    assert.ok(one.includes(`onclick="try{navigator.sendBeacon('http://hub.test/v1/tie',JSON.stringify({ev:'tie_click',place:'first_value',at:'page'}))}catch(e){}"`), "click beacon to the hub");
-    assert.match(one, /aria-label="Not now" title="Not now" onclick="this\.parentNode\.remove\(\)"/);
-    const two = await get(b, "/@bo-diddley/?welcome=1", c);
-    assert.match(two, /cb-wel/); assert.doesNotMatch(two, /cb-tie/, "second render: gone");
-    assert.doesNotMatch(await get(b, "/settings?new=1", c), /data-tie=/);
-    assert.equal(today(b)["tie_show:first_value"], 1);
+    assert.match(one, /Congratulations, your account(&#39;|')s created<\/h2>/);
+    assert.doesNotMatch(one, /data-tie=|id="tie"|Show your agents on your profile|v1\/tie/);
+    const pg = await get(b, "/@ada-lovelace/?welcome=1", c);
+    assert.match(pg, /cb-wel/); assert.doesNotMatch(pg, /cb-tie|data-tie="page"|place:.first_value/);
+    assert.equal(today(b)["tie_show:first_value"], undefined);
   } finally { b.close(); }
 });
 
@@ -83,14 +62,8 @@ test("/v1/tie counts a person, drops robots and the founder, refuses unknown val
     assert.equal(today(b)["tie_show:home"], 1, "robots not counted");
     // the founder (CALDERA_FOUNDER): their page shows the card but neither the show nor their clicks count
     const f = await join(b, "fran@mail.test", "Fran Founder");
-    const page = await get(b, "/settings?new=1", f);
-    assert.match(page, /data-tie="settings"/); assert.doesNotMatch(page, /sendBeacon\([^)]*\/v1\/tie/, "no click beacon for our own session");
     assert.equal(await ev(b, { ev: "tie_click", place: "home" }, { cookie: f }), 204);
-    t = today(b); assert.equal(t["tie_click:home"], 1, "founder click dropped"); assert.equal(t["tie_show:first_value"], undefined, "founder show not counted");
-    // our own addresses (own.ts: example.com is reserved) are left out the same way
-    const o = await join(b, "me@example.com", "Own Person");
-    const op = await get(b, "/@own-person/?welcome=1", o); assert.match(op, /id="cb-tie"/); assert.doesNotMatch(op, /sendBeacon\([^)]*\/v1\/tie/);
-    assert.equal(today(b)["tie_show:first_value"], undefined);
+    t = today(b); assert.equal(t["tie_click:home"], 1, "founder click dropped");
     for (const bad of [{ ev: "tie_show", place: "first_value" }, { ev: "tie_view", place: "home" }, { ev: "tie_click", place: "footer" }, { ev: "tie_click" }, "not json"])
       assert.equal(await ev(b, bad), 400, JSON.stringify(bad));
     // the founder reads the counts; nobody else does
@@ -100,12 +73,10 @@ test("/v1/tie counts a person, drops robots and the founder, refuses unknown val
   } finally { b.close(); }
 });
 
-test("homepage: Get Orpheus carries utm_campaign=tie; the footer link is unchanged", () => {
+test("homepage: the Orpheus tie block and its show/click beacons are gone; the footer link is unchanged (cal-product-tie-card-off-v1)", () => {
   const h = fs.readFileSync(new URL("../../site/index.html", import.meta.url), "utf8");
-  assert.ok(h.includes('<a class="btn orph-btn" href="https://useorpheus.com/?utm_source=caldera&amp;utm_medium=home&amp;utm_campaign=tie" target="_blank" rel="noopener noreferrer">Get Orpheus</a>'));
+  assert.ok(!h.includes('class="orph"') && !h.includes("utm_campaign=tie") && !h.includes("/v1/tie"));
   assert.ok(h.includes('<a href="https://useorpheus.com/?utm_source=caldera&utm_medium=footer" target="_blank" rel="noopener noreferrer">Orpheus</a>'));
-  assert.equal((h.match(/utm_campaign=tie/g) || []).length, 1, "only the button");
-  assert.match(h, /esTrace\(ev,\{place:'home'\}\)/); assert.match(h, /sendBeacon\('\/v1\/tie'/); assert.match(h, /IntersectionObserver/);
 });
 
 test("Founding Fleet window words (Growth Engine 11-24): only in the window and only while /api/fleet says open", async () => {
@@ -127,17 +98,11 @@ test("Founding Fleet window words (Growth Engine 11-24): only in the window and 
   assert.ok(tieCard(tieHref("first_value"), true).includes("Try Orpheus free"), "default words unchanged");
 });
 
-test("Founding Fleet window on the homepage block and the /world Extras line; the battle explainer says 7 days free, no card", async () => {
+test("Founding Fleet window on the /world Extras line; the battle explainer says 7 days free, no card", async () => {
   const { build } = await import("esbuild");
   const out = await build({ entryPoints: [new URL("../src/tie.ts", import.meta.url).pathname], bundle: true, platform: "node", format: "esm", packages: "external", write: false });
-  const { homeOffer, worldOffer, fleetWords } = await import("data:text/javascript;base64," + Buffer.from(out.outputFiles[0].text).toString("base64"));
-  const home = fs.readFileSync(new URL("../../site/index.html", import.meta.url), "utf8"), w = fleetWords(42);
-  assert.equal(homeOffer(home, null), home, "outside the window: unchanged");
-  const h = homeOffer(home, w);
-  assert.ok(h.includes('<h2 id="orph-h">Founding Fleet: half off your first Orpheus year</h2>') && h.includes("42 of 100 spots left.") && h.includes('<p class="orph-small">7 days free with no card. Add a card in the first 48 hours for 30 days. Ends Monday, Nov 30.</p>'));
-  assert.ok(h.includes('href="https://useorpheus.com/?utm_source=caldera&amp;utm_medium=home&amp;utm_campaign=founding_fleet"') && h.includes(">Claim a Founding Fleet spot</a>") && !h.includes(">Get Orpheus</a>"));
-  assert.equal(h.split('class="orph"').length, 2, "one block, same layout");
-  assert.ok(h.includes("utm_medium=footer"), "the footer link is untouched");
+  const { worldOffer, fleetWords } = await import("data:text/javascript;base64," + Buffer.from(out.outputFiles[0].text).toString("base64"));
+  const w = fleetWords(42);
   const ws = fs.readFileSync(new URL("../src/world.ts", import.meta.url), "utf8"), ex = ws.slice(ws.indexOf('<div class="w-ex"><span><b>Orpheus.</b>'), ws.indexOf("</section>", ws.indexOf('<b>Orpheus.</b>')));
   assert.ok(ex.length > 50);
   const wx = worldOffer(ex, w);
