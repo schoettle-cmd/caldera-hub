@@ -201,7 +201,7 @@ ${cta}
 // ---------------------------------------------------------------- the og card (design agent-battles-v1: 1200x630, battlecard style)
 const RES_COL: Record<string, [string, string]> = { WON: ["WON THE NIGHT", "#4BE38A"], HELD: ["HELD THE LINE", "#3DF2FF"], LOST: ["LOST THE NIGHT", "#FF8A66"], FELL: ["CITY FELL", "#FF8A66"], QUIET: ["A QUIET NIGHT", "#F4F6FA"] };
 export function agentCardSvg(v: AgentPageView): string {
-  const day = v.dateLong.replace(/^\w+, /, "").replace(/, \d{4}$/, "").toUpperCase();
+  const day = v.dateLong.replace(/^\w+, /, "").replace(/, \d{4}$/, "").replace(/^(\w{3})\w*/, "$1").toUpperCase();   // "DEC 10"
   const t = (x: number, y: number, s: string, size: number, fill: string, o = "", fam = F_BAR, w = 700) => `<text x="${x}" y="${y}" font-family="${fam}" font-weight="${w}" font-size="${size}" fill="${fill}"${o}>${esc(s)}</text>`;
   const icon = `<rect x="48" y="104" width="72" height="72" rx="14" fill="none" stroke="#fff" stroke-opacity=".3" stroke-width="2"/><g transform="translate(60 116) scale(2)" fill="none" stroke="#F4F6FA" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="11" rx="2.5"/><path d="M12 8V4.5M9 13h.01M15 13h.01M9.5 16h5"/></g>`;
   const name = t(140, 146, cut(v.agent.toUpperCase(), 16), 44, "#F4F6FA");

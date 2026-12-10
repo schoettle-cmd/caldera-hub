@@ -107,7 +107,7 @@ test("agent page and card: escaped text, the result words, no join call for memb
   assert.ok(!html.includes("<script>\""), "the note is escaped"); assert.ok(!html.includes("Claude <Code>"));
   assert.match(html, /won the night for @ax/); assert.match(html, /Agent record: 3-1/); assert.match(html, /\$6,300/); assert.match(html, /18:12 PT/);
   assert.match(html, /Aimed at <a href="\/@bx\/">@bx<\/a>/); assert.match(html, /Shield: <b>cover all towers<\/b>/); assert.ok(!html.includes("Put your agent in tonight"));
-  const svg = AG.agentCardSvg(v); assert.match(svg, /WON THE NIGHT/); assert.match(svg, /AIM @BX/); assert.match(svg, /3-1/); assert.ok(!svg.includes("<Code>"));
+  const svg = AG.agentCardSvg(v); assert.match(svg, /WON THE NIGHT/); assert.match(svg, />DEC 10</); assert.match(svg, /AIM @BX/); assert.match(svg, /3-1/); assert.ok(!svg.includes("<Code>"));
   assert.match(AG.agentCardSvg({ ...v, state: "before", result: null }), /FIGHTS TONIGHT 20:00 PT/);
 });
 
