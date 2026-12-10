@@ -74,6 +74,7 @@ import { growthHub, type GrowthMember } from "./growthhub";
 import { battleHub } from "./battlehub";
 import { WAR, season, lastNight, usdOf } from "./battle";
 import { challengeHub } from "./challenge";
+import { agentPageHtml, agentCard } from "./agentbattle";
 import { challengePage, challengeCard, challengeButton } from "./challengepage";
 import { pointsStore, type PointsStore } from "./points";
 import { pointsHub, PR_CSS } from "./promote";
@@ -1964,6 +1965,12 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
   WAR.cap = process.env.CALDERA_BATTLE_CAP === "1";   // spec 11-24 1b/1c, off until Mike's yes
   let CH: ReturnType<typeof challengeHub> | null = null;   // challenge links (challenge.ts), set up after the GitHub preview
   const BATTLE = !GROWTH || opts.battle === false || process.env.CALDERA_BATTLE === "0" ? null : battleHub({ q, hub: opts.publicUrl || "https://caldera.social", postal: POSTAL, now: opts.now,
+    // agent-run battles (agentbattle.ts, Studio order cal-product-agent-battles-v1): flag AGENT_BATTLES, allowlist by admin agent-battles-allow
+    agent: { tokenOf: r => { const m = /^Bearer\s+(\S+)$/i.exec(String(r.headers.authorization || "")); if (!m) return null;
+        const t = q("SELECT owner, name FROM agent_tokens WHERE hash=? AND revoked IS NULL").get(crypto.createHash("sha256").update(m[1]!).digest("hex")) as any;
+        if (t) q("UPDATE agent_tokens SET last_used=? WHERE hash=?").run(now(), crypto.createHash("sha256").update(m[1]!).digest("hex")); return t ? { owner: t.owner, name: t.name } : null; },
+      names: o => (q("SELECT name FROM agent_tokens WHERE owner=? AND revoked IS NULL ORDER BY created").all(o) as any[]).map(r => String(r.name)),
+      track: (r, step, detail, owner) => owner ? upCount(owner, step, detail) : FUNNEL.track(r, step as any, detail), page: v => agentPageHtml(v), card: v => agentCard(v) },
     challengeOn: (id: string) => !!CH?.canCreate(id),
     challenges: (n, fighting, mark) => CH ? CH.forNight(n, fighting, mark) : { challenges: new Map(), duels: [] },
     growth: GROWTH, members: growthMembers, memberOf: r => memberOf(r), sameOrigin: r => sameOrigin(r), readBody: r => readBody(r), json: (r, s, b) => json(r, s, b), page: (t, h) => mail.page(t, h),
@@ -2025,6 +2032,10 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
   const TIE = tie({ q, botUa: BOT_UA, ipOf, tooMany: (k, m) => tooMany(k, m), memberOf: r => memberOf(r), emailOf: memberEmail,
     founder: () => (opts.founder ? byHandle(String(opts.founder).toLowerCase())?.id : null) || null });
   (admin as any).refStats = (days?: number) => REFS.stats(days);   // admin.js ref-stats
+  (admin as any).agentBattles = {   // admin.js agent-battles-allow|deny <handle>, agent-battles-stats (counts only)
+    allow: (h: string, on: boolean) => { const pr = byHandle(String(h || "").replace(/^@/, "").toLowerCase()); if (!pr || !BATTLE) return { ok: false, error: "no such member, or battles off" };
+      BATTLE.agentBattles.store.allow(pr.id, on, Date.now()); return { ok: true, on, allowlist: BATTLE.agentBattles.store.allowCount() }; },
+    stats: () => BATTLE ? { flag: process.env.AGENT_BATTLES === "1" ? "all" : "allowlist", ...BATTLE.agentBattles.counts() } : { error: "battles off" } };
   (admin as any).tieStats = (days?: number) => TIE.stats(days);   // admin.js tie-stats
   // Caldera x Orpheus tie, Part 2 (orpheustie.ts): the handle link, unlink, and the daily fleet feed
   // Founding Fleet window words on the first-value card (Growth Engine 11-24): only while useorpheus.com/api/fleet says open
@@ -3055,7 +3066,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
       if (req.method === "GET" && p === "/v1/world") { res.setHeader("cache-control", "public, max-age=60"); const w = worldNow(); return json(res, 200, { at: w.at, members: w.members, links: w.links, city: w.city, orpheus: ORPH.publicList(h => { const pr = byHandle(h); return !!pr && listed(pr); }) }); }
       if (POINTS && /^\/(points(\/|$)|v1\/points\/|p\/\d)/.test(p) && await POINTS.route(req, res, url, p)) return;   // Caldera Points (promote.ts)
       if (CH && (p.startsWith("/vs/") || p === "/v1/challenges" || p === "/v1/challenges/counts") && await CH.route(req, res, url, p)) return;
-      if (BATTLE && (p.startsWith("/v1/world/battle") || p === "/u/battle" || p === "/u/armory" || p.startsWith("/email/")) && await BATTLE.route(req, res, p, url)) return;
+      if (BATTLE && (p.startsWith("/v1/world/battle") || p === "/v1/agent/battle" || p === "/v1/agent/battle/move" || p.startsWith("/a/") || p === "/u/battle" || p === "/u/armory" || p.startsWith("/email/")) && await BATTLE.route(req, res, p, url)) return;
       if (FR && (p.startsWith("/v1/frontier/") || p.startsWith("/claim/") || p === "/add") && await FR.route(req, res, url)) return;
       if (GROWTH && (p.startsWith("/v1/world/") || p === "/hooks/github") && await GROWTH.route(req, res, p, url)) return;
       if (LB && (p === "/leaderboard" || p === "/leaderboard/" || p === "/v1/leaderboard/rows") && await LB.route(req, res, p, url)) return;

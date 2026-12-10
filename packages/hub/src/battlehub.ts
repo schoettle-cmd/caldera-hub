@@ -25,11 +25,15 @@ import { battleTrack } from "./battletrack";
 import { homeNight, type HomeBattle } from "./homebattle";
 import { ARMORY, bombOf, armoryNow, armoryStore, armoryPrefs, alertDue, alertText, armoryEmail, checkWord, cleanTz, clockIn, openAlertAt, remindAt, type BombKind } from "./armory";
 import { refParam } from "./refcount";
+import { AB, agentBattleStore, agentBattlesOn, agentNote, agentHowTo, type AgentPageView } from "./agentbattle";
 
 type Q = (sql: string) => { run: (...a: any[]) => any; get: (...a: any[]) => any; all: (...a: any[]) => any[] };
 export interface BattleMail { to: string; subject: string; html: string; text: string; headers?: Record<string, string>; src?: string; kind?: string; learnProgram?: string }
 export interface BattleHubCtx {
   q: Q; hub: string; postal: string;
+  /** agent-run battles (agentbattle.ts): a Bearer agent token's owner and agent name, the member's live agent names, events, the public page and its card */
+  agent?: { tokenOf: (req: http.IncomingMessage) => { owner: string; name: string } | null; names: (owner: string) => string[];
+    /** owner: count by member (agents call from curl, which the visitor count drops as a bot) */ track: (req: http.IncomingMessage, step: string, detail: string, owner?: string) => void; page: (v: AgentPageView) => string; card: (v: AgentPageView) => Promise<Buffer> };
   /** challenge links (challenge.ts forNight): challenger -> preview-city targets, and duel aims; mark = count joins */
   /** challenge links on (CHALLENGE_LIVE) for this member: the battle screen shows the challenge form */
   challengeOn?: (id: string) => boolean;
@@ -68,6 +72,7 @@ export function battleHub(c: BattleHubCtx) {
   const now = () => (c.now ? c.now() : Date.now());
   const heads = (id: string) => Math.max(1, c.heads ? c.heads(id) || 1 : 1);
   if (!S.meta("launch")) S.setMeta("launch", String(lastNight(now())));
+  const AGB = agentBattleStore(c.q);
   const launch = () => Number(S.meta("launch")) || lastNight(now());
   let cache: { at: number; v: any } | null = null;
   const BT = battleTrack({ q: c.q, hub: c.hub, now: () => now() });   // battle mail opens / clicks / unsubscribes (battletrack.ts)
@@ -523,7 +528,7 @@ export function battleHub(c: BattleHubCtx) {
       tonight, orders: on.has(id) ? ordersOf(x, m, n).map(o => ({ kind: o.kind, key: o.key, text: o.text, points: o.points, done: o.done ? 1 : 0 })) : [],
       rank: { level: lv.level, name: lv.name, score: lv.score, next: lv.next, toNext: lv.toNext, pct: lv.pct, place: rk.rank }, badges: badgesOf(id, lastN, lastN),
       points: P ? P.balanceOf(id) : null,
-      armory: on.has(id) ? armoryOf(x, id) : null };
+      armory: on.has(id) ? armoryOf(x, id) : null, agent: c.agent && agentBattlesOn(AGB, id) ? agentMeOf(id, m.handle, tn.night) : null };
   }
   /** the Armory panel's state for one member (armory-design A7) */
   function armoryOf(x: Ctx, id: string) {
@@ -688,6 +693,114 @@ var body={};body[b.dataset.k==='armory-open'?'armoryOpen':'armoryRemind']=on;fet
   }
 
   // ---------------------------------------------------------------- routes
+
+  // ---------------------------------------------------------------- agent-run battles (agentbattle.ts, Studio order cal-product-agent-battles-v1)
+  /** the Agent record: nights the member's agent moved in that have a result (won or held = W, lost or fell = L) */
+  function agentRecord(id: string): { w: number; l: number } {
+    let w = 0, l = 0;
+    for (const n of AGB.nights(id)) { if (!S.hasNight(n)) continue; const r = nightOf(id, S.shots(n)).res; if (r === "WON" || r === "HELD") w++; else if (r === "LOST" || r === "FELL") l++; }
+    return { w, l };
+  }
+  function agentMeOf(id: string, handle: string, night: number) {
+    const mv = AGB.moves(night, id), last = mv[mv.length - 1], nt = AGB.note(night, id), recent = AGB.nights(id)[0];
+    return { on: AGB.assigned(id) ? 1 : 0, names: c.agent!.names(id), night: dayKey(night), moves: mv.length, last: last ? { at: last.at, agent: last.agent } : null, note: nt?.note || null,
+      page: mv.length ? `/a/${handle}/${dayKey(night)}` : recent != null ? `/a/${handle}/${dayKey(recent)}` : null, howto: agentHowTo(c.hub), record: agentRecord(id) };
+  }
+  /** what the agent reads: tonight's turn in short keys */
+  function agentState(id: string, name: string) {
+    const m: any = me(id), T = m?.tonight, night = turnNight().night;
+    return { you: m?.h ?? null, agent: name, inBattle: !!m?.war, night: dayKey(night), lockAt: T?.lockAt ?? lockAt(night), battleAt: T?.startAt ?? battleAt(night),
+      locked: !!T?.locked, running: !!T?.running, aims: (m?.aims || []).map((h: string) => "@" + String(h).replace(/^@/, "")), aimCap: WAR.manualCap,
+      order: T?.order ?? null, place: T?.place ?? -1, canPlace: !!T?.canPlace, towers: T?.towers || [], strike: !!T?.strike, rival: T?.rival ? { ...T.rival, h: "@" + String(T.rival.h).replace(/^@/, "") } : null,
+      targets: (T?.rivals || []).map((r: any) => ({ h: r.h, shield: r.sh, dome: r.dome })), reach: T?.reachTonight ?? null,
+      note: AGB.note(night, id)?.note || null, moves: AGB.count(night, id), movesLeft: Math.max(0, AB.movesPerNight - AGB.count(night, id)),
+      page: m?.h ? `${c.hub.replace(/\/$/, "")}/a/${String(m.h).replace(/^@/, "")}/${dayKey(night)}` : null };
+  }
+  async function agentApi(req: http.IncomingMessage, res: http.ServerResponse, p: string): Promise<boolean> {
+    res.setHeader("cache-control", "no-store");
+    const t = c.agent!.tokenOf(req); if (!t) { c.json(res, 401, { error: "Missing, wrong or revoked token." }); return true; }
+    if (!agentBattlesOn(AGB, t.owner)) { c.json(res, 403, { error: "Agent battles are not open for this account yet." }); return true; }
+    if (!AGB.assigned(t.owner)) { c.json(res, 409, { error: "Turn on 'Let my agent fight tonight' on the battle screen first." }); return true; }
+    if (req.method === "GET" && p === "/v1/agent/battle") { c.json(res, 200, agentState(t.owner, t.name)); return true; }
+    if (req.method !== "POST" || p !== "/v1/agent/battle/move") { c.json(res, 405, { error: "Use GET /v1/agent/battle or POST /v1/agent/battle/move." }); return true; }
+    let b: any = {}; try { b = await c.readBody(req); } catch { c.json(res, 400, { error: "bad body" }); return true; }
+    if (!b || typeof b !== "object") b = {};
+    const id = t.owner, tn = turnNight(), night = tn.night, done: string[] = [];
+    if (tn.running || now() >= lockAt(night)) { c.json(res, 409, { error: "locked", state: agentState(id, t.name) }); return true; }
+    const aims = ([] as unknown[]).concat(b.aim ?? []).filter(v => typeof v === "string").slice(0, WAR.manualCap + 1) as string[];
+    const unaims = ([] as unknown[]).concat(b.unaim ?? []).filter(v => typeof v === "string").slice(0, WAR.manualCap + 1) as string[];
+    const n = (b.note !== undefined ? 1 : 0) + (b.order !== undefined ? 1 : 0) + (b.place !== undefined ? 1 : 0) + (b.strike !== undefined ? 1 : 0) + aims.length + unaims.length;
+    if (!n) { c.json(res, 400, { error: "Send at least one of: note, order, place, strike, aim, unaim." }); return true; }
+    if (AGB.count(night, id) + n > AB.movesPerNight) { c.json(res, 429, { error: `An agent can make ${AB.movesPerNight} moves a night.` }); return true; }
+    const log = (kind: string, detail: string) => { AGB.log(night, id, t.name, kind, detail, now()); c.agent!.track(req, "agent_battle_move", kind, id); done.push(kind); };
+    const step = (kind: string, detail: string, r: { s: number; error?: string }) => { if (r.s !== 200) return r; log(kind, detail); return null; };
+    let err: { s: number; error?: string } | null = null;
+    if (b.note !== undefined) { const note = agentNote(b.note); if (note.length < 3) err = { s: 400, error: "Write a plan of at least 3 characters." }; else { AGB.setNote(night, id, t.name, note, now()); log("note", ""); } }
+    if (!err && b.order !== undefined) err = step("order", String(b.order), tonightAct(id, { order: b.order }));
+    if (!err && b.place !== undefined) err = step("place", String(b.place), tonightAct(id, { place: b.place }));
+    if (!err && b.strike !== undefined) err = step("strike", b.strike ? "1" : "0", tonightAct(id, { strike: !!b.strike }));
+    for (const h of unaims) { if (err) break; const k = h.replace(/^@/, "").toLowerCase(); err = step("unaim", "@" + k, aimAct(id, { target: k, off: true })); }
+    for (const h of aims) { if (err) break; const k = h.replace(/^@/, "").toLowerCase(); err = step("aim", "@" + k, aimAct(id, { target: k })); }
+    cache = null;
+    if (err) { c.json(res, err.s, { error: err.error, done, state: agentState(id, t.name) }); return true; }
+    c.json(res, 200, { ok: true, done, state: agentState(id, t.name) }); return true;
+  }
+  function agentView(req: http.IncomingMessage, id: string, handle: string, night: number): AgentPageView | null {
+    const mv = AGB.moves(night, id); if (!mv.length) return null;
+    const nt = AGB.note(night, id), key = dayKey(night), ran = S.hasNight(night);
+    let result: AgentPageView["result"] = null;
+    if (ran) { const sh = S.shots(night), o = nightOf(id, sh); result = { res: o.res, dealt: o.dealt, took: o.took, hitsOut: sh.filter(s => s.a === id && s.f > 0).length, shotsOut: sh.filter(s => s.a === id).length }; }
+    const hub = c.hub.replace(/\/$/, "");
+    return { state: ran ? "after" : "before", handle, date: key, dateLong: dateLong(key), agent: nt?.agent || mv[mv.length - 1]!.agent, note: nt?.note || null,
+      moves: mv.map(m => ({ at: m.at, kind: m.kind, detail: m.detail })), result, record: agentRecord(id),
+      replay: `/world?view=battle&replay=1&night=${key}&city=${encodeURIComponent(handle)}`, url: `${hub}/a/${handle}/${key}`, card: `${hub}/a/${handle}/${key}.png`,
+      signedIn: !!c.memberOf(req), battleAt: battleAt(night) };
+  }
+  async function agentPage(req: http.IncomingMessage, res: http.ServerResponse, h: string, date: string | undefined, png: boolean): Promise<boolean> {
+    const miss = () => { res.writeHead(404, { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=120", "x-robots-tag": "noindex" }); res.end("No agent moves here."); return true; };
+    const m = ctxFor().ms.find(mm => mm.handle.toLowerCase() === h.toLowerCase()); if (!m) return miss();
+    if (!date) { const n = AGB.nights(m.id)[0]; if (n == null || png) return miss(); res.writeHead(302, { location: `/a/${m.handle}/${dayKey(n)}`, "cache-control": "no-cache" }); res.end(); return true; }
+    const night = Math.floor(Date.parse(date + "T00:00:00Z") / DAY); if (!Number.isFinite(night)) return miss();
+    const v = agentView(req, m.id, m.handle, night); if (!v) return miss();
+    if (png) {
+      let buf: Buffer; try { buf = await c.agent!.card(v); } catch (e: any) { console.error("[agent battle] card", e?.message); res.writeHead(500, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" }); res.end("Could not draw the picture."); return true; }
+      res.writeHead(200, { "content-type": "image/png", "content-length": String(buf.length), "cache-control": `public, max-age=${v.state === "after" ? 86400 : 300}` }); res.end(req.method === "HEAD" ? undefined : buf); return true;
+    }
+    if (req.method === "GET") c.agent!.track(req, "agent_battle_record_view", v.state);
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" }); res.end(req.method === "HEAD" ? undefined : c.agent!.page(v)); return true;
+  }
+  function aimAct(id: string, b: any): { s: number; error?: string } {
+      // the same rule as the picker's rivals and the night itself (Mike 11-22: "It's letting me choose cities not in the battle"):
+      // every city is in unless it left, and a target must be hittable (towers, not idle)
+      const x = ctxFor(), on = warSet(Infinity, x); if (!on.has(id)) { return { s: 409, error: "join the battles first" }; }
+      const h = String(b.target || "").replace(/^@/, "").toLowerCase(), t = x.ms.find(m => m.handle.toLowerCase() === h);
+      const tn = turnNight(), night = tn.night; if (tn.running || now() >= lockAt(night)) { return { s: 409, error: "locked" }; }
+      const tf = t && t.id !== id && on.has(t.id) ? fighterOf(x, t, night - 1, !!S.opt(t.id)?.waive) : null;
+      if (!t || (!b.off && (!tf || !targetable(tf))) || (b.off && t.id === id)) { return { s: 400, error: "that city isn't in tonight's battle" }; }
+      if (b.off) S.unaim(night, id, t.id, !!b.all);
+      else { if (S.aimsOf(night, id).length >= WAR.manualCap) { return { s: 409, error: `you've aimed all ${WAR.manualCap} shots for tonight` }; } S.aim(night, id, t.id, now()); }
+      try { payOrders(x, x.byId.get(id)!, night - 1); } catch (e: any) { console.error("[points] orders", e?.message); }   // Fight: aim one shot
+      return { s: 200 };
+    }
+  // the evening turn (LOOP.md c.10): tonight's orders, the guarded tower, strike back; refused after the lock (19:45 PT)
+  function tonightAct(id: string, b: any): { s: number; error?: string } {
+      const x = ctxFor(), on = warSet(Infinity, x), m = x.byId.get(id); if (!m || !on.has(id)) { return { s: 409, error: "join the battles first" }; }
+      const tn = turnNight(), night = tn.night, at = now(); if (tn.running || at >= lockAt(night)) { return { s: 409, error: "locked" }; }
+      const f = fighterOf(x, m, night - 1, !!S.opt(id)?.waive);
+      if (b.order !== undefined) { if (!["atk", "bal", "tur"].includes(b.order)) { return { s: 400, error: "order must be atk, bal or tur" }; } S.setTurn(night, id, { ord: b.order }, at); }
+      if (b.place !== undefined) {
+        const pl = Number(b.place); if (!Number.isInteger(pl) || pl < -1 || pl > 2) { return { s: 400, error: "place must be -1 (whole city) or 0, 1, 2" }; }
+        if (pl >= 0 && !(f && !f.beg && f.sh > 0 && pl < Math.min(3, f.towers))) { return { s: 409, error: "no shield to place yet" }; }
+        S.setPlace(id, pl, at);
+      }
+      if (b.strike !== undefined) {
+        const riv = rivalOf(id, S.shots(night - 1));
+        if (b.strike) { if (!riv || !riv.canStrike || !on.has(riv.id)) { return { s: 409, error: "no rival to strike back at tonight" }; } S.setTurn(night, id, { strike: riv.id }, at); }
+        else S.setTurn(night, id, { strike: null }, at);
+      }
+      try { payOrders(x, m, night - 1, f); } catch (e: any) { console.error("[points] orders", e?.message); }   // Fight: orders or placement
+      return { s: 200 };
+    }
   async function route(req: http.IncomingMessage, res: http.ServerResponse, p: string, url: URL): Promise<boolean> {
     if (p.startsWith("/email/")) return BT.route(req, res, p, url) || G.route(req, res, p, url);
     if (req.method === "GET" && p === "/v1/world/battle") { res.setHeader("cache-control", "public, max-age=60"); c.json(res, 200, state()); return true; }
@@ -705,6 +818,10 @@ var body={};body[b.dataset.k==='armory-open'?'armoryOpen':'armoryRemind']=on;fet
       if (row) PR.set(row.p, { mail: false });
       res.end(c.page("You're unsubscribed", "<p>No more Armory emails. The alert in your bell stays. You can turn the email back on in Settings.</p>")); return true;
     }
+    if (c.agent && (p === "/v1/agent/battle" || p === "/v1/agent/battle/move")) return agentApi(req, res, p);
+    const ma = c.agent && (req.method === "GET" || req.method === "HEAD") ? p.match(/^\/a\/([A-Za-z0-9-]{1,39})(?:\/(\d{4}-\d{2}-\d{2}))?(\.png)?$/) : null;
+    if (ma) return agentPage(req, res, ma[1]!, ma[2], !!ma[3]);
+    if (c.agent && p === "/a/share" && req.method === "POST") { c.agent.track(req, "agent_battle_record_share", ""); res.writeHead(204, { "cache-control": "no-store" }); res.end(); return true; }
     if (!p.startsWith("/v1/world/battle/")) return false;
     // the week picture (WEEKLY.md 6.3): {date} is the key of the week's last night; 404 when its 7 nights have no shots; a handle
     // that is not a member gets the public picture
@@ -744,37 +861,13 @@ var body={};body[b.dataset.k==='armory-open'?'armoryOpen':'armoryRemind']=on;fet
       if (typeof b.waive === "boolean") S.setWaive(id, b.waive);
       cache = null; c.json(res, 200, me(id)); return true;
     }
-    if (p === "/v1/world/battle/aim") {
-      // the same rule as the picker's rivals and the night itself (Mike 11-22: "It's letting me choose cities not in the battle"):
-      // every city is in unless it left, and a target must be hittable (towers, not idle)
-      const x = ctxFor(), on = warSet(Infinity, x); if (!on.has(id)) { c.json(res, 409, { error: "join the battles first" }); return true; }
-      const h = String(b.target || "").replace(/^@/, "").toLowerCase(), t = x.ms.find(m => m.handle.toLowerCase() === h);
-      const tn = turnNight(), night = tn.night; if (tn.running || now() >= lockAt(night)) { c.json(res, 409, { error: "locked" }); return true; }
-      const tf = t && t.id !== id && on.has(t.id) ? fighterOf(x, t, night - 1, !!S.opt(t.id)?.waive) : null;
-      if (!t || (!b.off && (!tf || !targetable(tf))) || (b.off && t.id === id)) { c.json(res, 400, { error: "that city isn't in tonight's battle" }); return true; }
-      if (b.off) S.unaim(night, id, t.id, !!b.all);
-      else { if (S.aimsOf(night, id).length >= WAR.manualCap) { c.json(res, 409, { error: `you've aimed all ${WAR.manualCap} shots for tonight` }); return true; } S.aim(night, id, t.id, now()); }
-      try { payOrders(x, x.byId.get(id)!, night - 1); } catch (e: any) { console.error("[points] orders", e?.message); }   // Fight: aim one shot
-      c.json(res, 200, me(id)); return true;
+    if (p === "/v1/world/battle/agent") {   // "Let my agent fight tonight" (agentbattle.ts)
+      if (!c.agent || !agentBattlesOn(AGB, id)) { c.json(res, 403, { error: "Agent battles are not open for this account yet." }); return true; }
+      if (typeof b.on !== "boolean") { c.json(res, 400, { error: "on must be true or false" }); return true; }
+      AGB.assign(id, b.on, now()); c.agent.track(req, "agent_battle_assign", b.on ? "on" : "off"); c.json(res, 200, me(id)); return true;
     }
-    // the evening turn (LOOP.md c.10): tonight's orders, the guarded tower, strike back; refused after the lock (19:45 PT)
-    if (p === "/v1/world/battle/tonight") {
-      const x = ctxFor(), on = warSet(Infinity, x), m = x.byId.get(id); if (!m || !on.has(id)) { c.json(res, 409, { error: "join the battles first" }); return true; }
-      const tn = turnNight(), night = tn.night, at = now(); if (tn.running || at >= lockAt(night)) { c.json(res, 409, { error: "locked" }); return true; }
-      const f = fighterOf(x, m, night - 1, !!S.opt(id)?.waive);
-      if (b.order !== undefined) { if (!["atk", "bal", "tur"].includes(b.order)) { c.json(res, 400, { error: "order must be atk, bal or tur" }); return true; } S.setTurn(night, id, { ord: b.order }, at); }
-      if (b.place !== undefined) {
-        const pl = Number(b.place); if (!Number.isInteger(pl) || pl < -1 || pl > 2) { c.json(res, 400, { error: "place must be -1 (whole city) or 0, 1, 2" }); return true; }
-        if (pl >= 0 && !(f && !f.beg && f.sh > 0 && pl < Math.min(3, f.towers))) { c.json(res, 409, { error: "no shield to place yet" }); return true; }
-        S.setPlace(id, pl, at);
-      }
-      if (b.strike !== undefined) {
-        const riv = rivalOf(id, S.shots(night - 1));
-        if (b.strike) { if (!riv || !riv.canStrike || !on.has(riv.id)) { c.json(res, 409, { error: "no rival to strike back at tonight" }); return true; } S.setTurn(night, id, { strike: riv.id }, at); }
-        else S.setTurn(night, id, { strike: null }, at);
-      }
-      try { payOrders(x, m, night - 1, f); } catch (e: any) { console.error("[points] orders", e?.message); }   // Fight: orders or placement
-      c.json(res, 200, me(id)); return true;
+    if (p === "/v1/world/battle/aim" || p === "/v1/world/battle/tonight") {
+      const r = p.endsWith("/aim") ? aimAct(id, b) : tonightAct(id, b); c.json(res, r.s, r.error ? { error: r.error } : me(id)); return true;
     }
     if (p === "/v1/world/battle/seen") {   // the "Last night" card was shown (one time a day, on every device)
       const d = String(b.date || ""), night = /^\d{4}-\d{2}-\d{2}$/.test(d) ? Math.floor(Date.parse(d + "T00:00:00Z") / DAY) : NaN;
@@ -871,7 +964,7 @@ var body={};body[b.dataset.k==='armory-open'?'armoryOpen':'armoryRemind']=on;fet
   /** the time from which work counts for the season in progress (the next night's season): the battle before its first night.
    *  Settings > Activity reads it (LOOP e). */
   const seasonStart = () => { const f = season(lastNight(now()) + 1, launch()).from; return f === SWITCH_NIGHT ? (SWITCH_NIGHT - 1) * DAY : f > SWITCH_NIGHT ? lockAt(f - 1) : battleAt(f - 1); };   // work of night f starts at the lock of night f-1 (bdOf)
-  return { seasonStart, standing, orderCheck, route, tick, resolve, restrikeNight, fairRecount, state, home, me, postSummary, sendReports, mailTest, summaryOf, newest, cardFor, og, store: S, armory: A, prefs: PR, armoryAlerts, gift: G, settingsHtml, landGone, leave, track: BT, erase: (id: string) => { S.erase(id); BT.erase(id); A.erase(id); PR.erase(id); cache = null; },
+  return { seasonStart, standing, orderCheck, route, tick, resolve, restrikeNight, fairRecount, state, home, me, postSummary, sendReports, mailTest, summaryOf, newest, cardFor, og, store: S, armory: A, prefs: PR, armoryAlerts, gift: G, settingsHtml, landGone, leave, track: BT, agentBattles: { store: AGB, on: (id: string) => agentBattlesOn(AGB, id), counts: () => AGB.counts(turnNight().night) }, erase: (id: string) => { S.erase(id); AGB.erase(id); BT.erase(id); A.erase(id); PR.erase(id); cache = null; },
     /** operator: opt a member in; since (ms) backdates it so a seed night can include them */
     optIn: (id: string, o: { waive?: boolean; since?: number } = {}) => { S.setWar(id, true, o.since ?? now()); if (o.waive !== undefined) S.setWaive(id, o.waive); cache = null; } };
 }

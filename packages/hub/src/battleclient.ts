@@ -650,6 +650,8 @@ export function battleClient() {
     if ((b = t.closest('[data-ord]'))) { if (b.getAttribute('aria-checked') !== 'true') tnSave('/v1/world/battle/tonight', { order: b.getAttribute('data-ord') }, '[data-ord="' + b.getAttribute('data-ord') + '"]'); return; }
     if ((b = t.closest('[data-aim]'))) { var ah = b.getAttribute('data-aim'), ad = b.getAttribute('data-d'); tnSave('/v1/world/battle/aim', ad === '1' ? { target: ah } : { target: ah, off: true }, '[data-aim="' + ah + '"][data-d="' + ad + '"]'); return; }
     if ((b = t.closest('[data-fbk]'))) { e.preventDefault(); var fk = document.getElementById('chFbk'); if (fk) fk.click(); return; }
+    if ((b = t.closest('[data-ab-sw]'))) { tnSave('/v1/world/battle/agent', { on: b.getAttribute('aria-checked') !== 'true' }, '[data-ab-sw]'); return; }
+    if ((b = t.closest('[data-ab-copy]'))) { var abt = bar.querySelector('[data-ab-text]'); if (abt && navigator.clipboard) navigator.clipboard.writeText(abt.textContent).then(function () { b.textContent = 'Copied'; setTimeout(function () { b.textContent = 'Copy'; }, 1600); }, function () {}); return; }
     if ((b = t.closest('[data-strike]'))) { tnSave('/v1/world/battle/tonight', { strike: b.getAttribute('aria-pressed') !== 'true' }, '[data-strike]'); return; }
     if ((b = t.closest('[data-armo]'))) { armOpen = !armOpen; render(); var fb = panel.querySelector(armOpen ? '.b-bc:not([disabled])' : '[data-armo]'); if (fb) try { fb.focus({ preventScroll: true }); } catch (e5) {} return; }
     if ((b = t.closest('[data-sum]'))) { summaryOpen(b, false); return; }
@@ -1076,10 +1078,25 @@ export function battleClient() {
     var s3 = '<div class="b-step"><h3><i>3</i>Tonight\'s orders</h3><p>Pick one. Rivals see your orders only in the replay.</p><div role="radiogroup" aria-label="Tonight\'s orders">'
       + opt('atk', '<span class="plus">Reach 2 more rivals</span><span class="minus">25 points more of every hit gets through</span>') + opt('bal', '<span>Your reach and your shield as you earned them</span>')
       + opt('tur', '<span class="plus">20 points less of every hit gets through</span><span class="minus">1 missile in 3 stays home and is not kept</span>') + '</div></div>';
-    return head + (T.dome ? '<p class="b-sub" style="margin-top:10px">First battles: your beginner dome holds 99% of every hit for your first 30 days.</p>' : '') + work + tiles + '<div class="b-steps">' + s1 + s2 + s3 + '</div>' + (me.chOn ? chForm() : '')
+    return head + (T.dome ? '<p class="b-sub" style="margin-top:10px">First battles: your beginner dome holds 99% of every hit for your first 30 days.</p>' : '') + work + tiles + '<div class="b-steps">' + s1 + s2 + s3 + abStep() + '</div>' + (me.chOn ? chForm() : '')
       + '<div class="b-foot"><span role="status">' + (T.savedAt && !tnErr ? '<span class="ok">Saved ' + hhmm(T.savedAt) + '.</span> ' : '') + 'You can change all of this until ' + lkPT + ' PT.</span><button type="button" class="b-gb" data-armo aria-expanded="' + armOpen + '">Armory: add a bomb</button></div>'
       + (tnErr ? '<p class="b-arm-err" role="alert">' + esc(tnErr) + '</p>' : '') + (armOpen ? armoryHtml(false) : '')
       + (document.getElementById('chFbk') ? '<a class="b-fb" href="#feedback" data-fbk>Feedback</a>' : '');   // phones: the floating tab is off on /world (DESIGN.md F8)
+  }
+  /** "Let my agent fight tonight" (agentbattle.ts; design agent-battles-v1 piece 1): only when the flag is on for this member */
+  function abStep() {
+    var A = me && me.agent; if (!A) return '';
+    var on = !!A.on, ic = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="8" width="16" height="11" rx="2.5"/><path d="M12 8V4.5M9 13h.01M15 13h.01M9.5 16h5"/></svg>';
+    var h = '<div class="ab-step" data-ab><div class="ab-head"><h3 id="ab-t"><i>' + ic + '</i>Let my agent fight tonight</h3><button type="button" class="ab-sw" role="switch" data-ab-sw aria-checked="' + on + '" aria-labelledby="ab-t"><span></span></button></div>';
+    if (!on) return h + '<p class="ab-off">Your coding agent takes your turn through our API. Everyone can see what it did.</p></div>';
+    var names = A.names || [], rec = A.record && (A.record.w || A.record.l) ? ' Agent record: ' + A.record.w + '-' + A.record.l + '.' : '';
+    var tok = names.length ? '<div class="ab-tok"><span class="ab-lb">Agent token</span><b>' + esc(names.join(', ')) + '</b><a href="/settings/agents">Make a new token</a></div>'
+      : '<div class="ab-tok"><span>You have no agent token yet.</span><a class="ab-btn" href="/settings/agents">Make an agent token</a></div>';
+    var stat = A.moves && A.last ? esc(A.last.agent) + ' moved ' + A.moves + (A.moves === 1 ? ' time' : ' times') + ', last ' + hhmm(A.last.at) : 'Your agent has not moved yet tonight';
+    return h + '<div class="ab-on"' + (names.length ? '' : ' style="grid-template-columns:1fr"') + '>' + tok
+      + (names.length ? '<div class="ab-box"><div class="ab-box-h"><span id="ab-bx">Paste this to your agent</span><button type="button" class="ab-copy" data-ab-copy aria-describedby="ab-bx">Copy</button></div><pre data-ab-text>' + esc(A.howto || '') + '</pre><p class="ab-box-f">Set CALDERA_AGENT_TOKEN on your machine. Do not paste the token into the chat.</p></div>' : '')
+      + '<div class="ab-stat' + (A.moves ? ' moved' : '') + '" role="status"><p>' + stat + '</p>' + (A.page ? '<a href="' + esc(A.page) + '">What my agent did</a>' : '') + '</div>'
+      + '<p class="ab-note">You can still move by hand. Agent moves and your moves count together, with the same caps.' + rec + '</p></div></div>';
   }
   /** each change saves at once (LOOP.md c.10); the card re-renders from the answer and the focus goes back to the same control */
   function tnSave(path, body, focus) {
@@ -1884,6 +1901,34 @@ html.b-sum-on{overflow:hidden}
 .b-lk dt{color:var(--ink2)}.b-lk dd{margin:0;font-weight:500}
 .b-foot{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 12px;margin-top:14px;padding-top:12px;border-top:1px solid var(--rule);font-size:12.5px;color:var(--ink2)}
 .b-fb{display:none;justify-content:center;align-items:center;min-height:44px;margin-top:4px;color:var(--ink2);font:500 13px var(--ui);text-decoration:underline;text-underline-offset:3px}
+/* agent-run battles (design agent-battles-v1 piece 1): the 4th step spans the row; the Tonight card is dark, so map the names */
+.ab-step{--bg:#0E1016;--bg-raised:rgba(255,255,255,.045);--line:var(--rule);--text:var(--ink);--text-strong:var(--ink);--text-muted:var(--ink2);--accent:var(--you);--accent-text:#B9A6FF;--font-body:var(--ui)}
+.ab-step{grid-column:1/-1;min-width:0;padding:14px 0 0;border-top:1px solid var(--line);font-family:var(--font-body);color:var(--text)}
+.ab-step [hidden]{display:none!important}
+.ab-head{display:flex;align-items:center;gap:8px;min-height:44px}
+.ab-head h3{flex:1;min-width:0;display:flex;align-items:center;gap:8px;margin:0;font:700 15px var(--disp,var(--font-body));letter-spacing:.1em;text-transform:uppercase;color:var(--text-strong)}
+.ab-head h3 i{flex:none;display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--accent);color:#fff}.ab-head h3 i svg{width:14px;height:14px}
+.ab-sw{all:unset;flex:none;cursor:pointer;width:52px;height:44px;display:grid;place-items:center;border-radius:12px}
+.ab-sw span{position:relative;width:44px;height:26px;border-radius:13px;background:var(--bg-raised);box-shadow:inset 0 0 0 1px var(--line);transition:background-color .15s ease}
+.ab-sw span::after{content:"";position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:var(--text-muted);transition:transform .15s ease,background-color .15s ease}
+.ab-sw[aria-checked="true"] span{background:var(--accent);box-shadow:none}.ab-sw[aria-checked="true"] span::after{transform:translateX(18px);background:#fff}
+.ab-sw:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.ab-off,.ab-note{margin:0;font-size:12.5px;line-height:1.45;color:var(--text-muted)}
+.ab-on{display:grid;gap:12px;margin-top:4px}
+.ab-tok{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;font-size:13px}.ab-tok .ab-lb{color:var(--text-muted)}.ab-tok b{color:var(--text-strong);overflow-wrap:anywhere}
+.ab-step a{color:var(--accent-text);text-underline-offset:2px}.ab-tok a,.ab-stat a{display:inline-flex;align-items:center;min-height:44px}
+.ab-btn{all:unset;cursor:pointer;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 16px;border-radius:10px;background:var(--accent);color:#fff!important;font:600 14px var(--font-body);text-decoration:none}
+.ab-box{border:1px solid var(--line);border-radius:10px;background:var(--bg);overflow:hidden}
+.ab-box-h{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 4px 0 12px;border-bottom:1px solid var(--line);font:600 13px var(--font-body);color:var(--text-strong)}
+.ab-copy{all:unset;cursor:pointer;min-width:64px;min-height:44px;text-align:center;font:600 13px var(--font-body);color:var(--accent-text);border-radius:8px}
+.ab-copy:focus-visible,.ab-btn:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.ab-box pre{margin:0;padding:10px 12px;max-height:208px;overflow:auto;font:12px/1.55 'IBM Plex Mono',ui-monospace,monospace;color:var(--text);white-space:pre-wrap;overflow-wrap:anywhere}
+.ab-box-f{margin:0;padding:8px 12px;border-top:1px solid var(--line);font-size:12px;color:var(--text-muted)}
+.ab-stat{display:flex;flex-wrap:wrap;align-items:center;gap:0 12px;font-size:13.5px;color:var(--text-strong)}
+.ab-stat p{margin:0;display:flex;align-items:center;gap:8px;min-height:44px;flex:1 1 220px;font-variant-numeric:tabular-nums}
+.ab-stat p::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--text-muted)}.ab-stat.moved p::before{background:var(--accent);box-shadow:none}
+@media (min-width:900px){.ab-on{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:8px 24px;align-items:start}.ab-box{grid-column:2;grid-row:1/span 3}.ab-box pre{max-height:none}}
+@media (prefers-reduced-motion:reduce){.ab-sw span,.ab-sw span::after{transition:none}}
 /* 900 px and up: the targets column is the widest, so the handle stays readable next to its control */
 @media (min-width:900px){.b-steps{grid-template-columns:minmax(0,.9fr) minmax(0,1.3fr) minmax(0,1fr)}.b-rvs .b-rv{grid-template-columns:26px minmax(0,1fr) 88px;gap:0 8px;padding:4px 8px}.b-rvs .b-rv .av,.b-rvs .b-rv .b-av{width:26px;height:26px}.b-stp,.b-aim{width:88px}.b-aim i{font-size:12px}.b-twr{padding:8px 2px 7px}.b-twr .pc{font-size:16px}}
 @media (max-width:899px){

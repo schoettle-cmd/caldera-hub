@@ -9,6 +9,7 @@
  *                                  email sign-in and website keys into <into>, erase <from>, and redirect /@from/ to /@into/
  *   ... merges | aliases           past merges / merged-away handles that redirect
  *   ... ref-stats [days]          member links: first visits and sign-ups by source per LA day, and the viral factor (counts only)
+ *   ... agent-battles-allow <handle> | agent-battles-deny <handle> | agent-battles-stats   agent-run battles allowlist and counts
  *   ... gh-remove | gh-restore <login>  take a non-member's caldera.social/gh/<login> preview down (removal request) or back
  *   ... stuck-claim [--send] [backup.sqlite ...]  unconfirmed sign-ups: counts, or email each a claim link once
  *   ... tie-stats [days]           Caldera x Orpheus tie: tie_show / tie_click per day and place
@@ -78,6 +79,8 @@ try {
     if (sub === "reject") { out(pt.admin.reject(id, argv[3] || "")); process.exit(0); }
     out(pt.admin.queue()); process.exit(0);
   }
+  if (cmd === "agent-battles-allow" || cmd === "agent-battles-deny") { out(a.agentBattles.allow(argv[1], cmd.endsWith("allow"))); process.exit(0); }
+  if (cmd === "agent-battles-stats") { out(a.agentBattles.stats()); process.exit(0); }
   if (cmd === "ref-stats") { out(a.refStats(Number(argv[1]) || 7)); process.exit(0); }   // member link counter: visits and sign-ups by source per LA day, viral factor (counts only)
   if (cmd === "tie-stats") { out(a.tieStats(Number(argv[1]) || 30)); process.exit(0); }   // Caldera x Orpheus tie: {tie, tie_at} per LA day
   if (cmd === "growth-run") {   // the World's growth views: one tick now (poll GitHub, re-run the simulation); --polls N --backfills N; or one member: growth-run @handle [--backfill]

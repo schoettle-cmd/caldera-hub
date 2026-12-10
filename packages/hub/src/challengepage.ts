@@ -14,7 +14,7 @@ export function esc(s: unknown): string {
   return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 }
 
-const money = (n: number) => "$" + Math.max(0, Math.round(n || 0)).toLocaleString("en-US");
+export const money = (n: number) => "$" + Math.max(0, Math.round(n || 0)).toLocaleString("en-US");
 const hitsWord = (n: number) => `${n} ${n === 1 ? "hit" : "hits"}`;
 const pad = (n: number) => String(n).padStart(2, "0");
 function clock(ms: number): string {
@@ -161,7 +161,7 @@ const VS_JS = `(function(){
   });
 })();`;
 
-const FONTS_LINK = `<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,600&display=swap" rel="stylesheet">`;
+export const FONTS_LINK = `<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,600&display=swap" rel="stylesheet">`;
 
 function head(title: string, extra: string): string {
   return `<!doctype html>
@@ -178,7 +178,7 @@ ${FONTS_LINK}
 </head>`;
 }
 
-const TOP = `<header class="cl-top"><a href="/"><i></i>Caldera</a></header>`;
+export const TOP = `<header class="cl-top"><a href="/"><i></i>Caldera</a></header>`;
 
 function optOutBlock(v: VsView): string {
   const l = esc(v.login);
@@ -307,11 +307,11 @@ export function challengePage(v: VsView): string {
 }
 
 // ---------- card ----------
-const F_BAR = `'Barlow Condensed','Arial Narrow',Arial,sans-serif`;
-const F_MONO = `'IBM Plex Mono','DejaVu Sans Mono',monospace`;
-const F_SAIRA = `'Saira Extra Condensed','Barlow Condensed','Arial Narrow',Arial,sans-serif`;
+export const F_BAR = `'Barlow Condensed','Arial Narrow',Arial,sans-serif`;
+export const F_MONO = `'IBM Plex Mono','DejaVu Sans Mono',monospace`;
+export const F_SAIRA = `'Saira Extra Condensed','Barlow Condensed','Arial Narrow',Arial,sans-serif`;
 /** the stacked, skewed headline text of battleCardSvg */
-function block(x: number, y: number, text: string, size: number, shade: [string, string, string]): string {
+export function block(x: number, y: number, text: string, size: number, shade: [string, string, string]): string {
   const t = esc(text), one = (dx: number, dy: number, fill: string) => `<text x="${dx}" y="${dy}" font-family="${F_SAIRA}" font-weight="900" font-size="${size}" letter-spacing="1" fill="${fill}">${t}</text>`;
   return `<g transform="translate(${x} ${y}) skewX(-8)">${one(8, 4, shade[0])}${one(6, 3, shade[0])}${one(4, 2, shade[1])}${one(2, 1, shade[1])}${one(0, 0, shade[2])}</g>`;
 }
@@ -319,9 +319,9 @@ const GOLD: [string, string, string] = ["#5E3F04", "#B07A0E", "#FFC83D"];
 const BLUE: [string, string, string] = ["#0E3050", "#1F5F9C", "#58B4FF"];
 /** font size so an uppercase name fits the left column (about 600 px) */
 const fit = (s: string, max: number, room = 600) => Math.max(28, Math.min(max, Math.floor(room / (Math.max(1, s.length) * 0.54))));
-const cut = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
+export const cut = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 
-function cardFrame(label: string, aria: string, dayTxt: string, body: string): string {
+export function cardFrame(label: string, aria: string, dayTxt: string, body: string): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630" role="img" aria-label="${esc(aria)}">
 <defs><radialGradient id="gA" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(170 40) scale(640 420)"><stop offset="0" stop-color="#FF6A3D" stop-opacity=".2"/><stop offset="1" stop-color="#FF6A3D" stop-opacity="0"/></radialGradient>
 <radialGradient id="gB" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(1090 610) scale(600 380)"><stop offset="0" stop-color="#8B6CF6" stop-opacity=".28"/><stop offset="1" stop-color="#8B6CF6" stop-opacity="0"/></radialGradient>
