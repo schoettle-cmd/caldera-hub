@@ -68,5 +68,12 @@ test("Share my city: /go/share counts the tap and builds the network link itself
   const anaId = db.prepare("SELECT id FROM profiles WHERE handle='ana'").get().id, boId = db.prepare("SELECT id FROM profiles WHERE handle='bo'").get()?.id;
   assert.ok(boId, "bo has a page"); db.prepare("INSERT OR IGNORE INTO referrals VALUES (?,?,?,?)").run(boId, anaId, new Date().toISOString(), "email");
   db.close();
-  assert.match(await page("ana", await ownerCookie(ids.ana)), /<p class="sc-n">1 person joined from your link<\/p>/);
+  const done = await page("ana", await ownerCookie(ids.ana));   // shared: one short done line, no big ask again (MB order 12-11)
+  assert.match(done, /<section class="sc sc-done"[^>]*data-url="https:\/\/hub\.test\/@ana\/\?from=ana/);
+  assert.match(done, /&#10003; You shared your city &middot; <span class="sc-n">1 person joined from your link<\/span>\. <button type="button" class="sc-l" data-n="copy">Copy link<\/button>/);
+  assert.doesNotMatch(done, /Share my city<\/h2>|class="sc-img"|go\/share\?n=x/, "the ask is gone");
+  const bo = await page("bo", await ownerCookie(ids.bo));
+  assert.match(bo, /<section class="sc"[^>]*>/); assert.doesNotMatch(bo, /class="sc sc-done"/, "bo has not shared yet");
+  await fetch(`${base}/go/share?n=copy&h=bo&b=1`, { headers: BR });   // a copy alone marks it done
+  assert.match(await page("bo", await ownerCookie(ids.bo)), /class="sc sc-done"[\s\S]*You shared your city\. <button/);
 });

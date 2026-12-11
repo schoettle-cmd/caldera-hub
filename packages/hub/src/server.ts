@@ -196,7 +196,7 @@ export const KUDOS: Record<string, string> = { heart: "\u2764\uFE0F", up: "\u{1F
 /** Who's looking, for the inline kudos + friend controls: a signed-in member gets a short-lived action token. */
 export interface BarViewer { handle: string; token: string; sent: string | null; friend: FriendState; why?: string }
 export type FriendState = "self" | "friends" | "incoming" | "requested" | "queued" | "none";
-export interface BarSocial { /** owner only: people who joined from their links (Share my city) */ invited?: number; /** owner only: the linked GitHub login (README card) */ gh?: string; /** owner only: neighbour notes on/off (neighbourpush.ts) */ nb?: boolean; /** owner only, city page: the daily-upgrade row (upgrades.ts) */ ug?: string; /** owner only, city page: day-2 neighbours to add (friendsuggest.ts) */ fs?: string; /** owner only, city page: notes this week (obsweek.ts) */ ow?: string; /** owner only, city page: Share my building (bshare.ts) */ sb?: string; views: number; showViews: boolean; tally: [string, number][]; owner: boolean; viewer?: BarViewer | null; inPage?: boolean; name?: string; avatar?: string | null; counts?: { friends: number; followers: number; following: number } }
+export interface BarSocial { /** owner only: people who joined from their links (Share my city) */ invited?: number; /** owner only: the linked GitHub login (README card) */ gh?: string; /** owner only: the badge is on their GitHub README (README card done) */ rb?: boolean; /** owner only: they shared their city before (Share my city done) */ sc?: boolean; /** owner only: neighbour notes on/off (neighbourpush.ts) */ nb?: boolean; /** owner only, city page: the daily-upgrade row (upgrades.ts) */ ug?: string; /** owner only, city page: day-2 neighbours to add (friendsuggest.ts) */ fs?: string; /** owner only, city page: notes this week (obsweek.ts) */ ow?: string; /** owner only, city page: Share my building (bshare.ts) */ sb?: string; views: number; showViews: boolean; tally: [string, number][]; owner: boolean; viewer?: BarViewer | null; inPage?: boolean; name?: string; avatar?: string | null; counts?: { friends: number; followers: number; following: number } }
 export const FRIEND_LABEL: Record<FriendState, string> = { self: "", friends: "Friends \u2713", incoming: "Follow back", requested: "Following", queued: "Following", none: "+ Follow" };
 const compact = (n: number) => n < 1000 ? String(n) : n < 10_000 ? (n / 1000).toFixed(1).replace(/\.0$/, "") + "k" : Math.round(n / 1000) + "k";
 export interface OwnerNav { handle: string; current: "public" | "private"; publicHref: string; privateHref: string; privateExternal?: boolean; signout: string; note?: string; stale?: number; settings?: string; conn?: { github: boolean; obsidian: boolean } }
@@ -231,7 +231,7 @@ function socialChips(base: string, handle: string, so: BarSocial): string {
     const tally = so.tally.filter(([, v]) => v > 0).map(([k, v]) => `${KUDOS[k] || ""}&nbsp;${compact(v)}`).join(" &nbsp;");
     if (tally) stats.push(`<span title="Kudos people sent you">${tally}</span>`);
     // Share my city (daily feature caldera-share-city-card, Fable design share-city): the owner's one share entry point, with the picture
-    return `<div class="cb-social"><div class="cb-stats">${stats.join('<i aria-hidden="true">&middot;</i>')}</div>${so.ow || ""}${so.ug || ""}${so.fs || ""}${shareCityCard(base, handle, so.invited || 0)}${so.sb || ""}${readmeBadgeBox(base, handle, so.gh)}${so.nb !== undefined ? nbRow(base, so.nb) + `<script>${NB2_JS}</script>` : ""}</div>`;
+    return `<div class="cb-social"><div class="cb-stats">${stats.join('<i aria-hidden="true">&middot;</i>')}</div>${so.ow || ""}${so.ug || ""}${so.fs || ""}${shareCityCard(base, handle, so.invited || 0, so.sc)}${so.sb || ""}${readmeBadgeBox(base, handle, so.gh, so.rb)}${so.nb !== undefined ? nbRow(base, so.nb) + `<script>${NB2_JS}</script>` : ""}</div>`;
   }
   // everyone else: follow, message and kudos act right here on the page (signed-in members, with the action token)
   const v = so.viewer || null, sent = v?.sent || null;
@@ -267,9 +267,14 @@ post({action:st==='incoming'?'accept':st==='none'?'friend':'unfollow'}).then(fun
  *  the big networks. Pages are sandboxed, so every link opens as a popup and copying falls back to a selected field. */
 /** owner's "Share my city" card: the page link with ?from=<handle> (the city card is its preview; the page's gate credits them) */
 export const SHARE_CITY_X = "This is my city on Caldera. It grows with my work. Come see it and build your own.";
-export function shareCityCard(base: string, handle: string, invited: number): string {
+export function shareCityCard(base: string, handle: string, invited: number, shared?: boolean): string {
   const e = (v: string) => v.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
   const go = (n: string) => `${e(base)}/go/share?n=${n}&amp;h=${e(handle)}`;
+  const joined = invited > 0 ? `${invited === 1 ? "1 person" : invited.toLocaleString("en-US") + " people"} joined from your link` : "";
+  if (shared || invited > 0)   // done: shared before or someone joined from the link (MB order 12-11: no ask again once done)
+    return `<section class="sc sc-done" aria-label="Share my city" data-api="${e(base)}" data-h="${e(handle)}" data-url="${e(base)}/@${e(handle)}/?from=${e(handle)}${refParam(handle, "&amp;")}">`
+      + `<p class="sc-p">&#10003; You shared your city${joined ? ` &middot; <span class="sc-n">${joined}</span>` : ""}. <button type="button" class="sc-l" data-n="copy">Copy link</button></p>`
+      + `<input class="sc-in" readonly hidden aria-label="Your city link"><span class="sc-ok" role="status" aria-live="polite"></span></section>`;
   return `<section class="sc" aria-labelledby="sc-h" data-api="${e(base)}" data-h="${e(handle)}" data-url="${e(base)}/@${e(handle)}/?from=${e(handle)}${refParam(handle, "&amp;")}">`
     + `<img class="sc-img" src="${e(base)}/@${e(handle)}/card.png" width="1200" height="630" alt="Preview picture of your city" loading="lazy">`
     + `<div class="sc-body"><h2 class="sc-h" id="sc-h">Share my city</h2><p class="sc-p">Post your city. People who join from your link count as your invites.</p>`
@@ -280,8 +285,10 @@ export function shareCityCard(base: string, handle: string, invited: number): st
 }
 /** README badge copy box (order caldera-github-readme-badge, 12-04; Opus design readme-badge): owner view, under Share my city */
 export const GH_PROFILE_README_HELP = "https://docs.github.com/en/account-and-profile/setting-up-and-managing-your-github-profile/customizing-your-profile/managing-your-profile-readme";
-export function readmeBadgeBox(base: string, handle: string, gh?: string): string {
+export function readmeBadgeBox(base: string, handle: string, gh?: string, done?: boolean): string {
   const e = (v: string) => v.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
+  // done (MB order 12-11): the badge is on their GitHub README, so one line instead of the ask
+  if (done) return `<section class="rb rb-done" aria-label="GitHub README badge"><p class="rb-p">&#10003; Your city is on your GitHub README${gh ? ` (<a href="https://github.com/${e(gh)}" target="_blank" rel="noopener nofollow">${e(gh)}</a>)` : ""}.</p></section>`;
   const md = `[![See my Caldera city](https://caldera.social/v1/badge/${handle}.svg)](https://caldera.social/c/${handle}?tp=badge${refParam(handle, "&")})`;
   return `<section class="rb" aria-labelledby="rb-h" data-api="${e(base)}" data-h="${e(handle)}">`
     + `<div class="rb-body"><h2 class="rb-h" id="rb-h">Add your city to your GitHub README</h2>`
@@ -290,9 +297,10 @@ export function readmeBadgeBox(base: string, handle: string, gh?: string): strin
     + `<textarea class="rb-md" readonly rows="3" spellcheck="false" aria-label="Markdown for your GitHub README">${e(md)}</textarea>`
     + `<div class="rb-acts"><button type="button" class="rb-b">Copy</button><span class="rb-ok" role="status" aria-live="polite"></span></div></section>`;
 }
-const RB_CSS = `.rb{box-sizing:border-box;display:grid;gap:12px;padding:12px;border:1px solid var(--line,rgba(128,128,128,.35));border-radius:12px;font-family:'IBM Plex Sans',Arial,sans-serif;color:var(--text-strong,inherit);max-width:100%;min-width:0}.sc+.rb{margin-top:12px}.rb-body{min-width:0}.rb-h{margin:0;font-weight:600;font-size:15px;line-height:1.3;font-family:inherit;color:inherit}.rb-p{margin:2px 0 0;font-weight:400;font-size:13px;line-height:1.45;font-family:inherit;color:var(--text-muted,inherit);overflow-wrap:anywhere}.rb-p code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px}.rb-img{display:block;width:196px;max-width:100%;height:auto}.rb-md{box-sizing:border-box;display:block;width:100%;min-width:0;margin:0;padding:8px 10px;border-radius:8px;border:1px solid var(--line,rgba(128,128,128,.45));background:var(--bg-sunken,rgba(128,128,128,.12));color:var(--text-strong,inherit);font-weight:400;font-size:12px;line-height:1.5;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-all;resize:none;overflow:auto;field-sizing:content;min-height:44px}.rb-md:focus-visible{outline:2px solid #8B6CF6;outline-offset:1px}.rb-acts{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.rb-b{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;min-width:104px;min-height:36px;padding:0 14px;border-radius:999px;border:1px solid #7A58F0;background:#7A58F0;color:#fff!important;font-weight:600;font-size:13px;line-height:1;font-family:'IBM Plex Sans',Arial,sans-serif;white-space:nowrap;transition:filter .15s}.rb-b:hover{filter:brightness(1.08)}.rb-b:focus-visible{outline:2px solid #8B6CF6;outline-offset:2px}.rb-ok{font-weight:500;font-size:12.5px;line-height:1.4;font-family:'IBM Plex Sans',Arial,sans-serif;color:var(--text-muted,inherit);min-width:0;overflow-wrap:anywhere}.rb-ok:empty{display:none}@media (max-width:519px){.rb-acts{display:grid;grid-template-columns:1fr}.rb-b{min-height:44px;width:100%}}@media (pointer:coarse){.rb-b{min-height:44px}}`;
+const RB_CSS = `.rb-done{padding:10px 12px}.rb-done .rb-p{margin:0}.rb-done a{color:inherit}.rb{box-sizing:border-box;display:grid;gap:12px;padding:12px;border:1px solid var(--line,rgba(128,128,128,.35));border-radius:12px;font-family:'IBM Plex Sans',Arial,sans-serif;color:var(--text-strong,inherit);max-width:100%;min-width:0}.sc+.rb{margin-top:12px}.rb-body{min-width:0}.rb-h{margin:0;font-weight:600;font-size:15px;line-height:1.3;font-family:inherit;color:inherit}.rb-p{margin:2px 0 0;font-weight:400;font-size:13px;line-height:1.45;font-family:inherit;color:var(--text-muted,inherit);overflow-wrap:anywhere}.rb-p code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px}.rb-img{display:block;width:196px;max-width:100%;height:auto}.rb-md{box-sizing:border-box;display:block;width:100%;min-width:0;margin:0;padding:8px 10px;border-radius:8px;border:1px solid var(--line,rgba(128,128,128,.45));background:var(--bg-sunken,rgba(128,128,128,.12));color:var(--text-strong,inherit);font-weight:400;font-size:12px;line-height:1.5;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-all;resize:none;overflow:auto;field-sizing:content;min-height:44px}.rb-md:focus-visible{outline:2px solid #8B6CF6;outline-offset:1px}.rb-acts{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.rb-b{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;min-width:104px;min-height:36px;padding:0 14px;border-radius:999px;border:1px solid #7A58F0;background:#7A58F0;color:#fff!important;font-weight:600;font-size:13px;line-height:1;font-family:'IBM Plex Sans',Arial,sans-serif;white-space:nowrap;transition:filter .15s}.rb-b:hover{filter:brightness(1.08)}.rb-b:focus-visible{outline:2px solid #8B6CF6;outline-offset:2px}.rb-ok{font-weight:500;font-size:12.5px;line-height:1.4;font-family:'IBM Plex Sans',Arial,sans-serif;color:var(--text-muted,inherit);min-width:0;overflow-wrap:anywhere}.rb-ok:empty{display:none}@media (max-width:519px){.rb-acts{display:grid;grid-template-columns:1fr}.rb-b{min-height:44px;width:100%}}@media (pointer:coarse){.rb-b{min-height:44px}}`;
 const RB_JS = `(function(){document.querySelectorAll('.rb').forEach(function(c){if(c.getAttribute('data-wired'))return;c.setAttribute('data-wired','1');var api=c.getAttribute('data-api')||'',h=c.getAttribute('data-h')||'',md=c.querySelector('.rb-md'),b=c.querySelector('.rb-b'),ok=c.querySelector('.rb-ok'),sent=false,tm=0;function ev(){if(sent)return;sent=true;var u=api+'/v1/badge/ev',d=JSON.stringify({ev:'copy',h:h});try{if(navigator.sendBeacon&&navigator.sendBeacon(u,new Blob([d],{type:'text/plain'})))return}catch(x){}try{fetch(u,{method:'POST',body:d,keepalive:true,mode:'no-cors',headers:{'content-type':'text/plain'}})['catch'](function(){})}catch(x){}}function done(){ev();b.textContent='Copied';ok.textContent='Copied. Paste it into your README.';clearTimeout(tm);tm=setTimeout(function(){b.textContent='Copy'},2000)}function manual(){md.focus();md.select();try{md.setSelectionRange(0,md.value.length)}catch(x){}ok.textContent='The text is selected. Copy it with your keyboard or the menu.'}b.addEventListener('click',function(){try{if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(md.value).then(done,manual);else manual()}catch(x){manual()}});function fit(){md.style.height='auto';md.style.height=(md.scrollHeight+2)+'px'}fit();window.addEventListener('resize',fit);md.addEventListener('focus',function(){md.select()});md.addEventListener('copy',function(){ev()})})})();`;
-const SHARE_CITY_CSS = `.sc{box-sizing:border-box;display:grid;grid-template-columns:132px minmax(0,1fr);align-items:center;gap:12px 16px;padding:12px;border:1px solid var(--line,rgba(128,128,128,.35));border-radius:12px;font-family:'IBM Plex Sans',Arial,sans-serif;color:var(--text-strong,inherit);max-width:100%}
+const SHARE_CITY_CSS = `.sc.sc-done{display:block;padding:10px 12px}.sc-done .sc-p{margin:0}.sc-done .sc-n{display:inline}.sc-l{background:none;border:0;padding:0;font:inherit;color:inherit;text-decoration:underline;cursor:pointer}
+.sc{box-sizing:border-box;display:grid;grid-template-columns:132px minmax(0,1fr);align-items:center;gap:12px 16px;padding:12px;border:1px solid var(--line,rgba(128,128,128,.35));border-radius:12px;font-family:'IBM Plex Sans',Arial,sans-serif;color:var(--text-strong,inherit);max-width:100%}
 .sc-img{box-sizing:border-box;display:block;width:132px;height:auto;aspect-ratio:1200/630;object-fit:cover;border-radius:6px;border:1px solid var(--line,rgba(128,128,128,.35));background:var(--bg-sunken,rgba(128,128,128,.12))}
 .sc-body{min-width:0}.sc-h{margin:0;font-weight:600;font-size:15px;line-height:1.3;font-family:inherit;color:inherit}
 .sc-p,.sc-n{margin:2px 0 0;font-weight:400;font-size:13px;line-height:1.45;font-family:inherit;color:var(--text-muted,inherit);overflow-wrap:anywhere}
@@ -2385,7 +2393,32 @@ ${FLEET_LINK_CSS}</style></head>
   const linkedGh = (pr: any): string => { const okL = (v: unknown) => typeof v === "string" && /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(v) ? v : "";
     try { const l = okL((q("SELECT login FROM gh_links WHERE profile_id=? ORDER BY ts DESC LIMIT 1").get(pr.id) as any)?.login); if (l) return l; } catch {}
     try { return okL(GH.ghLoginsOf(pr)[0]); } catch { return ""; } };
-  const barSocial = (pr: any, owner: boolean): BarSocial => { const b = body(pr); if (owner) NPUSH.count(pr.id, "ret_push_optin_view", NPUSH.isOn(pr.id) ? "on" : "off"); return { invited: owner ? invitedCount(pr.id) : 0, gh: owner ? linkedGh(pr) : undefined, nb: owner ? NPUSH.isOn(pr.id) : undefined, views: viewsOf(pr.handle), showViews: b.showViews !== false, tally: tallyOf(pr.id), owner, counts: followCounts(pr.id),
+  /** README card done (MB order 12-11): the badge is on the member's GitHub. hub_meta rb_done:<profile id> = {on, ts, via}.
+   *  Two signals: GitHub's image proxy (camo) fetched /v1/badge/<handle>.svg, or the linked login's profile README links it
+   *  (raw README fetched in the background, at most every 6 h; a done state is checked again once a day and cleared only if the README no longer has it). */
+  const scDone = (id: string): boolean => { try { return !!q("SELECT 1 FROM hub_meta WHERE k=?").get("sc_done:" + id); } catch { return false; } };
+  const scMark = (id: string) => { try { if (!scDone(id)) q("INSERT INTO hub_meta VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v").run("sc_done:" + id, JSON.stringify({ ts: Date.now() })); } catch { /* best effort */ } };
+  const sbDone = (id: string): boolean => { try { return !!q("SELECT 1 FROM hub_meta WHERE k=?").get("sb_done:" + id); } catch { return false; } };
+  const sbMark = (id: string) => { try { if (!sbDone(id)) q("INSERT INTO hub_meta VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v").run("sb_done:" + id, JSON.stringify({ ts: Date.now() })); } catch { /* best effort */ } };
+  const RB_TTL = 6 * 3600_000, RB_DONE_TTL = 24 * 3600_000, rbBusy = new Set<string>();
+  const rbGet = (id: string): { on: boolean; ts: number; via?: string } | null => { try { const v = (q("SELECT v FROM hub_meta WHERE k=?").get("rb_done:" + id) as any)?.v; return v ? JSON.parse(v) : null; } catch { return null; } };
+  const rbSet = (id: string, on: boolean, via: string) => { try { q("INSERT INTO hub_meta VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v").run("rb_done:" + id, JSON.stringify({ on, ts: Date.now(), via })); } catch {} };
+  const rbHas = (text: string, handle: string) => { const t = text.toLowerCase(), h = handle.toLowerCase(); return t.includes(`/v1/badge/${h}.svg`) || t.includes(`caldera.social/c/${h}?tp=badge`); };
+  const rbCheck = async (id: string, handle: string, login: string) => {
+    if (rbBusy.has(id)) return; rbBusy.add(id);
+    try { const r = await (opts.githubFetch || fetch)(`https://raw.githubusercontent.com/${login}/${login}/HEAD/README.md`, { signal: AbortSignal.timeout(8000) } as any);
+      const prev = rbGet(id);
+      if (r.ok) { const has = rbHas(await r.text(), handle); if (has || !(prev?.on && prev.via === "camo")) rbSet(id, has, has ? "readme" : prev?.on ? "removed" : "readme"); }
+      else if (r.status === 404 && !(prev?.on && prev.via === "camo")) rbSet(id, false, "no-readme");
+      else if (prev) rbSet(id, prev.on, prev.via || "");   // GitHub down: keep the state, wait for the next window
+    } catch { /* network: try again on a later view */ } finally { rbBusy.delete(id); }
+  };
+  const readmeDone = (pr: any, login: string): boolean => {
+    const st = rbGet(pr.id), age = st ? Date.now() - st.ts : Infinity;
+    if (login && age > (st?.on ? RB_DONE_TTL : RB_TTL)) void rbCheck(pr.id, pr.handle, login);
+    return !!st?.on;
+  };
+  const barSocial = (pr: any, owner: boolean): BarSocial => { const b = body(pr); if (owner) NPUSH.count(pr.id, "ret_push_optin_view", NPUSH.isOn(pr.id) ? "on" : "off"); const gh = owner ? linkedGh(pr) : undefined; return { invited: owner ? invitedCount(pr.id) : 0, sc: owner ? scDone(pr.id) : undefined, gh, rb: owner ? readmeDone(pr, gh || "") : undefined, nb: owner ? NPUSH.isOn(pr.id) : undefined, views: viewsOf(pr.handle), showViews: b.showViews !== false, tally: tallyOf(pr.id), owner, counts: followCounts(pr.id),
     name: /^untitled$/i.test(String(b.name || "").trim()) ? "" : String(b.name || "").trim(), avatar: b.photos?.avatar ? `/@${pr.handle}/${String(b.photos.avatar).replace(/^\.?\//, "")}` : null }; };
   /** One kudos per sender per recipient per (UTC) day; members only; never to yourself. */
   function sendKudos(sender: string, to: any, kind: string, page = ""): { status: number; body: any } {
@@ -3122,7 +3155,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
           if (to?.handle && to.handle !== ma[1]) { res.writeHead(302, { location: `/@${to.handle}${ma[2] || "/"}${url.search}`, "cache-control": "no-cache" }); return res.end(); } } }
       // README badge (order caldera-github-readme-badge, 12-04): /v1/badge/<handle>.svg is the image; /c/<handle>?tp=badge is its link.
       // A visit counts as badge_visit (funnel, detail = handle) and gate_events tp=badge ev=visit; the cal_tp cookie credits a later sign-up to the badge.
-      { const vb = p.match(/^\/v1\/badge\/([a-z0-9-]+)\.svg$/); if ((req.method === "GET" || req.method === "HEAD") && vb) { await GHP.memberBadge(res, vb[1], ((st: string | null) => st === "card" || st === "flat" ? st : "see")(url.searchParams.get("style"))); return; } }
+      { const vb = p.match(/^\/v1\/badge\/([a-z0-9-]+)\.svg$/); if ((req.method === "GET" || req.method === "HEAD") && vb) { if (/github-camo/i.test(String(req.headers["user-agent"] || ""))) { const bp = byHandle(vb[1]); if (bp && !rbGet(bp.id)?.on) rbSet(bp.id, true, "camo"); } await GHP.memberBadge(res, vb[1], ((st: string | null) => st === "card" || st === "flat" ? st : "see")(url.searchParams.get("style"))); return; } }
       { const cb = p.match(/^\/c\/([a-z0-9-]{1,40})\/?$/); if ((req.method === "GET" || req.method === "HEAD") && cb) {
         const al = byHandle(cb[1]) ? null : aliasOf(cb[1]), h = byHandle(cb[1])?.handle || (al ? profile(al.id)?.handle : null);
         if (!h) { res.writeHead(302, { location: "/", "cache-control": "no-cache" }); return res.end(); }
@@ -3174,6 +3207,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
         let b0 = ""; for await (const x of req) { b0 += x; if (b0.length > 600) break; }
         let j: any = {}; try { j = JSON.parse(b0); } catch { /* bad body */ }
         const h = String(j.h || "").toLowerCase(), how = ({ bshare_copy: "copy", bshare_share: "share", bshare_download: "download" } as Record<string, string>)[String(j.ev)];
+        { const bp = /^[a-z0-9-]{1,39}$/.test(h) ? byHandle(h) : null; if (bp && how) sbMark(bp.id); }
         if (/^[a-z0-9-]{1,39}$/.test(h) && byHandle(h)) { if (how) FUNNEL.track(req, "cal_bld_share", how); else if (j.ev === "bshare_open") FUNNEL.track(req, "cal_bld_land", h); }
         res.writeHead(204, { "cache-control": "no-store", "access-control-allow-origin": "*" }); return res.end(); }
       // the claim from the sandboxed city page (upgrades.ts): no cookie reaches here, so the page carries a one-time key
@@ -3404,7 +3438,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
           if (prS && rel === "city.html") try {   // Share my building: the owner's box, and the tag a friend sees on #b=<repo>
             const tw = towersOf(prS), tag = sblTag({ handle: prS.handle, viewer: own ? "own" : viewer ? "in" : "out", api: PUB(), towers: tw });
             if (tag) html = html.replace(/<\/body>/i, () => tag + "</body>");
-            if (own && soc) soc.sb = sbBox({ handle: prS.handle, name: String(prS.name || ""), api: PUB(), towers: tw });
+            if (own && soc) soc.sb = sbBox({ handle: prS.handle, name: String(prS.name || ""), api: PUB(), towers: tw, done: sbDone(prS.id) });
           } catch (e: any) { console.error("bshare box", e?.message); }
           // views, kudos and Add friend sit under the person's name (profile) or the city title; other pages keep the bar clean
           const rowAt = rel === "index.html" ? (/<p class="lede">[\s\S]*?<\/p>/.test(html) ? /<p class="lede">[\s\S]*?<\/p>/ : /<h1 class="title">[\s\S]*?<\/h1>/) : rel === "city.html" ? /<h1 class="c-title">[\s\S]*?<\/h1>/ : null;
@@ -3481,7 +3515,9 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
       if (req.method === "GET" && p === "/go/share") {   // Share my city: count the tap, then the network's share page (built here: no open redirect)
         const n = String(url.searchParams.get("n") || ""), h = String(url.searchParams.get("h") || "").toLowerCase(), ok = /^(copy|x|linkedin|sheet)$/.test(n) ? n : "?";
         FUNNEL.track(req, "share_city_click", ok);
-        const pr = /^[a-z0-9][a-z0-9-]{0,39}$/.test(h) ? byHandle(h) : null, link = pr ? `${PUB()}/@${pr.handle}/?from=${pr.handle}${refParam(pr.handle, "&")}` : PUB() + "/";
+        const pr = /^[a-z0-9][a-z0-9-]{0,39}$/.test(h) ? byHandle(h) : null;
+        if (pr && ok !== "?") scMark(pr.id);
+        const link = pr ? `${PUB()}/@${pr.handle}/?from=${pr.handle}${refParam(pr.handle, "&")}` : PUB() + "/";
         if (url.searchParams.get("b") === "1" || (ok !== "x" && ok !== "linkedin")) { res.writeHead(204, { "cache-control": "no-store", "x-robots-tag": "noindex" }); res.end(); return; }
         const to = ok === "x" ? `https://twitter.com/intent/tweet?text=${encodeURIComponent(SHARE_CITY_X)}&url=${encodeURIComponent(link)}` : `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(link)}`;
         res.writeHead(302, { location: to, "cache-control": "no-store", "x-robots-tag": "noindex" }); res.end(); return;

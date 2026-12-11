@@ -45,6 +45,8 @@ test("towers: public repos only, tallest first, claimed floors added; image and 
   assert.equal(B.sbBox({ handle: "ana", name: "", api: "", towers: [] }), "", "no public tower: no box");
   const box = B.sbBox({ handle: "ana", name: "Ana", api: "https://hub.test", towers: t });
   assert.ok(box.includes('<option value="caldera-hub" data-f="') && box.includes(" selected>caldera-hub, ") && box.includes(">Share my building</button>"));
+  assert.ok(box.includes("An image of one tower") && !box.includes("You shared a building"));
+  assert.ok(B.sbBox({ handle: "ana", name: "Ana", api: "https://hub.test", towers: t, done: true }).includes("&#10003; You shared a building. Share another any time."), "done line once shared");
   const tag = B.sblTag({ handle: "ana", viewer: "out", api: "https://hub.test", towers: t });
   assert.ok(tag.includes('data-h="ana" data-v="out" data-api="https://hub.test"') && tag.includes(`data-b='{"caldera-hub":[`) && tag.includes("/join?tp=bshare&from="));
 });
@@ -78,6 +80,7 @@ test("over HTTP: owner box, landing tag for all, picture for public towers only,
   await ev({ ev: "bshare_copy", h: "nobody" });
   const steps = hub.db.prepare("SELECT step, detail FROM funnel_events WHERE step LIKE 'cal_bld_%'").all();
   assert.deepEqual(steps.map(s => s.step + ":" + s.detail).sort(), ["cal_bld_land:ana", "cal_bld_share:copy"]);
+  assert.equal(hub.db.prepare("SELECT COUNT(*) n FROM hub_meta WHERE k LIKE 'sb_done:%'").get().n, 1, "the copy marks ana's building share done");
   const j = await fetch(base + "/join/go?door=email&tp=bshare&from=ana", { headers: U, redirect: "manual" });
   const ck = String(j.headers.get("set-cookie") || "");
   assert.match(ck, /cal_tp=bshare/); assert.ok(!/cal_inv=/.test(ck), "no referral, no giver reward");
