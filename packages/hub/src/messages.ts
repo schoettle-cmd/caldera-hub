@@ -446,7 +446,7 @@ export function messages(c: MsgCtx) {
     return `<a class="cb-msgs" href="${hub}/messages" aria-label="Messages${n ? `, ${n} unread` : ""}" title="Messages" style="position:relative;display:inline-flex;align-items:center;justify-content:center;width:32px;height:30px;border-radius:999px;color:#D6D6DC;text-decoration:none"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>${n ? `<span style="position:absolute;top:-2px;right:-2px;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:999px;background:var(--danger,#F0716A);color:#fff;font:600 10.5px/16px 'IBM Plex Sans',Arial,sans-serif;text-align:center">${n > 9 ? "9+" : n}</span>` : ""}</a>`;
   }
   const ui = { shell, page, listHead, avatarHtml, ago };
-  return { route, send, system, decide, inbox, thread, unreadFor, digestFor, erase, admin, iconFor, setEmail, sweepAlerts, sweepPings, ui, setGroups: (f: (me: string) => number) => { groupsUnread = f; } };
+  return { route, send, system, decide, inbox, thread, unreadFor, digestFor, erase, admin, iconFor, setEmail, emailOff, sweepAlerts, sweepPings, ui, setGroups: (f: (me: string) => number) => { groupsUnread = f; } };
 }
 
 // ---------------------------------------------------------------------------------------------------- page styles + script

@@ -15,7 +15,9 @@ export const POSTAL = "mjonesone, LLC, 450 S Melrose Dr, Vista, CA 92081";
 /** `src` = which email this is (e.g. "email-digest"): every link back to our own site gets ?src=<it> so visits from email are attributable */
 import type { NewsItem } from "./news";
 import { refParam } from "./refcount";
-export interface Mail { to: string; subject: string; html: string; text: string; headers?: Record<string, string>; src?: string; kind?: string;
+export interface Mail { to: string; subject: string;
+  /** sender for this mail (default ctx.from), e.g. "Caldera <inbox@caldera.social>" for notification mail */
+  from?: string; html: string; text: string; headers?: Record<string, string>; src?: string; kind?: string;
   /** Growth Engine's shared learning loop: which program and arm this send is (goes to the mail guard, which counts the send) */
   learn?: { program: string; arm: string };
   /** extra query params for every link back to our own site, next to src= (utm_campaign, utm_content, and our opaque lt token) */
@@ -227,7 +229,7 @@ export function emailer(ctx: EmailCtx) {
         lastSend = Date.now();
         const r = await fetch("https://api.resend.com/emails", { method: "POST",
           headers: { authorization: "Bearer " + ctx.resendKey, "content-type": "application/json", "user-agent": "Mozilla/5.0 (caldera-hub)", ...(m.idempotencyKey ? { "idempotency-key": m.idempotencyKey.slice(0, 256) } : {}) },
-          body: JSON.stringify({ from: ctx.from || "Caldera <hello@caldera.social>", reply_to: ctx.replyTo || "hello@caldera.social", to: [m.to], subject: m.subject, html: m.html, text: m.text, headers: m.headers }) });
+          body: JSON.stringify({ from: m.from || ctx.from || "Caldera <hello@caldera.social>", reply_to: ctx.replyTo || "hello@caldera.social", to: [m.to], subject: m.subject, html: m.html, text: m.text, headers: m.headers }) });
         if (r.ok) return;
         // the 10/second limit is per Resend account, shared with the other apps on it, so back off longer (1-16s)
         if (r.status === 429 && attempt < 5) { await sleep(Math.max(1000 * (Number(r.headers.get("retry-after")) || 0), 1000 * 2 ** attempt)); continue; }
@@ -753,5 +755,5 @@ ${tiles}<tr><td class="cd-pad" style="padding:16px 20px 0">${H.join("\n")}</td><
     if (!m.to || suppressed(m.to)) return false;
     await send({ to: m.to, subject: ascii(m.subject), html: shell(esc(m.title), m.html), text: ascii(/450 S Melrose/.test(m.text) ? m.text : `${m.text}\n\n--\nCaldera is run by ${POSTAL}. Privacy: ${hub}/privacy`), headers: m.headers, src: m.src }); return true;
   }
-  return { messagePing, sendRaw: (m: Mail) => send(m), /** the one-click unsubscribe-from-all link for a member (null: no email row) */ unsubUrlOf: (owner: string) => { const r = row(owner); return r ? unsubUrl(r.token) : null; }, learnClick, learnGoal, learnPending, reconnectCompose, obsReconnectCompose, sendObsReconnect, helloCompose, sendHello, kudosCompose, sendKudos, reconnectTo: (owner: string) => !!reconnectTo(owner), marketedToday: (owner: string) => { const to = reconnectTo(owner); return !!to && marketed(to); }, sendReconnect, note, subscribe, confirm, messageAlert, unsubToken, unsubscribe, status, runDigest, schedule, page, compose, isActive: (d: DigestData) => rank.active(d), hashOf, suggest, suggestion, promptFor, dismissPrompt, matches, hasConfirmed, sendSignin, sendInvite, inviteBlock, inviteUnsub, invitesToday: (inviter: string) => (q("SELECT COUNT(*) n FROM invites_sent WHERE inviter=? AND ts > ?").get(inviter, new Date(Date.now() - DAY).toISOString()) as any).n as number, inviteCap: INVITES_PER_DAY };
+  return { messagePing, sendRaw: (m: Mail) => send(m), /** the mail frame (title, inner HTML) */ shell: (title: string, inner: string) => shell(title, inner), /** the address notification mail goes to ("" = none) */ notifAddr: (owner: string) => reconnectTo(owner) || "", /** the one-click unsubscribe-from-all link for a member (null: no email row) */ unsubUrlOf: (owner: string) => { const r = row(owner); return r ? unsubUrl(r.token) : null; }, learnClick, learnGoal, learnPending, reconnectCompose, obsReconnectCompose, sendObsReconnect, helloCompose, sendHello, kudosCompose, sendKudos, reconnectTo: (owner: string) => !!reconnectTo(owner), marketedToday: (owner: string) => { const to = reconnectTo(owner); return !!to && marketed(to); }, sendReconnect, note, subscribe, confirm, messageAlert, unsubToken, unsubscribe, status, runDigest, schedule, page, compose, isActive: (d: DigestData) => rank.active(d), hashOf, suggest, suggestion, promptFor, dismissPrompt, matches, hasConfirmed, sendSignin, sendInvite, inviteBlock, inviteUnsub, invitesToday: (inviter: string) => (q("SELECT COUNT(*) n FROM invites_sent WHERE inviter=? AND ts > ?").get(inviter, new Date(Date.now() - DAY).toISOString()) as any).n as number, inviteCap: INVITES_PER_DAY };
 }

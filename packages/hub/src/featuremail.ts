@@ -37,6 +37,8 @@ export interface FeatureCtx {
   send: (m: Mail) => Promise<unknown>;
   page: (title: string, body: string) => string;
   dir?: () => string; now?: () => number; env?: Record<string, string | undefined>;
+  /** members who turned "Updates" on in the email settings (notifmail.ts), with their address: added to the audience */
+  extra?: () => { id: string; to: string }[];
 }
 export interface FeatureCounts { edition: string | null; inWindow: boolean; eligible: number; sent: number; failed: number; skipped: Record<string, number>; busy?: boolean }
 
@@ -90,8 +92,10 @@ export function featureMail(ctx: FeatureCtx) {
     const rows: { id: string; sealed: string }[] = [];
     try { for (const r of q("SELECT owner, email FROM email_subs WHERE confirmed=1 ORDER BY owner").all() as any[]) rows.push({ id: r.owner, sealed: r.email }); } catch { /* no table yet */ }
     try { for (const r of q("SELECT profile_id, email_sealed FROM email_accounts WHERE COALESCE(nudge_off,0)=0 AND email_sealed IS NOT NULL AND email_sealed<>'' ORDER BY profile_id").all() as any[]) rows.push({ id: r.profile_id, sealed: r.email_sealed }); } catch { /* no email pages */ }
-    for (const r of rows) {
-      let to = ""; try { to = ctx.unseal(r.sealed).trim().toLowerCase(); } catch { /* unreadable */ }
+    const list: { id: string; to?: string; sealed?: string }[] = [...rows];
+    try { for (const e of ctx.extra?.() || []) list.push({ id: e.id, to: e.to }); } catch { /* no extras */ }
+    for (const r of list) {
+      let to = r.to ? r.to.trim().toLowerCase() : ""; if (!to) try { to = ctx.unseal(r.sealed || "").trim().toLowerCase(); } catch { /* unreadable */ }
       if (!to || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) { skip("no_address"); continue; }
       const hash = ctx.hashOf(to); if (seen.has(hash)) { skip("duplicate"); continue; } seen.add(hash);
       if (isOwnAddress(to, env)) { skip("own"); continue; }
@@ -152,5 +156,13 @@ export function featureMail(ctx: FeatureCtx) {
     return true;
   }
 
-  return { run, dryRun: () => run({ dryRun: true }), schedule, route, optOut, unsubUrl, audience };
+  /** the email settings' "Updates" row (notifmail.ts): on = this member's address gets the weekly email */
+  const inBase = (id: string) => { try { if (q("SELECT 1 FROM email_subs WHERE owner=? AND confirmed=1").get(id)) return true; } catch { /* no table */ }
+    try { return !!q("SELECT 1 FROM email_accounts WHERE profile_id=? AND COALESCE(nudge_off,0)=0 AND email_sealed IS NOT NULL AND email_sealed<>''").get(id); } catch { return false; } };
+  function memberOn(id: string, to: string, optedIn: boolean): boolean { return !!to && !optedOut(ctx.hashOf(to.trim().toLowerCase())) && (optedIn || inBase(id)); }
+  function setMember(to: string, on: boolean) {
+    if (!to) return; const hash = ctx.hashOf(to.trim().toLowerCase()); tokenOf(hash);
+    q("UPDATE feature_people SET optout=? WHERE hash=?").run(on ? null : new Date().toISOString(), hash);
+  }
+  return { run, dryRun: () => run({ dryRun: true }), schedule, route, optOut, unsubUrl, audience, memberOn, setMember };
 }

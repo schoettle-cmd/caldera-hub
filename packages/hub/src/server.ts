@@ -65,6 +65,8 @@ import { ghPreview, GH_SITEMAP } from "./ghpreview";
 import { liveGen, liveClient } from "./livegen";
 export { cleanText, renderText } from "./messages";
 import { emailer, POSTAL, type Mail, type You } from "./email";
+import { notifMail, NOTIF_TAG } from "./notifmail";
+export { quoteSafe, replyMail, NOTIF_FROM } from "./notifmail";
 import { featureMail } from "./featuremail";
 export { tagLinks } from "./email";
 import { weatherService, dayStats, ownerSetup, extrasScript } from "./cityextra";
@@ -1267,6 +1269,7 @@ p{color:var(--muted)}ul{padding-left:18px}li{margin:6px 0}.card{border:1px solid
   MAP_HUB = (opts.publicUrl || "https://caldera.social").replace(/\/$/, "");
   let FEED: ReturnType<typeof feed> | null = null;   // the network feed (created once the helpers it needs exist)
   let MSG: ReturnType<typeof messages> | null = null;
+  let NOTIF: ReturnType<typeof notifMail> | null = null;   // email settings per type and reply emails (cal-product-email-notif-v1)
   let OBS: ReturnType<typeof obsModule> | null = null;   // Obsidian reconnect mail (obsreconnect.ts)
   let FSUG: ReturnType<typeof fsModule> | null = null;   // day-2 friend suggestions (friendsuggest.ts)
   let TEAM: ReturnType<typeof teamModule> | null = null;   // the Caldera team account and its hello message (teamdm.ts)   // direct messages (same)
@@ -1279,7 +1282,7 @@ p{color:var(--muted)}ul{padding-left:18px}li{margin:6px 0}.card{border:1px solid
   let EMP: ReturnType<typeof emailPages> | null = null;   // pages made by email + an AI (no GitHub, no Obsidian)
   function erase(id: string) {
     FLOWS.erased(id); REFS.erase(id);
-    FEED?.erase(id); MSG?.erase(id); CHAT?.erase(id); GUIDE?.erase(id); TOOLS?.erase(id); GIFTS?.erase(id); EMP?.erase(id); PM.erase(id);
+    FEED?.erase(id); MSG?.erase(id); NOTIF?.erase(id); CHAT?.erase(id); GUIDE?.erase(id); TOOLS?.erase(id); GIFTS?.erase(id); EMP?.erase(id); PM.erase(id);
     q("DELETE FROM alerts WHERE target=?").run(id); q("DELETE FROM handle_aliases WHERE id=?").run(id);
     const pr = profile(id);
     if (pr?.handle) LIVE.drop(pr.handle);
@@ -1967,7 +1970,7 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
   const CODES = signinCodes(q, e => mail.hashOf(e));   // "Email me a code" (sign-in standard, 2026-10-29)
   if (opts.email?.schedule) mail.schedule();
   // the weekly "What's new" feature email (Growth Engine writes it; featuremail.ts only sends it), on the same switch as the digest
-  const FEATURE = featureMail({ q, unseal, hub: opts.publicUrl || "https://caldera.social", hashOf: e => mail.hashOf(e), send: m => mail.sendRaw(m), page: (t, h) => mail.page(t, h) });
+  const FEATURE = featureMail({ q, unseal, extra: () => NOTIF ? NOTIF.updatesOptIns().map(id => ({ id, to: mail.notifAddr(id) })).filter(x => x.to) : [], hub: opts.publicUrl || "https://caldera.social", hashOf: e => mail.hashOf(e), send: m => mail.sendRaw(m), page: (t, h) => mail.page(t, h) });
   if (opts.email?.schedule) FEATURE.schedule();
   // ---------------------------------------------------------------- the World's battles (battle.ts, battlehub.ts): opt-in, idle, overnight, on the growth tick
   // Kill switch CALDERA_BATTLE=0 (no Battle view, no nights). The battle-report email sends only with CALDERA_BATTLE_EMAIL=1.
@@ -2095,7 +2098,7 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
   q("CREATE TABLE IF NOT EXISTS email_clicks (owner TEXT, day TEXT, src TEXT, PRIMARY KEY (owner, day, src))").run();
   // the sign-in standard's shared event names, next to the GitHub funnel steps they mirror
   const AUTH_OF: Record<string, "auth_start" | "auth_ok" | "auth_fail"> = { click: "auth_start", signin: "auth_ok", created: "auth_ok", fail: "auth_fail" };   // click-ext (scripts, crawlers, other sites) is not a start
-  const GH = github({ battleSettings: id => { try { return BATTLE?.settingsHtml(id) || ""; } catch { return ""; } }, 
+  const GH = github({ battleSettings: id => { try { return BATTLE?.settingsHtml(id) || ""; } catch { return ""; } }, emailPrefs: id => { try { return NOTIF?.panel(id) || ""; } catch { return ""; } }, 
     // Settings > Activity (LOOP e): the season in progress (battle.ts season(); 42 days back when the battles are off)
     activity: GROWTH ? (id => GROWTH.store.activity(id, BATTLE ? BATTLE.seasonStart() : Date.now() - WAR.seasonDays * DAY)) : undefined, firstValue: (o) => FLOWS.firstValue(o), listings: () => LISTINGS, track: (req, step, detail, owner) => { FUNNEL.track(req, step, detail); if (step === "created") { REFS.signup(req); JOIN?.signup(req); heroCreated(req); ghBtnCreated(req); }
     if (step === "click") { let u: URL | undefined; try { u = new URL(req.url || "/", "http://x"); } catch { /* none */ } FLOWS.start(req, "github", doorOf(req, u)); } else if (step === "fail") FLOWS.fail(req, "github"); else if (step === "signin" || step === "created") { FLOWS.ok(req, "github", owner, step === "created"); if (step === "created") FLOWS.firstValue(owner); }
@@ -2812,6 +2815,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
     memberOf, sameOrigin, readBody, json, navify, weekScore, tooMany, founder: opts.founder || null, ogTags, hasCity: (h: string) => fs.existsSync(path.join(opts.dataDir, "profiles", h, "city.html")), toolItems: () => TOOLS ? TOOLS.feedItems() : [],
     tagsOf: (pr: any) => B.tagsOf(pr), vocab: ext.tagVocab().problems, stackVocab: ext.tagVocab().stack, requestIntro: (from, to) => B.requestIntro(from, to), decide: (me, from, yes) => B.decide(me, from, yes),
     notify: (to, a) => { alerts.post({ title: a.title, body: a.body, ctaLabel: a.ctaLabel, ctaUrl: a.ctaUrl, target: to, key: a.key, by: "feed" }); },
+    onComment: (to, a) => { NOTIF?.queueReply(to, a); },
     dropNotices: (postId) => { const like = [`%${postId}%`, `%/feed/p/${postId}%`];
       q("DELETE FROM alert_reads WHERE alert_id IN (SELECT id FROM alerts WHERE target IS NOT NULL AND (dkey LIKE ? OR cta_url LIKE ?))").run(...like);
       q("DELETE FROM alerts WHERE target IS NOT NULL AND (dkey LIKE ? OR cta_url LIKE ?)").run(...like); },
@@ -2856,6 +2860,20 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
     notify: (to, a) => { alerts.post({ title: a.title, body: a.body, ctaLabel: a.ctaLabel, ctaUrl: a.ctaUrl, target: to, key: a.key, by: "groups" }); },
     ui: { ...MSG.ui, shell: (t: string, i: string, cls: string) => MSG!.ui.shell(t, i, cls, CHAT_CSS, CHAT_JS) } });
   MSG.setGroups(id => CHAT ? CHAT.unreadTotal(id) : 0);
+  // Email settings per type and batched reply emails (Studio order cal-product-email-notif-v1, 12-11): one switch each for
+  // messages (msg_prefs), replies (new, opt-in) and updates (the weekly "What's new" email's own list). Tag cal_email_notif_v1.
+  { const N = notifMail({ q, hub: opts.publicUrl || "https://caldera.social", postal: POSTAL,
+      sign: (s: string) => crypto.createHmac("sha256", PRIV_KEY).update(s).digest("hex"),
+      addr: id => { try { return mail.notifAddr(id); } catch { return ""; } },
+      profile: id => { const pr = profile(id); return pr?.handle ? { handle: pr.handle, name: pr.name } : null; },
+      send: (opts.email?.send || opts.email?.resendKey) ? m => mail.sendRaw(m) : undefined,
+      msg: { off: id => MSG!.emailOff(id), set: (id, on) => MSG!.setEmail(id, on) },
+      news: { on: id => FEATURE.memberOn(id, mail.notifAddr(id), q("SELECT 1 FROM notif_prefs WHERE owner=? AND type='updates' AND val=1").get(id) !== undefined),
+        set: (id, on) => FEATURE.setMember(mail.notifAddr(id), on) },
+      page: (t, h) => mail.page(t, h),
+      track: (_req, d, owner) => upCount(owner, `${NOTIF_TAG}:${d}`, "") });   // step per event: pref:on and pref:off on one day both count
+    N.setShell((t, b) => mail.shell(t, b)); NOTIF = N;
+    if (opts.email?.send || opts.email?.resendKey) { const t = setInterval(() => { N.sweep().catch(e => console.error("reply email", e?.message)); }, 60_000); t.unref?.(); } }
   // free tools: listings on profiles, a Workshop in the maker's city, a Market on the World map, /tools (links only, never hosted)
   LISTINGS = listings({ q, json, readBody, tooMany, ipOf, lookup: opts.listingsLookup, get: opts.listingsGet });
   TOOLS = tools({ q, now, hub: PUB(), profile, byHandle, body, modOf, memberOf, sameOrigin, readBody, json, navify, tooMany,
@@ -3084,6 +3102,10 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
       if (req.method === "GET" && url.searchParams.get("src") === "email-message-ping" && /^\/messages\/@/.test(p)) FUNNEL.track(req, "ret_cal_unread_ping_open", "");   // the ping's Reply tap
       if (req.method === "GET" && p === "/messages/@" + TEAM_HANDLE && TEAM) { const me0 = memberOf(req); if (me0) try { TEAM.opened(me0); } catch { /* counting never breaks a page */ } }
       if (/^\/(messages(\/|$)|v1\/messages\/)/.test(p) && await MSG!.route(req, res, url, p)) return;
+      if (p.startsWith("/v1/notif/")) {
+        if (p === "/v1/notif/prefs" && !sameOrigin(req)) return json(res, 403, { error: "cross-site request refused" });
+        if (await NOTIF!.route(req, res, url, p, memberOf(req), () => readBody(req), json)) return; }
+      if (req.method === "GET" && url.searchParams.get("src") === "email-notif-replies") FUNNEL.track(req, NOTIF_TAG, "click:replies");   // a tap in a reply email (notifmail.ts)
       if (/^\/(me\/building\/?|v1\/tags|v1\/people\/[a-z0-9-]+\/similar-stack$|v1\/intro\/|v1\/me\/intro-state|v1\/owner\/cal:[^/]+\/intros)/.test(p) && await B.route(req, res, url, p)) return;
 
       if (req.method === "GET" && p === "/v1/weather") { const w = await WX.forIp(ipOf(req)); res.setHeader("cache-control", "no-store"); return json(res, 200, w || { c: null }); }   // the requester's own weather, never stored
@@ -4368,7 +4390,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
   const reconnectStats = () => { const rows = q("SELECT profile_id FROM gh_accounts WHERE reconnect IS NOT NULL AND reconnect_mailed IS NULL AND claimed IS NULL").all() as any[];
     return { flagged: rows.length, reachable: rows.filter(r => mail.reconnectTo(r.profile_id)).length }; };
 
-  return { upgradesRun: upRun, teamRun: () => TEAM ? TEAM.run() : 0, teamId: () => TEAM ? TEAM.id() : "", orpheus: ORPH, connectReport: (from?: string, weeks?: number) => EMP!.connectReport(from, weeks), stuckClaim: (o: any) => EMP.stuckClaim(o), emailPagesDaily: () => EMP.daily(), reconnect: { sweep: (max?: number) => reconnectOn ? reconnectSweep(max) : Promise.resolve(0), stats: reconnectStats, compose: mail.reconnectCompose }, ext, server, privateServer, db, admin, mail, featureMail: FEATURE, feed: FEED!, messages: MSG!, guide: GUIDE, offerNamed: () => offerNamed(), digestFor, networkFor, feedReady, headerItems, privateModes: PM, promptPrivateChoice, act: { token: (v: string, h: string, ttl?: number) => actToken(v, h, ttl), read: readAct },
+  return { upgradesRun: upRun, teamRun: () => TEAM ? TEAM.run() : 0, teamId: () => TEAM ? TEAM.id() : "", orpheus: ORPH, connectReport: (from?: string, weeks?: number) => EMP!.connectReport(from, weeks), stuckClaim: (o: any) => EMP.stuckClaim(o), emailPagesDaily: () => EMP.daily(), reconnect: { sweep: (max?: number) => reconnectOn ? reconnectSweep(max) : Promise.resolve(0), stats: reconnectStats, compose: mail.reconnectCompose }, ext, server, privateServer, db, admin, mail, featureMail: FEATURE, notif: () => NOTIF, feed: FEED!, messages: MSG!, guide: GUIDE, offerNamed: () => offerNamed(), digestFor, networkFor, feedReady, headerItems, privateModes: PM, promptPrivateChoice, act: { token: (v: string, h: string, ttl?: number) => actToken(v, h, ttl), read: readAct },
     listen: (port = opts.port || 8787, host = process.env.CALDERA_HOST || "127.0.0.1") => new Promise<number>(r => server.listen(port, host, () => r((server.address() as any).port))),
     listenPrivate: (port = opts.privatePort || 0) => new Promise<number>(r => privateServer.listen(port, "127.0.0.1", () => r((privateServer.address() as any).port))) };
 }

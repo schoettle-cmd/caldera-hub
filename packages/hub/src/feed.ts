@@ -215,6 +215,8 @@ export interface FeedCtx {
   hasCity?: (handle: string) => boolean;
   /** a personal alert in the member's bell (and so their daily email); `key` folds repeats into one */
   notify?: (memberId: string, a: { title: string; body: string; ctaLabel?: string; ctaUrl?: string; key?: string }) => void;
+  /** a comment that replies to a member (cr) or lands on their post (cm): the reply-email queue (notifmail.ts) */
+  onComment?: (to: string, a: { actor: string; kind: "cr" | "cm"; post: string; cid: string; text: string }) => void;
   /** a deleted post takes its personal alerts (kudos, sends, recommendations) with it */
   dropNotices?: (postId: string) => void;
   /** Caldera Points (promote.ts): one promoted card after the third item, never first, never two on a page */
@@ -345,6 +347,9 @@ export function feed(c: FeedCtx) {
     if (parent && !told.has(parent.author)) { told.add(parent.author); tell(parent.author, { title: `@${me.handle} replied to your comment`, body: snip, ctaLabel: "Reply", ctaUrl: url, key: `cr:${parent.id}` }); }
     if (!told.has(row.author)) tell(row.author, { title: `@${me.handle} commented on your post`, body: snip, ctaLabel: "See the thread", ctaUrl: url, key: `cm:${postId}` });
     told.add(row.author);
+    // reply emails (notifmail.ts, cal-product-email-notif-v1): queued only for members who turned them on
+    try { if (parent && parent.author !== meId) c.onComment?.(parent.author, { actor: meId, kind: "cr", post: postId, cid: id, text });
+      if (row.author !== meId && row.author !== parent?.author) c.onComment?.(row.author, { actor: meId, kind: "cm", post: postId, cid: id, text }); } catch { /* never breaks the comment */ }
     tellMentioned({ text, author: meId, skip: told, byHandle: c.byHandle, canSee: visible, tell, authorHandle: me.handle, where: "in a comment", url, key: `mn:${id}` });
     return { status: 200, body: { ok: true, id, parent: parent?.id || null, count: commentCount(postId), html: commentHtml(viewOf(cmRow(id)), [], meId, row.author, depthOf(id)) } };
   }
