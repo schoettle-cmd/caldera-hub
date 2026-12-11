@@ -117,6 +117,7 @@
   .hb-stagewrap{padding:8px}
   .ln-cap{margin:8px 4px 4px}
   .hb-result{padding:12px 16px 8px}
+}
 
 /* build additions (not in the mockup): the single GitHub button, the Obsidian setup fold, the hidden Season card text */
 .hb .btn.gh{display:inline-flex;align-items:center}
@@ -132,4 +133,9 @@
 @media (max-width:520px){
   .hb-also li{grid-template-columns:1fr;gap:4px}
   .hb-box h3 a,.ln-cap a,.hb-also a,.hb-join .fine a{display:inline-flex;align-items:center;min-height:44px}
+}
+/* cal-product-home-fbtab-v1: the Feedback edge tab (mjonesone.com widget, fixed on the right edge at mid-height, about 28px wide)
+   must not touch a button as the page scrolls under it; buttons in the page keep 40px clear on the right at phone widths */
+@media (max-width:760px){
+  main .btn{max-width:calc(100% - 40px)}
 }

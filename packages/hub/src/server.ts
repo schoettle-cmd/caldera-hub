@@ -40,7 +40,6 @@ import { feed, sentenceText, postTags, sentence } from "./feed";
 import { newsToday } from "./news";
 import { gifts } from "./gifts";
 import { funnel, BOT_UA, funnelDay } from "./funnel";
-import { heroPick, heroSwap, ghButton, type HeroPick } from "./homehero";
 import { pushModule, SW_JS, nbRow, nbPage, NB2_CSS, NB2_JS } from "./neighbourpush";
 import { msgPushModule } from "./msgpush";
 import { obsModule } from "./obsreconnect";
@@ -49,7 +48,7 @@ import { lifeModule } from "./lifemail";
 import { inviteLanding, inviteTitle } from "./invitelanding";
 import { colleagueCard } from "./colleaguecard";
 import { ppPage, ppSettings, ppView, ppDefaults, PP_FIELDS, type PpData, type PpField, type PpShow } from "./publicprofile";
-import { devArm, HOME_TEST, homeArm, armHome, SAVE_TEST, saveArm, CAREER_TEST, careerArm, PRIMARY_TEST, primaryArm, primaryHome } from "./hometest";
+import { devArm, SAVE_TEST, saveArm, CAREER_TEST, careerArm } from "./hometest";
 import { GATE_CSS, GATE_JS, okGateKind } from "./signupgate";
 import { emailPages, GOOGLE_ICON } from "./emailpages";
 import { flows, doorOf as doorOfRaw, humanClick } from "./flows";
@@ -1046,20 +1045,6 @@ p{color:var(--muted)}ul{padding-left:18px}li{margin:6px 0}.card{border:1px solid
     if (!pr?.handle || !listed(pr)) return false;
     const pref = q("SELECT on_ FROM search_prefs WHERE owner=?").get(pr.id) as any; if (pref) return !!pref.on_;
     return String(pr.created || "") >= SEO_SINCE! || Date.now() >= Date.parse(SEO_SINCE!) + 7 * DAY;
-  }
-  /** sample city hero candidates (homehero.ts): public, listed, searchable members with a real city; 10-minute cache */
-  let heroCache: { at: number; list: HeroPick[] } | null = null;
-  function heroCands(): HeroPick[] {
-    if (heroCache && Date.now() - heroCache.at < 600_000) return heroCache.list;
-    const list: HeroPick[] = [];
-    for (const pr of q("SELECT * FROM profiles WHERE handle IS NOT NULL").all() as any[]) { try {
-      if (!searchable(pr) || PM.modeFor(pr) !== "show") continue;
-      const c = cityOf(pr.handle); if (!c || (c.buildings || 0) < 6) continue;
-      list.push({ handle: pr.handle, name: pr.name || null });
-    } catch { /* skip */ } }
-    const pub = new Set((q("SELECT p.handle FROM public_profile x JOIN profiles p ON p.id=x.owner WHERE x.on_=1").all() as any[]).map(r => r.handle));
-    const chosen = list.filter(x => pub.has(x.handle));
-    heroCache = { at: Date.now(), list: chosen.length ? chosen : list }; return heroCache.list;
   }
   // public profile page (publicprofile.ts, caldera-public-profile-pages): off by default, the member ticks each field
   q("CREATE TABLE IF NOT EXISTS colleague_card (profile_id TEXT PRIMARY KEY, closed TEXT)").run();
@@ -2747,7 +2732,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
           const pn = (() => { try { return new URL(req.url || "/", "http://hub").pathname; } catch { return ""; } })();
           if (pn === "/world") out = worldOffer(out, OFFER.words());
         } catch { /* never break a page */ }
-        try {   // "Last night's battle" under the hero (LOOP.md b, homebattle.ts): the same block in every arm of hometest.ts
+        try {   // "Last night's battle" under the hero (LOOP.md b, homebattle.ts): one block for every visitor
           const pn = (() => { try { return new URL(req.url || "/", "http://hub").pathname; } catch { return ""; } })();
           if ((pn === "/" || pn === "/index.html") && out.includes("<!--home-battle-->")) { try {   // "Since you were here" first (homesince.ts)
             const me = memberOf(req), mp = me ? profile(me) : null;
@@ -3223,7 +3208,6 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
         else if ((PP_FIELDS as readonly string[]).includes(j.field) && typeof j.show === "boolean") st.show[j.field as PpField] = j.show;
         else return json(res, 400, { error: "bad request" });
         q("INSERT INTO public_profile VALUES (?,?,?,?) ON CONFLICT(owner) DO UPDATE SET on_=excluded.on_, show=excluded.show, ts=excluded.ts").run(me, st.on ? 1 : 0, JSON.stringify(st.show), now());
-        heroCache = null;
         return json(res, 200, { ok: true, on: st.on, title: ppView(ppData(pr), st.show).h1 }); }
       if (req.method === "POST" && p === "/v1/bshare/ev") {   // Share my building events from the sandboxed city page (no cookie there)
         let b0 = ""; for await (const x of req) { b0 += x; if (b0.length > 600) break; }
@@ -3320,20 +3304,9 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
         if (!path.extname(file) && fs.existsSync(file + ".html")) file += ".html";
         if (file.startsWith(root + path.sep) && fs.existsSync(file) && fs.statSync(file).isFile()) {
           const ext = path.extname(file).toLowerCase();
-          if (ext === ".html" && rel === "index.html" && p === "/") {   // homepage message A/B (hometest.ts); crawlers get control
-            const v = FUNNEL.vid(req), arm = v ? homeArm(v) : "a", page = fs.readFileSync(file, "utf8");
-            let hs: HeroPick | null = null; const page0 = v ? (() => { try { hs = heroPick(heroCands(), v + funnelDay()); return heroSwap(page, hs); } catch (e: any) { console.error("hero", e?.message); return page; } })() : page;
-            const page1 = v && !memberOf(req) ? ghButton(page0) : page0;   // "Use my GitHub" (homehero.ts): visitors only
-            if (page1 !== page0) FUNNEL.track(req, "cal_gh_btn_view", "");
-            const b = armHome(page1, arm);
-            if (v && hs && page0 !== page) FUNNEL.track(req, "cal_sample_city_view", (hs as HeroPick).handle);
-            if (v) FUNNEL.track(req, (b ? "h2-" + arm : "h2-a") as any, HOME_TEST);
-            const pb = v && primaryArm(v) === "b" ? primaryHome(b || page1) : null;
-            if (v) FUNNEL.track(req, pb ? "pb-b" : "pb-a", PRIMARY_TEST);
-            // the same view counted only when a person opened it (Sec-Fetch-User ?1): read pb1 on these (Growth Conversion 11-03)
-            if (v && humanClick(req)) FUNNEL.track(req, pb ? "pb-b-h" : "pb-a-h", PRIMARY_TEST);
+          if (ext === ".html" && rel === "index.html" && p === "/") {   // the battle home: no hero split since cal-product-home-fbtab-v1 (home2/pb1 ended), private so the live block stays fresh
             res.writeHead(200, { "content-type": MIME[ext] || "text/html; charset=utf-8", "cache-control": "private, max-age=0", "content-security-policy": SITE_CSP });
-            return res.end(withLive(pb || b || page1));
+            return res.end(withLive(fs.readFileSync(file, "utf8")));
           }
           res.writeHead(200, { "content-type": MIME[ext] || (ext === ".zip" ? "application/zip" : "application/octet-stream"), "cache-control": "public, max-age=600", ...(ext === ".html" ? { "content-security-policy": SITE_CSP } : {}) });
           if (ext === ".html") return res.end(withLive(fs.readFileSync(file, "utf8")));   // whole, so off-site links get their new-window rewrite

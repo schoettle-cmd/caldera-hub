@@ -13,7 +13,7 @@ import { cityData, publicCity, renderCity } from "../../../../caldera/packages/p
 
 const mod = async f => { const o = await build({ entryPoints: [new URL("../src/" + f, import.meta.url).pathname], bundle: true, platform: "node", format: "esm", packages: "external", write: false });
   return import("data:text/javascript;base64," + Buffer.from(o.outputFiles[0].text).toString("base64")); };
-const HB = await mod("homebattle.ts"), HT = await mod("hometest.ts"), B = await mod("battle.ts");
+const HB = await mod("homebattle.ts"), B = await mod("battle.ts");
 const site = fileURLToPath(new URL("../../site/", import.meta.url)), INDEX = fs.readFileSync(path.join(site, "index.html"), "utf8");
 const dirs = []; after(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); });
 const DAY = 86_400_000, NOW = Date.parse("2026-11-24T18:48:00Z");
