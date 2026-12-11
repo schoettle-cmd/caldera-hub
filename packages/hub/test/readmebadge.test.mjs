@@ -39,6 +39,11 @@ test("badge image, /c/<handle>?tp=badge landing with counts and the tp cookie, o
     assert.match(page, /class="rb"/); assert.match(page, /Add your city to your GitHub README/);
     assert.match(page, new RegExp(`\\(https://caldera\\.social/v1/badge/${h}\\.svg\\)\\]\\(https://caldera\\.social/c/${h}\\?tp=badge(&|&amp;)ref=[0-9a-f]{12}\\)`));
     const other = await (await fetch(`${b.base}/@${h}/`, { headers: { "user-agent": UA } })).text(); assert.doesNotMatch(other, /class="rb"/, "owner only");
+    // MB order 12-11: never the Caldera handle as the repo; no linked GitHub yet = a placeholder and GitHub's help page
+    assert.doesNotMatch(page, new RegExp(`<code>${h}/${h}</code>`)); assert.match(page, /&lt;github-name&gt;\/&lt;github-name&gt;<\/code> profile repo/); assert.match(page, /docs\.github\.com\/[^"]*managing-your-profile-readme/);
+    const pid = db(b).prepare("SELECT id FROM profiles WHERE handle=?").get(h).id; db(b).prepare("INSERT INTO gh_links VALUES (?,?,?,?)").run(991, "Octo-Ria", pid, Date.now());
+    const linked = await (await fetch(`${b.base}/@${h}/`, { headers: { "user-agent": UA, cookie: own } })).text();
+    assert.match(linked, /<code>Octo-Ria\/Octo-Ria<\/code> repo/); assert.doesNotMatch(linked, /github-name/);
     // a click from GitHub: 302 to the city, counted, cookie credits a later sign-up
     const c = await fetch(`${b.base}/c/${h}?tp=badge`, { redirect: "manual", headers: NAV });
     assert.equal(c.status, 302); assert.equal(c.headers.get("location"), `/@${h}/city.html`); assert.match(c.headers.get("set-cookie") || "", /cal_tp=badge/);

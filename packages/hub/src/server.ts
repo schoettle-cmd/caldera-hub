@@ -196,7 +196,7 @@ export const KUDOS: Record<string, string> = { heart: "\u2764\uFE0F", up: "\u{1F
 /** Who's looking, for the inline kudos + friend controls: a signed-in member gets a short-lived action token. */
 export interface BarViewer { handle: string; token: string; sent: string | null; friend: FriendState; why?: string }
 export type FriendState = "self" | "friends" | "incoming" | "requested" | "queued" | "none";
-export interface BarSocial { /** owner only: people who joined from their links (Share my city) */ invited?: number; /** owner only: neighbour notes on/off (neighbourpush.ts) */ nb?: boolean; /** owner only, city page: the daily-upgrade row (upgrades.ts) */ ug?: string; /** owner only, city page: day-2 neighbours to add (friendsuggest.ts) */ fs?: string; /** owner only, city page: notes this week (obsweek.ts) */ ow?: string; /** owner only, city page: Share my building (bshare.ts) */ sb?: string; views: number; showViews: boolean; tally: [string, number][]; owner: boolean; viewer?: BarViewer | null; inPage?: boolean; name?: string; avatar?: string | null; counts?: { friends: number; followers: number; following: number } }
+export interface BarSocial { /** owner only: people who joined from their links (Share my city) */ invited?: number; /** owner only: the linked GitHub login (README card) */ gh?: string; /** owner only: neighbour notes on/off (neighbourpush.ts) */ nb?: boolean; /** owner only, city page: the daily-upgrade row (upgrades.ts) */ ug?: string; /** owner only, city page: day-2 neighbours to add (friendsuggest.ts) */ fs?: string; /** owner only, city page: notes this week (obsweek.ts) */ ow?: string; /** owner only, city page: Share my building (bshare.ts) */ sb?: string; views: number; showViews: boolean; tally: [string, number][]; owner: boolean; viewer?: BarViewer | null; inPage?: boolean; name?: string; avatar?: string | null; counts?: { friends: number; followers: number; following: number } }
 export const FRIEND_LABEL: Record<FriendState, string> = { self: "", friends: "Friends \u2713", incoming: "Follow back", requested: "Following", queued: "Following", none: "+ Follow" };
 const compact = (n: number) => n < 1000 ? String(n) : n < 10_000 ? (n / 1000).toFixed(1).replace(/\.0$/, "") + "k" : Math.round(n / 1000) + "k";
 export interface OwnerNav { handle: string; current: "public" | "private"; publicHref: string; privateHref: string; privateExternal?: boolean; signout: string; note?: string; stale?: number; settings?: string; conn?: { github: boolean; obsidian: boolean } }
@@ -231,7 +231,7 @@ function socialChips(base: string, handle: string, so: BarSocial): string {
     const tally = so.tally.filter(([, v]) => v > 0).map(([k, v]) => `${KUDOS[k] || ""}&nbsp;${compact(v)}`).join(" &nbsp;");
     if (tally) stats.push(`<span title="Kudos people sent you">${tally}</span>`);
     // Share my city (daily feature caldera-share-city-card, Fable design share-city): the owner's one share entry point, with the picture
-    return `<div class="cb-social"><div class="cb-stats">${stats.join('<i aria-hidden="true">&middot;</i>')}</div>${so.ow || ""}${so.ug || ""}${so.fs || ""}${shareCityCard(base, handle, so.invited || 0)}${so.sb || ""}${readmeBadgeBox(base, handle)}${so.nb !== undefined ? nbRow(base, so.nb) + `<script>${NB2_JS}</script>` : ""}</div>`;
+    return `<div class="cb-social"><div class="cb-stats">${stats.join('<i aria-hidden="true">&middot;</i>')}</div>${so.ow || ""}${so.ug || ""}${so.fs || ""}${shareCityCard(base, handle, so.invited || 0)}${so.sb || ""}${readmeBadgeBox(base, handle, so.gh)}${so.nb !== undefined ? nbRow(base, so.nb) + `<script>${NB2_JS}</script>` : ""}</div>`;
   }
   // everyone else: follow, message and kudos act right here on the page (signed-in members, with the action token)
   const v = so.viewer || null, sent = v?.sent || null;
@@ -279,12 +279,13 @@ export function shareCityCard(base: string, handle: string, invited: number): st
     + `<input class="sc-in" readonly hidden aria-label="Your city link"><span class="sc-ok" role="status" aria-live="polite"></span></section>`;
 }
 /** README badge copy box (order caldera-github-readme-badge, 12-04; Opus design readme-badge): owner view, under Share my city */
-export function readmeBadgeBox(base: string, handle: string): string {
+export const GH_PROFILE_README_HELP = "https://docs.github.com/en/account-and-profile/setting-up-and-managing-your-github-profile/customizing-your-profile/managing-your-profile-readme";
+export function readmeBadgeBox(base: string, handle: string, gh?: string): string {
   const e = (v: string) => v.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
   const md = `[![See my Caldera city](https://caldera.social/v1/badge/${handle}.svg)](https://caldera.social/c/${handle}?tp=badge${refParam(handle, "&")})`;
   return `<section class="rb" aria-labelledby="rb-h" data-api="${e(base)}" data-h="${e(handle)}">`
     + `<div class="rb-body"><h2 class="rb-h" id="rb-h">Add your city to your GitHub README</h2>`
-    + `<p class="rb-p">People who visit your GitHub can open your city from it. Paste this into README.md in your <code>${e(handle)}/${e(handle)}</code> repo.</p></div>`
+    + `<p class="rb-p">People who visit your GitHub can open your city from it. Paste this into README.md in your ${gh ? `<code>${e(gh)}/${e(gh)}</code> repo` : `<code>&lt;github-name&gt;/&lt;github-name&gt;</code> profile repo (<a href="${GH_PROFILE_README_HELP}" target="_blank" rel="noopener nofollow">how it works</a>)`}.</p></div>`
     + `<img class="rb-img" src="${e(base)}/v1/badge/${e(handle)}.svg" width="196" height="32" alt="Preview of your See my Caldera city badge">`
     + `<textarea class="rb-md" readonly rows="3" spellcheck="false" aria-label="Markdown for your GitHub README">${e(md)}</textarea>`
     + `<div class="rb-acts"><button type="button" class="rb-b">Copy</button><span class="rb-ok" role="status" aria-live="polite"></span></div></section>`;
@@ -2380,7 +2381,11 @@ ${FLEET_LINK_CSS}</style></head>
   const viewsOf = (handle: string, since = "") => (q("SELECT COUNT(DISTINCT visitor || substr(ts,1,10)) n FROM page_views WHERE handle=? AND ts > ?").get(handle, since) as any).n as number;
   const tallyOf = (id: string): [string, number][] => { const rows = q("SELECT kind, COUNT(*) n FROM kudos WHERE recipient=? GROUP BY kind").all(id) as any[];
     return Object.keys(KUDOS).map(k => [k, rows.find(r => r.kind === k)?.n || 0] as [string, number]); };
-  const barSocial = (pr: any, owner: boolean): BarSocial => { const b = body(pr); if (owner) NPUSH.count(pr.id, "ret_push_optin_view", NPUSH.isOn(pr.id) ? "on" : "off"); return { invited: owner ? invitedCount(pr.id) : 0, nb: owner ? NPUSH.isOn(pr.id) : undefined, views: viewsOf(pr.handle), showViews: b.showViews !== false, tally: tallyOf(pr.id), owner, counts: followCounts(pr.id),
+  /** the member's GitHub login for the README card: the verified link first, then the account their page lists; never the Caldera handle */
+  const linkedGh = (pr: any): string => { const okL = (v: unknown) => typeof v === "string" && /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(v) ? v : "";
+    try { const l = okL((q("SELECT login FROM gh_links WHERE profile_id=? ORDER BY ts DESC LIMIT 1").get(pr.id) as any)?.login); if (l) return l; } catch {}
+    try { return okL(GH.ghLoginsOf(pr)[0]); } catch { return ""; } };
+  const barSocial = (pr: any, owner: boolean): BarSocial => { const b = body(pr); if (owner) NPUSH.count(pr.id, "ret_push_optin_view", NPUSH.isOn(pr.id) ? "on" : "off"); return { invited: owner ? invitedCount(pr.id) : 0, gh: owner ? linkedGh(pr) : undefined, nb: owner ? NPUSH.isOn(pr.id) : undefined, views: viewsOf(pr.handle), showViews: b.showViews !== false, tally: tallyOf(pr.id), owner, counts: followCounts(pr.id),
     name: /^untitled$/i.test(String(b.name || "").trim()) ? "" : String(b.name || "").trim(), avatar: b.photos?.avatar ? `/@${pr.handle}/${String(b.photos.avatar).replace(/^\.?\//, "")}` : null }; };
   /** One kudos per sender per recipient per (UTC) day; members only; never to yourself. */
   function sendKudos(sender: string, to: any, kind: string, page = ""): { status: number; body: any } {
