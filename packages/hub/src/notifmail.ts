@@ -59,7 +59,7 @@ export function quoteSafe(v: unknown, max = 160): string {
 
 export interface ReplyItem { actor: string; kind: "cr" | "cm"; post: string; cid: string; text: string; ts: number }
 
-const QUOTE = "margin:0 0 16px;padding:12px 14px;border-left:3px solid #6E4FE0;background:#F7F5FC;color:#24222B";
+const QUOTE = "margin:0 0 16px;padding:12px 14px;border-left:3px solid #6E4FE0;background:#F7F5FC;color:#24222B;overflow-wrap:anywhere;word-break:break-word";
 const PILL = "display:inline-block;padding:11px 20px;border-radius:999px;background:#6E4FE0;color:#fff;text-decoration:none;font-weight:600";
 const FOOT = "color:#8A8794;font-size:12.5px;margin:0";
 
@@ -77,7 +77,9 @@ export function replyMail(hub: string, items: { handle: string; name?: string; k
   const body = shown.map(item).join("")
     + (more > 0 ? `<p style="margin:0 0 16px;color:#55525E;font-size:13.5px">And ${more} more on Caldera.</p>` : "")
     + `<p style="margin:18px 0"><a href="${esc(btn.href)}" style="${PILL}">${btn.label}</a></p>`
-    + `<p style="${FOOT}">Replying to this email doesn't reach ${esc(reach)}. <a href="${esc(off)}" style="color:#8A8794">Stop reply emails</a> (one click) &middot; <a href="${esc(prefs)}" style="color:#8A8794">Manage email settings</a></p>`;
+    + `<p style="${FOOT}">Replying to this email doesn't reach ${esc(reach)}.</p>`
+    + `<p style="${FOOT}"><a href="${esc(off)}" style="color:#8A8794">Stop reply emails</a> (one click)</p>`
+    + `<p style="${FOOT}"><a href="${esc(prefs)}" style="color:#8A8794">Manage email settings</a></p>`;
   const tItem = (it: typeof items[0]) => one ? `"${it.text}"` : `@${it.handle} ${act(it)}:\n"${it.text}"\n${it.url}`;
   const text = ascii(`${one ? `${title} on Caldera` : subject}\n\n${shown.map(tItem).join("\n\n")}${more > 0 ? `\n\nAnd ${more} more on Caldera.` : ""}\n\n${btn.label}: ${btn.href}\n\nReplying to this email doesn't reach ${reach}.\n--\nStop reply emails: ${off}\nManage email settings: ${prefs}${postal ? `\nCaldera is run by ${postal}. Privacy: ${hub}/privacy` : ""}`);
   return { subject: ascii(subject), title, body, text };
