@@ -394,6 +394,12 @@ export function battleHub(c: BattleHubCtx) {
     const final = season(N + 1, launch()).n > se.n, prevNight = running ? n - 1 : n;
     const v: HomeBattle = { night: dayKey(N), last: N === prevNight, ...facts, cities: st ? st.cities : (S.night(N)?.fighters || []).length, hits: st ? st.shots.filter((r: any) => r[3] > 0).length : facts.hits, usd: st ? st.usd : facts.usd,
       board, season: se.n, week: se.week, podium: final ? board.slice(0, 3).map(r => ({ h: r.h, usd: r.usd })) : null, next: running ? battleAt(n) : battleAt(n + 1), running };
+    // the live strip: real finished nights with shots only (fewer than 3 ever: the page shows the Season 1 card)
+    const nights: NonNullable<HomeBattle["nights"]> = []; let total = 0;
+    for (let k = N; k > N - 400; k--) { if (!S.hasNight(k)) continue; const sh = S.shots(k); if (!sh.length) continue; total++;
+      if (nights.length < 3) { const f = homeNight(sh, member); nights.push({ night: dayKey(k), winner: f.winner, cities: (S.night(k)?.fighters || []).length, hits: f.hits }); } }
+    v.nights = nights; v.total = total;
+    try { v.agents = agentRecent(3).map((r: any) => ({ h: r.h, date: r.date, agent: r.agent, moves: r.moves })); } catch { v.agents = []; }
     homeC = { at, key, v }; return v;
   }
 
@@ -745,6 +751,17 @@ var body={};body[b.dataset.k==='armory-open'?'armoryOpen':'armoryRemind']=on;fet
     if (err) { c.json(res, err.s, { error: err.error, done, state: agentState(id, t.name) }); return true; }
     c.json(res, 200, { ok: true, done, state: agentState(id, t.name) }); return true;
   }
+  /** the homepage live strip (homebattle.ts): the newest real agent battles of listed members, each with its public page */
+  function agentRecent(limit = 6): { h: string; date: string; agent: string; note: string | null; res: string | null; moves: number }[] {
+    const x = ctxFor(), out: { h: string; date: string; agent: string; note: string | null; res: string | null; moves: number }[] = [];
+    for (const r of AGB.recent(limit * 3)) {
+      const m = x.byId.get(r.member); if (!m) continue;
+      const nt = AGB.note(r.night, r.member), res = S.hasNight(r.night) ? nightOf(r.member, S.shots(r.night)).res : null;
+      out.push({ h: m.handle, date: dayKey(r.night), agent: agentNote(nt?.agent || r.agent).slice(0, 40), note: nt?.note ? agentNote(nt.note) : null, res, moves: r.n });
+      if (out.length >= limit) break;
+    }
+    return out;
+  }
   function agentView(req: http.IncomingMessage, id: string, handle: string, night: number): AgentPageView | null {
     const mv = AGB.moves(night, id); if (!mv.length) return null;
     const nt = AGB.note(night, id), key = dayKey(night), ran = S.hasNight(night);
@@ -964,7 +981,7 @@ var body={};body[b.dataset.k==='armory-open'?'armoryOpen':'armoryRemind']=on;fet
   /** the time from which work counts for the season in progress (the next night's season): the battle before its first night.
    *  Settings > Activity reads it (LOOP e). */
   const seasonStart = () => { const f = season(lastNight(now()) + 1, launch()).from; return f === SWITCH_NIGHT ? (SWITCH_NIGHT - 1) * DAY : f > SWITCH_NIGHT ? lockAt(f - 1) : battleAt(f - 1); };   // work of night f starts at the lock of night f-1 (bdOf)
-  return { seasonStart, standing, orderCheck, route, tick, resolve, restrikeNight, fairRecount, state, home, me, postSummary, sendReports, mailTest, summaryOf, newest, cardFor, og, store: S, armory: A, prefs: PR, armoryAlerts, gift: G, settingsHtml, landGone, leave, track: BT, agentBattles: { store: AGB, on: (id: string) => agentBattlesOn(AGB, id), counts: () => AGB.counts(turnNight().night) }, erase: (id: string) => { S.erase(id); AGB.erase(id); BT.erase(id); A.erase(id); PR.erase(id); cache = null; },
+  return { seasonStart, standing, orderCheck, route, tick, resolve, restrikeNight, fairRecount, state, home, me, postSummary, sendReports, mailTest, summaryOf, newest, cardFor, og, store: S, armory: A, prefs: PR, armoryAlerts, gift: G, settingsHtml, landGone, leave, track: BT, agentBattles: { store: AGB, recent: agentRecent, on: (id: string) => agentBattlesOn(AGB, id), counts: () => AGB.counts(turnNight().night) }, erase: (id: string) => { S.erase(id); AGB.erase(id); BT.erase(id); A.erase(id); PR.erase(id); cache = null; },
     /** operator: opt a member in; since (ms) backdates it so a seed night can include them */
     optIn: (id: string, o: { waive?: boolean; since?: number } = {}) => { S.setWar(id, true, o.since ?? now()); if (o.waive !== undefined) S.setWaive(id, o.waive); cache = null; } };
 }

@@ -1,3 +1,5 @@
+// The hero tests (home2, pb1, heroSwap, ghButton) run on the old homepage, kept as a fixture: the battle home (cal-product-home-battle-v1,
+// 12-11) has no hh-try hero, so on the live page these tests no-op and every visitor gets control.
 // daily feature conv-caldera-sample-city-hero (12-06): the homepage tile shows a rotating public member city
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -7,7 +9,7 @@ import { build } from "esbuild";
 
 const out = await build({ entryPoints: [new URL("../src/homehero.ts", import.meta.url).pathname], bundle: true, platform: "node", format: "esm", packages: "external", write: false });
 const { heroSwap, heroPick, ghButton } = await import("data:text/javascript;base64," + Buffer.from(out.outputFiles[0].text).toString("base64"));
-const page = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "../../site/index.html"), "utf8");
+const page = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures/home-old/index.html"), "utf8");
 
 test("heroSwap: tile shows the member, caption names them, box carries hero=sample", () => {
   const s = heroSwap(page, { handle: "ada-l", name: "Ada <L>" });
@@ -47,7 +49,7 @@ test("ghButton: inside the box after the input row, once; the typed box and ever
   assert.ok(ghButton(heroSwap(page, { handle: "ana" })).includes('name="hero" value="sample"'), "works with the sample hero");
 });
 test("home over HTTP: visitors see the button (cal_gh_btn_view); the tap is counted and marks the browser", async () => {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), "caldera-gb-")), site = path.join(path.dirname(fileURLToPath(import.meta.url)), "../../site");
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "caldera-gb-")), site = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures/home-old");
   const h = createHub({ dataDir: d, siteDir: site, publicUrl: "http://hub.test", growthPoll: false });
   const base = "http://127.0.0.1:" + await h.listen(0), UA = { "user-agent": "Mozilla/5.0 (Macintosh) Safari/605.1" };
   try {

@@ -1,3 +1,5 @@
+// The hero tests (home2, pb1, heroSwap, ghButton) run on the old homepage, kept as a fixture: the battle home (cal-product-home-battle-v1,
+// 12-11) has no hh-try hero, so on the live page these tests no-op and every visitor gets control.
 // Homepage message test (home2, 10 arms): every arm serves, swaps only the hero copy, each view is recorded per arm,
 // crawlers get control and are not counted.
 import { test, before, after } from "node:test";
@@ -13,7 +15,7 @@ const __mkdtemp = (p) => { const d = fs.mkdtempSync(p); __tmpDirs.push(d); retur
 __afterAll(() => { for (const d of __tmpDirs) fs.rmSync(d, { recursive: true, force: true }); });   // temp hubs are removed after the file's tests, even when one fails
 const HEADS = { a: "The social network for GitHub and Obsidian.", b: "Show your work as a living city.", c: "Your GitHub, as a city.", d: "Find developers, designers and partners by their real work.", e: "Watch your AI agents build, live.", f: "Meet developers by what they actually build.", g: "Find your next co-founder by what they've built.", h: "What does your code look like as a city?", i: "Find designers and developers who show the work.", j: "Connect with the people making what you care about." };
 
-const site = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../site");
+const site = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "fixtures/home-old");
 let hub, base, dir;
 const NAV = { "sec-fetch-mode": "navigate", "sec-fetch-site": "none", accept: "text/html" };
 const CHROME = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36";
@@ -52,7 +54,7 @@ test("home2: crawlers always get control and are not counted", async () => {
 });
 
 test("pb1: b drops the hero button, keeps sign-up and consent, both arms counted, bots get control", async () => {
-  const realSite = fileURLToPath(new URL("../../site/", import.meta.url));
+  const realSite = fileURLToPath(new URL("fixtures/home-old/", import.meta.url));
   const dataDir = __mkdtemp(path.join(os.tmpdir(), "caldera-pb1-"));
   const h = createHub({ dataDir, siteDir: realSite, publicUrl: "http://hub.test", limits: { newProfilesPerDay: 100 } });
   try {

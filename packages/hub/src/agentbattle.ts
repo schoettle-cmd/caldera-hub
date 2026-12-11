@@ -50,6 +50,8 @@ export function agentBattleStore(q: Q) {
     note: (night: number, id: string): { agent: string; note: string; at: number } | null => q("SELECT agent, note, at FROM agent_battle_notes WHERE night=? AND member=?").get(night, id) as any || null,
     /** the nights this member's agent moved in (newest first) */
     nights: (id: string): number[] => (q("SELECT DISTINCT night FROM agent_battle_moves WHERE member=? ORDER BY night DESC LIMIT 400").all(id) as any[]).map(r => r.night),
+    /** the newest agent battles over all members (night, member, moves), newest first: the homepage live strip */
+    recent: (limit = 6): { night: number; member: string; agent: string; n: number }[] => q("SELECT night, member, MAX(agent) agent, COUNT(*) n, MAX(at) last FROM agent_battle_moves GROUP BY night, member ORDER BY night DESC, last DESC LIMIT ?").all(limit) as any[],
     /** counts only, for the Lead: members on, nights, moves (last `days` nights from `night`) */
     counts: (night: number, days = 7) => ({
       assigned: (q("SELECT COUNT(*) n FROM agent_battle_assign WHERE on_=1").get() as any).n as number,
