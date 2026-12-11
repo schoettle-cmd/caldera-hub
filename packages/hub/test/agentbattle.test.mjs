@@ -97,6 +97,12 @@ test("agent battles: flag and allowlist, assign, the agent's turn with the same 
     hub.erase("a"); assert.equal(hub.agentBattles.store.nights("a").length, 0); assert.equal(hub.agentBattles.store.allowed("a"), false);
     // AGENT_BATTLES=1 opens it to everyone
     process.env.AGENT_BATTLES = "1"; assert.ok(hub.me("b").agent);
+    // flag on: a member not on the allowlist starts a battle (cal-product-battles-open-v1)
+    assert.equal(hub.agentBattles.store.allowed("b"), false);
+    clock.t = B.battleAt(SW + 2) + 12 * 3600_000; for (const fn of ticks) await fn();
+    r = await call("/v1/world/battle/agent", { who: "b", body: { on: true } }); assert.equal(r.status, 200, JSON.stringify(r.body)); assert.equal(r.body.agent.on, 1);
+    r = await call("/v1/agent/battle", { method: "GET", tok: "tok-b" }); assert.equal(r.status, 200, JSON.stringify(r.body)); assert.equal(r.body.agent, "Codex");
+    r = await call("/v1/agent/battle/move", { tok: "tok-b", body: { order: "tur" } }); assert.equal(r.status, 200, JSON.stringify(r.body)); assert.equal(r.body.state.order, "tur");
   } finally { console.log = log; delete process.env.AGENT_BATTLES; }
 });
 
