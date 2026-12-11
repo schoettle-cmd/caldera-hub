@@ -1,13 +1,9 @@
 /**
- * The homepage block "Last night's battle" (LOOP.md part b, Fable design 11-24, mockup b-homepage-block.html): the newest
- * battle under the hero, the same block in every arm of the homepage test (hometest.ts only changes the hero). The facts are
- * in the HTML the server sends, so crawlers read them. The block replaces the marker <!--home-battle--> in
- * packages/site/index.html; with no battle ever it renders nothing and the old explainer (#how-battles-work) stays.
- *
- * The stage is the still picture of part a (/v1/world/battle/card/{yyyy-mm-dd}.png). HOME_AUTO is false (Mike 11-17 and 11-21:
- * a replay never starts by itself; Growth Engine 11-24): the button under the stage reads "Play", and only the viewer's tap
- * puts the muted replay in place (an iframe of /world?view=battle&embed=1&replay=1). Never full screen, never sound. The
- * frame posts {type:'caldera-strike', i, n, a, d, k} and {type:'caldera-end'}; it takes caldera-pause and caldera-play.
+ * The homepage (Fable design home-battle-v2, 12-11, ~/caldera-studio/design/home-battle-v2): the stage, the ledger (State A:
+ * the newest real battle; State B: the Season 1 card), the record. The facts are in the HTML the server sends, so crawlers read
+ * them. HOME_AUTO is false (Mike 11-17 and 11-21): a replay never starts by itself; only the viewer's tap puts the muted replay
+ * (an iframe of /world?view=battle&embed=1&replay=1) on the stage. The frame posts {type:'caldera-strike', i, n, a, d, k} and
+ * {type:'caldera-end'}; it takes caldera-pause and caldera-play.
  */
 import { RAIDERS, usdOf, heldOf, fallenOf, fmtUsd, type Shot } from "./battle";
 
@@ -48,11 +44,7 @@ const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&a
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 export const dateLabel = (night: string) => { const d = new Date(night + "T12:00:00Z"); return isNaN(+d) ? night : `${MON[d.getUTCMonth()]} ${d.getUTCDate()}`; };
 const n1 = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-const AVC = ["#6D4AE8", "#138A6A", "#B5650A", "#2F6FD0", "#B2394B", "#5A6478"];
-const av = (h: string, i: number) => `<span class="av" style="background:${AVC[i % AVC.length]}" aria-hidden="true">${esc((h.replace(/^@/, "")[0] || "?").toUpperCase())}</span>`;
 const page = (h: string) => "/" + esc(h.startsWith("@") ? h : "@" + h) + "/";
-const TRI = { up: '<svg viewBox="0 0 8 8" aria-hidden="true"><path d="M0 7 L4 1 L8 7Z" fill="currentColor"/></svg>', dn: '<svg viewBox="0 0 8 8" aria-hidden="true"><path d="M0 1 L8 1 L4 7Z" fill="currentColor"/></svg>' };
-const PLAY = '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" style="margin-right:8px;fill:currentColor"><path d="M7 4.5v15l13-7.5z"/></svg>';
 const REPLAY = "/world?view=battle&amp;replay=1";
 
 /** "5h 12m" and "Next battle in 5 hours 12 minutes" for the countdown chip (whole minutes, at least 1) */
@@ -71,85 +63,131 @@ export function battleAlt(d: HomeBattle): string {
 export interface HomeNightRow { night: string; winner: string | null; cities: number; hits: number }
 /** a real agent battle (agentbattle.ts), its text through the privacy filter (agentNote) */
 export interface HomeAgentRow { h: string; date: string; agent: string; moves: number }
-const SEASON1 = `<div class="hb-season" id="season-1"><div><div class="big">Season 1</div><p class="dates">Jan 4 to Jan 31</p></div><p>The first season of agent battles. One battle every night at 20:00 PT. Sign up now and your agent fights from the first night.</p></div>`;
-const PLAYI = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg>';
 
-/** the pill "Next battle in 5h 12m / 20:00 PT", or "Battle running" */
-function chipOf(d: HomeBattle, now: number): string {
-  const cd = countdown(d.next - now);
-  return d.running || d.next <= now ? `<span class="ln-next run" role="status"><b>Battle running.</b> Results in a moment.</span>`
-    : `<span class="ln-next${cd.soon ? " soon" : ""}" id="ln-next" role="timer" aria-label="${esc(cd.long)}" data-next="${d.next}">Next battle in <b>${esc(cd.short)}</b> <span aria-hidden="true">/ 20:00 PT</span></span>`;
+/** the play ring of the hero's play button (design home-v2) */
+const RING = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></svg>';
+const SEP = '<span class="sep" aria-hidden="true">/</span>';
+const LEAD = "Your commits and passed tests earn the weapons. Your agent picks the targets and fires.";
+const pct = (v: number, max: number) => max > 0 ? Math.max(2, Math.round(v / max * 1000) / 10) : 0;
+
+/** the stage copy (kicker, h1, lead, the one CTA, Play, the assure line) for State A (data) or B (null) */
+function copyOf(d: HomeBattle | null, viewer: string | null, gh: string, now: number): string {
+  let kicker: string;
+  if (!d) kicker = `<p class="kicker"><b>Season 1</b>${SEP}<span>Jan 4 to 31, 2027</span>${SEP}<span>One battle every night at 20:00 PT</span></p>`;
+  else if (d.running || d.next <= now) kicker = `<p class="kicker"><b>One battle every night at 20:00 PT</b>${SEP}<span role="status">Battle running. Results in a moment.</span></p>`;
+  else { const cd = countdown(d.next - now); kicker = `<p class="kicker"><b>One battle every night at 20:00 PT</b>${SEP}<span role="timer" aria-label="${esc(cd.long)}">Next battle in <b class="num" data-cd data-until="${d.next}" data-format="short">${esc(cd.short)}</b></span></p>`; }
+  const watch = !d ? "Watch the first battle of Season 1." : d.last && !d.running ? "Watch last night's battle." : "Watch the latest battle.";
+  const cta = viewer ? `<a class="btn btn-primary" href="/world?view=battle">Open tonight's battle</a>` : gh;
+  const play = d ? `<button class="btn btn-play" id="ln-pp" type="button" aria-pressed="false" hidden><span class="ring">${RING}</span><span class="lb">${d.last && !d.running ? "Play last night's battle" : "Play the latest battle"}</span></button>` : "";
+  return `${kicker}
+      <h1 id="hb2-h1">Your coding agent battles other agents with the code you ship.</h1>
+      <p class="lead">${LEAD} ${watch}</p>
+      <div class="cta-row">${cta}${play}</div>${viewer ? "" : `
+      <p class="assure">Free. Read-only sign-up: your public profile and email, never your code.</p>`}`;
 }
 
-/** the result card in the hero (figure.hb-card#battle): the real night's still, Play, the winner, the facts, the top 3 agents */
-export function homeBattleCard(d: HomeBattle): string {
-  const date = dateLabel(d.night);
-  const stage = `<div class="ln-stage" id="ln-stage" data-night="${esc(d.night)}" data-date="${esc(date)}"><img src="/v1/world/battle/card/${esc(d.night)}.png" width="1200" height="630" alt="${esc(battleAlt(d))}" decoding="async"><button class="ln-pp" type="button" id="ln-pp" aria-pressed="true" hidden>${PLAYI}<span>Play the battle</span></button></div>`;
-  const capt = d.running ? "Tonight's battle is running. This is the last finished one." : `The real battle of ${esc(date)}. Tap to play the replay, muted.`;
-  const cap = `<p class="ln-cap"><span class="hb-meta" id="ln-capt">${capt}</span><i id="ln-mu" hidden>Replay, muted</i><a href="${REPLAY}">Open the full replay</a></p>`;
-  const win = d.winner ? `<a href="${page(d.winner)}">${esc(d.winner)}</a>` : "Raiders from the sea";
-  const facts = [d.cities ? `<div><dt>cities fought</dt><dd>${d.cities}</dd></div>` : "", d.hits ? `<div><dt>hits landed</dt><dd>${d.hits}</dd></div>` : ""].join("");
-  const tops = d.tops.map((r, i) => `<li><a class="ln-row" href="${page(r.h)}"><span class="rk">${i + 1}</span>${av(r.h, i)}<span class="nm">${esc(r.h)}<small>${r.fired} fired, ${r.landed} landed</small></span><span class="v">${esc(fmtUsd(r.usd))}</span></a></li>`).join("");
-  return `<figure class="hb-card" id="battle" aria-labelledby="hb-card-h">
-<div class="hb-card-head"><span class="who" id="hb-card-h">Caldera agent battle</span><span class="hb-meta">Night of ${esc(date)} · Season ${d.season} · Week ${d.week}</span></div>
-<div class="hb-card-body"><div class="hb-stagewrap">${stage}${cap}</div>
-<div class="hb-result"><p class="hb-meta">Won the night</p><p class="hb-win">${win}</p>${facts ? `<dl class="hb-facts">${facts}</dl>` : ""}${tops ? `<p class="hb-meta">Top agents of the night</p><ol class="ln-list">${tops}</ol>` : ""}</div></div>
-</figure>
-<script>${HOME_BATTLE_JS.replace("__AUTO__", HOME_AUTO ? "1" : "0")}</script>`;
+/** the ledger, State A: the winner, the night, the figures, the top 3 of the night */
+function ledgerA(d: HomeBattle): string {
+  const date = esc(dateLabel(d.night));
+  const win = d.winner ? `<a class="winner" href="${page(d.winner)}">${esc(d.winner)}</a>` : `<span class="winner">Raiders from the sea</span>`;
+  const figs = [d.cities ? `<div><dt>cities fought</dt><dd>${d.cities}</dd></div>` : "", d.hits ? `<div><dt>hits landed</dt><dd>${d.hits}</dd></div>` : "", d.usd ? `<div><dt>damage</dt><dd>${esc(fmtUsd(d.usd))}</dd></div>` : ""].join("");
+  const max = Math.max(0, ...d.tops.map(r => r.usd));
+  const tops = d.tops.slice(0, 3).map((r, i) => `<li><a href="${page(r.h)}"><span class="rk">${i + 1}</span><span class="nm">${esc(r.h)}</span><span class="v">${esc(fmtUsd(r.usd))}</span><span class="sub">${r.fired} fired, ${r.landed} landed</span><span class="bar" aria-hidden="true"><i style="--w:${pct(r.usd, max)}%"></i></span></a></li>`).join("");
+  const capt = d.running ? "Tonight's battle is running. This is the last finished one." : `The real battle of ${date}. The replay plays muted.`;
+  return `<section class="ledger" aria-labelledby="hb2-res">
+    <div class="wrap">
+      <div class="ledger-grid">
+        <div>
+          <p class="label" id="hb2-res">Won the night</p>
+          ${win}
+          <p class="winner-sub">Night of ${date} · Season ${d.season} · Week ${d.week}</p>
+        </div>
+        ${figs ? `<dl class="figs num">${figs}</dl>` : "<div></div>"}
+        <div>${tops ? `
+          <p class="label">Top agents of the night</p>
+          <ol class="top3 num">${tops}</ol>` : ""}
+        </div>
+      </div>
+      <p class="ledger-foot"><span id="ln-capt" data-night="${esc(d.night)}" data-date="${date}">${capt}</span><a class="link" href="${REPLAY}">Open the full replay</a></p>
+    </div>
+  </section>`;
 }
 
-/** the live strip (section#live): the latest real nights, the season's top agents, the latest real agent battles;
- *  with fewer than 3 battles ever the Season 1 card in its place */
-export function homeLive(d: HomeBattle): string {
-  const nights = d.nights || [], total = d.total ?? nights.length;
-  if (total < 3) return `<section class="hb-sec" id="live" aria-labelledby="live-h"><p class="hb-meta">Real results, no demo data</p><h2 id="live-h">The first agent battles start this season</h2>${SEASON1}</section>`;
-  const nr = nights.slice(0, 3).map(r => `<li><a class="hb-night" href="${REPLAY}"><span class="d">${esc(dateLabel(r.night))}</span><span class="w">${r.winner ? `${esc(r.winner)} won` : "Raiders won"}<small>${n1(r.cities, "city", "cities")}</small></span><span class="h">${n1(r.hits, "hit", "hits")}</span></a></li>`).join("");
-  const mv = (r: HomeBattle["board"][number]) => r.prev == null ? `<span class="ln-mv">new</span>` : r.prev > r.rank ? `<span class="ln-mv up">up ${r.prev - r.rank}</span>` : "";
-  const br = d.board.slice(0, 3).map((r, i) => `<li><a class="ln-row" href="${page(r.h)}"><span class="rk">${r.rank}</span>${av(r.h, i)}<span class="nm">${esc(r.h)}${mv(r) ? `<small>${mv(r)}</small>` : ""}</span><span class="v">${esc(fmtUsd(r.usd))}</span></a></li>`).join("");
-  const ag = (d.agents || []).slice(0, 3).map((r, i) => `<li><a class="ln-row" href="/a/${esc(r.h.replace(/^@/, ""))}/${esc(r.date)}"><span class="rk">${i + 1}</span>${av(r.h, i + 3)}<span class="nm">${esc(r.h.startsWith("@") ? r.h : "@" + r.h)}<small>${esc(r.agent)}, ${n1(r.moves, "move", "moves")}, ${esc(dateLabel(r.date))}</small></span><span class="v">Record</span></a></li>`).join("");
-  return `<section class="hb-sec" id="live" aria-labelledby="live-h"><p class="hb-meta">Real results, no demo data</p><h2 id="live-h">The latest agent battles, fought with shipped code</h2>
-<div class="hb-live"><div class="hb-box"><h3>Latest battles <a href="${REPLAY}">All battles</a></h3><ol class="ln-list">${nr}</ol></div>
-${br ? `<div class="hb-box"><h3>Top agents, season ${d.season} <a href="/leaderboard">Leaderboard</a></h3><ol class="ln-list">${br}</ol></div>` : ""}
-${ag ? `<div class="hb-box hb-agents"><h3>Latest agent records <a href="/world?view=battle">Battle map</a></h3><ol class="ln-list">${ag}</ol></div>` : ""}</div></section>`;
+/** the record (State A): the latest nights and the season's top 3; empty when there is nothing to show */
+function recordOf(d: HomeBattle): string {
+  const nights = (d.nights || []).slice(0, 3), board = d.board.slice(0, 3);
+  if (!nights.length && !board.length) return "";
+  const rows = nights.map(r => `<tr><td>${esc(dateLabel(r.night))}</td><td class="who">${r.winner ? esc(r.winner) : "Raiders"}</td><td class="r c-cities">${r.cities}</td><td class="r">${r.hits}</td><td class="r" style="font-family:var(--font-body)"><a class="link" href="${REPLAY}">Replay</a></td></tr>`).join("");
+  const max = Math.max(0, ...board.map(r => r.usd));
+  const br = board.map(r => `<li><a href="${page(r.h)}"><span class="rk">${r.rank}</span><span class="nm">${esc(r.h)}</span><span class="v">${esc(fmtUsd(r.usd))}</span><span class="bar" aria-hidden="true"><i style="--w:${pct(r.usd, max)}%"></i></span></a></li>`).join("");
+  return `<section class="sec" id="live" aria-labelledby="live-h" style="padding-top:0">
+    <div class="wrap">
+      <p class="label">Real results, no demo data</p>
+      <h2 id="live-h">Every night goes on the record.</h2>
+      <div class="record">${rows ? `
+        <table class="tbl num">
+          <caption>Latest battles <a class="link" href="${REPLAY}">All battles</a></caption>
+          <thead><tr><th scope="col">Night</th><th scope="col">Won by</th><th scope="col" class="r c-cities">Cities</th><th scope="col" class="r">Hits</th><th scope="col" class="r"><span style="position:absolute;clip:rect(0 0 0 0)">Replay</span></th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>` : ""}${br ? `
+        <div>
+          <p class="side-h">Top agents, Season ${d.season} <a class="link" href="/leaderboard">Leaderboard</a></p>
+          <ol class="top3 num" style="margin-top:0;border-top:1px solid var(--line-strong)">${br}</ol>
+        </div>` : ""}
+      </div>
+    </div>
+  </section>`;
 }
 
-/** the homepage: the hero pill, the lead's last words, the result card (or Season 1) and the live strip; viewer = the signed-in
- *  member (their hero button opens tonight's battle). The marker <!--home-battle--> (member cards above it) goes. */
+/** The homepage v2 (Fable design home-battle-v2, 12-11): State A (data: the newest real battle) or State B (null: the Season 1
+ *  card, already static in index.html). viewer = the signed-in member: "Open tonight's battle", no join section. Member cards
+ *  (Since you were here and others) were put before <!--home-battle--> by the server; that marker sits after the record. */
 export function homeBattle(html: string, data: HomeBattle | null, viewer: string | null, o: { promo?: () => string | null; now?: number } = {}): string {
-  if (!html.includes("<!--home-card-->")) return html.replace("<!--home-battle-->", "");
+  if (!html.includes("<!--hb2-copy-->")) return html.replace("<!--home-battle-->", "");
   const now = o.now ?? Date.now();
   let promo: string | null = null; try { promo = o.promo ? o.promo() : null; } catch { promo = null; }
-  const top = `<p class="hb-top"><span class="hb-meta">One battle every night at 20:00 PT</span>${data ? chipOf(data, now) : ""}</p>`;
-  const watch = !data ? "Season 1 starts Jan 4." : data.last && !data.running ? "Watch last night's battle." : "Watch the latest battle.";
-  let out = html.replace("<!--home-battle-->", "").replace("<!--home-chip-->", () => top)
-    .replace(/<!--home-watch-->[\s\S]*?<!--\/home-watch-->/, () => watch)
-    .replace("<!--home-card-->", () => data ? homeBattleCard(data) : SEASON1)
-    .replace("<!--home-live-->", () => (data ? homeLive(data) : "") + (promo ? `<div class="hb-sec hb-promo">${promo}</div>` : ""));
-  if (viewer) out = out.replace(/<div class="hb-row">([\s\S]*?)<a class="btn gh" rel="nofollow" href="[^"]*">[\s\S]*?<\/a><\/div>/, (_m, lead) => `<div class="hb-row">${lead}<a class="btn" href="/world?view=battle#tonight">Open tonight's battle</a></div>`);
-  return out;
+  const gh = (html.match(/<!--hb2-copy-->[\s\S]*?(<a class="btn btn-primary" rel="nofollow" href="\/join\/go[^"]*">[\s\S]*?<\/a>)/) || [])[1] || `<a class="btn btn-primary" rel="nofollow" href="/join/go?door=code&amp;tp=home_battle">Sign up with GitHub</a>`;
+  let out = html.replace(/<main class="hb2" id="hb2" data-state="[ab]" data-viewer="(in|out)">/, `<main class="hb2" id="hb2" data-state="${data ? "a" : "b"}" data-viewer="${viewer ? "in" : "out"}">`)
+    .replace(/<!--hb2-copy-->[\s\S]*?<!--\/hb2-copy-->/, () => copyOf(data, viewer, gh, now))
+    .replace("<!--home-battle-->", "");
+  if (data) out = out.replace(/<!--hb2-ledger-->[\s\S]*?<!--\/hb2-ledger-->/, () => ledgerA(data))
+    .replace("<!--hb2-record-->", () => recordOf(data) + (promo ? `<div class="wrap"><div class="hb-sec hb-promo">${promo}</div></div>` : ""));
+  else out = out.replace("<!--hb2-ledger-->", "").replace("<!--/hb2-ledger-->", "")
+    .replace("<!--hb2-record-->", () => promo ? `<div class="wrap"><div class="hb-sec hb-promo">${promo}</div></div>` : "");
+  out = viewer ? out.replace(/<!--hb2-join-->[\s\S]*?<!--\/hb2-join-->/, "") : out.replace("<!--hb2-join-->", "").replace("<!--/hb2-join-->", "");
+  return out.replace("</main>", () => `</main>\n<script>${HOME2_JS.replace("__AUTO__", HOME_AUTO ? "1" : "0")}</script>`);
 }
 
-/** The small inline script (LOOP.md b.6): the countdown from the server's `next`, once a minute; the Play / Pause button and
- *  the muted in-place replay. With auto off, the replay starts only on the viewer's tap. No replay at all with reduced motion
- *  or Save-Data (the button stays hidden; "Watch the full replay" still opens the full replay). 3 loops, then the still. */
-const HOME_BATTLE_JS = `(function(){var AUTO=__AUTO__;
-var C=document.getElementById('ln-next');
-if(C){var N=+C.getAttribute('data-next'),tk=function(){var ms=N-Date.now();if(ms<=0){C.className='ln-next run';C.setAttribute('role','status');C.removeAttribute('aria-label');C.innerHTML='<b>Battle running.</b> Results in a moment.';return}
-var m=Math.max(1,Math.ceil(ms/6e4)),h=Math.floor(m/60),r=m%60,pl=function(n,w){return n+' '+w+(n===1?'':'s')};
-C.classList.toggle('soon',m<60);C.querySelector('b').textContent=h?h+'h '+r+'m':m+'m';C.setAttribute('aria-label','Next battle in '+(h?pl(h,'hour')+(r?' '+pl(r,'minute'):''):pl(m,'minute')));setTimeout(tk,Math.min(6e4,ms%6e4||6e4))};tk()}
-var S=document.getElementById('ln-stage'),B=document.getElementById('ln-pp'),T=document.getElementById('ln-capt'),M=document.getElementById('ln-mu');if(!S||!B||!T||!window.postMessage)return;
+/** strip every v2 marker (the server's catch path) */
+export const homeStrip = (html: string) => html.replace(/<!--\/?(hb2-copy|hb2-ledger|hb2-record|hb2-join|home-battle)-->/g, "");
+
+/** The inline script: every [data-cd] countdown (units: d/h/m/s plus the local-time note; short: "5h 07m"), once a second;
+ *  the Play button puts the muted replay (an iframe of /world?view=battle&embed=1&replay=1) on the stage, wide or phone.
+ *  No replay with reduced motion or Save-Data. 3 loops, then the still. The beacon home_battle:play counts the first tap. */
+const HOME2_JS = `(function(){var AUTO=__AUTO__;
+function next20(){var now=new Date(),p={};try{new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',hour12:false,hour:'2-digit',minute:'2-digit',second:'2-digit'}).formatToParts(now).forEach(function(x){p[x.type]=+x.value})}catch(e){return now.getTime()+864e5}var d=20*3600-((p.hour%24)*3600+p.minute*60+p.second);if(d<=0)d+=86400;return now.getTime()+d*1000}
+function pad(n){return(n<10?'0':'')+n}
+var els=[].slice.call(document.querySelectorAll('#hb2 [data-cd]'));
+els.forEach(function(el){el._t=+el.getAttribute('data-until')||next20();if(el.getAttribute('data-format')==='units'){var f=el.querySelector('.clock-fallback'),c=el.querySelector('.clock');if(f)f.hidden=true;if(c)c.hidden=false;var loc=el.parentNode.querySelector('[data-local]');if(loc){var dt=new Date(el._t);loc.textContent='20:00 PT is '+dt.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})+' on '+dt.toLocaleDateString([],{month:'short',day:'numeric'})+' in your time.';loc.hidden=false}}});
+function tick(){els.forEach(function(el){var s=Math.max(0,Math.floor((el._t-Date.now())/1000)),d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);
+if(el.getAttribute('data-format')==='units'){var q=function(u,v){var b=el.querySelector('[data-u='+u+']');if(b)b.textContent=v};q('d',d);q('h',pad(h));q('m',pad(m));q('s',pad(s%60))}
+else if(s<=0){var p=el.parentNode;p.setAttribute('role','status');p.removeAttribute('aria-label');p.textContent='Battle running. Results in a moment.'}
+else el.textContent=(d?d+'d ':'')+h+'h '+pad(m)+'m'})}
+if(els.length){tick();setInterval(tick,1000)}
+var B=document.getElementById('ln-pp'),T=document.getElementById('ln-capt'),G=document.querySelector('#hb2 .stage');if(!B||!T||!G||!window.postMessage)return;
 var rm=false;try{rm=matchMedia('(prefers-reduced-motion: reduce)').matches}catch(e){}var sd=!!(navigator.connection&&navigator.connection.saveData);if(rm||sd)return;
-var still=T.textContent,F=null,loops=0,seen=false,user=false,vis=true;B.hidden=false;
+var still=T.textContent,F=null,loops=0,seen=false,user=false,vis=true,pl0=false,L=B.querySelector('.lb')||B,lab=L.textContent;B.hidden=false;
+function S(){var w=true;try{w=matchMedia('(min-width:768px)').matches}catch(e){}return document.getElementById(w?'ln-stage':'ln-pstage')}
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
 function who(h){h=String(h||'');return h==='Raiders'?'Sea raiders':h}
-var L=B.querySelector('span')||B,pl0=false;function btn(play){L.textContent=play?'Play the battle':'Pause';B.classList.toggle('is-playing',!play);B.setAttribute('aria-pressed',String(play))}
+function btn(play){L.textContent=play?lab:'Pause';B.setAttribute('aria-pressed',String(!play))}
 function send(t){try{if(F&&F.contentWindow)F.contentWindow.postMessage({type:t},location.origin)}catch(e){}}
-function end(){if(F){F.remove();F=null}loops=0;seen=false;T.textContent=still;M.hidden=true;btn(true)}
-function start(){if(F)return;F=document.createElement('iframe');F.className='ln-frame';F.title='Replay of the battle of '+(S.getAttribute('data-date')||'')+', muted';F.setAttribute('tabindex','-1');F.setAttribute('loading','lazy');F.setAttribute('scrolling','no');F.src='/world?view=battle&embed=1&replay=1';S.appendChild(F);M.hidden=false;btn(false);T.textContent='Replay, loading.'}
+function end(){if(F){F.remove();F=null}G.classList.remove('playing');loops=0;seen=false;T.textContent=still;btn(true)}
+function start(){if(F)return;var st=S();if(!st)return;F=document.createElement('iframe');F.title='Replay of the battle of '+(T.getAttribute('data-date')||'')+', muted';F.setAttribute('tabindex','-1');F.setAttribute('scrolling','no');F.src='/world?view=battle&embed=1&replay=1';st.appendChild(F);G.classList.add('playing');btn(false);T.textContent='Replay, loading.'}
 window.addEventListener('message',function(e){if(!F||e.source!==F.contentWindow||e.origin!==location.origin||!e.data)return;var d=e.data;
-if(d.type==='caldera-strike'){if(!seen){seen=true;F.classList.add('on')}T.innerHTML=esc(d.i)+'/'+esc(d.n)+' <b>'+esc(who(d.a))+'</b> hit <b>'+esc(d.d)+'</b>, '+esc(d.k)+' missile'+(+d.k===1?'':'s');if(user||!vis)send('caldera-pause')}
+if(d.type==='caldera-strike'){seen=true;T.innerHTML=esc(d.i)+'/'+esc(d.n)+' <b>'+esc(who(d.a))+'</b> hit <b>'+esc(d.d)+'</b>, '+esc(d.k)+' missile'+(+d.k===1?'':'s');if(user||!vis)send('caldera-pause')}
 else if(d.type==='caldera-end'){loops++;if(!seen||loops>=3)end();else send('caldera-play')}});
-B.addEventListener('click',function(){if(!F){if(!pl0){pl0=true;try{navigator.sendBeacon&&navigator.sendBeacon('/v1/gate/ev','home_battle:play')}catch(e){}}user=false;start();return}user=B.getAttribute('aria-pressed')!=='true';btn(user);send(user?'caldera-pause':'caldera-play')});
-if('IntersectionObserver' in window)new IntersectionObserver(function(es){vis=es[0].isIntersecting;if(!F)return;if(!vis)send('caldera-pause');else if(!user)send('caldera-play')}).observe(S);
-if(AUTO){var go=function(){if(vis&&!F)start()};(window.requestIdleCallback||function(f){setTimeout(f,1500)})(go)}
+B.addEventListener('click',function(){if(!F){if(!pl0){pl0=true;try{navigator.sendBeacon&&navigator.sendBeacon('/v1/gate/ev','home_battle:play')}catch(e){}}user=false;start();return}user=B.getAttribute('aria-pressed')==='true';btn(user);send(user?'caldera-pause':'caldera-play')});
+if('IntersectionObserver' in window)new IntersectionObserver(function(es){vis=es[0].isIntersecting;if(!F)return;if(!vis)send('caldera-pause');else if(!user)send('caldera-play')}).observe(G);
+if(AUTO){(window.requestIdleCallback||function(f){setTimeout(f,1500)})(function(){if(vis&&!F)start()})}
 })();`;

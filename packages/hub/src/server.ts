@@ -89,7 +89,7 @@ import { privateModes, scrubPrivateLive } from "./privatemode";
 import { profileMeta } from "./seometa";
 import { agencySuper } from "./agencysuper";
 import { tie, fleetOffer, worldOffer } from "./tie";
-import { homeBattle } from "./homebattle";
+import { homeBattle, homeStrip } from "./homebattle";
 import { orpheusTie } from "./orpheustie";
 import { FLEET_TOKENS, FLEET_LINK_CSS, fleetAgents, fleetProfile, fleetSettingsRow, FLEET_SETTINGS_CSS, FLEET_SETTINGS_JS, orphLevel } from "./fleet";
 import { refCounter, refParam } from "./refcount";
@@ -2767,8 +2767,8 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
                 FUNNEL.track(req, "card_shown", "home");
               }
             } } catch (e: any) { console.error("orpheus card", e?.message); } }
-          if ((pn === "/" || pn === "/index.html") && out.includes("<!--home-card-->")) { FUNNEL.track(req, "cal_home_battle_v1_view", ""); } if ((pn === "/" || pn === "/index.html") && out.includes("<!--home-battle-->")) out = homeBattle(out, BATTLE ? BATTLE.home() : null, memberOf(req), { promo: () => POINTS ? POINTS.promoCard("home", pointsViewer(req)) || null : null });
-        } catch (e: any) { console.error("home battle", e?.message); out = out.replace("<!--home-battle-->", ""); }
+          if ((pn === "/" || pn === "/index.html") && out.includes("<!--hb2-copy-->")) { FUNNEL.track(req, "cal_home_battle_v1_view", "v=2"); } if ((pn === "/" || pn === "/index.html") && out.includes("<!--home-battle-->")) out = homeBattle(out, BATTLE ? BATTLE.home() : null, memberOf(req), { promo: () => POINTS ? POINTS.promoCard("home", pointsViewer(req)) || null : null });
+        } catch (e: any) { console.error("home battle", e?.message); out = homeStrip(out); }
         try { const gk = gateKindFor(req); if (gk && res.statusCode < 300 && !(held && held[0] >= 300)) out = out.replace(/<\/body>(?![\s\S]*<\/body>)/i, () => gateScript({ hub: PUB(), kind: gk }) + "</body>"); } catch { /* never break a page */ }
         chunk = out;
       }

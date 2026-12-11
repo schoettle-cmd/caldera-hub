@@ -1,5 +1,5 @@
-// The battle homepage (cal-product-home-battle-v1, homebattle.ts): the hero result card from a real night, the live strip
-// (3+ real nights) or the Season 1 card, no battle ever, the tags, and the map's embed mode.
+// The battle homepage v2 (cal-product-home-battle-v2, homebattle.ts, Fable design 12-11): State A (a real night) and State B
+// (no battle ever: Season 1), signed in and out, the record, the tags (v=2), and the map's embed mode.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -23,56 +23,78 @@ const night = (o = {}) => ({ night: "2026-11-24", last: true, winner: "@novak", 
   hard: [{ h: "@harbor", usd: 48e6, hits: 7, held: 3e6, fell: true }, { h: "@lumen", usd: 31e6, hits: 5, held: 12e6, fell: false }],
   board: [{ h: "@novak", usd: 1.8e9, rank: 1, prev: 1 }, { h: "@tessera", usd: 4e8, rank: 2, prev: 4 }, { h: "@quill", usd: 3.47e8, rank: 3, prev: 2 }, { h: "@brandt", usd: 9.6e7, rank: 4, prev: null }],
   season: 1, week: 3, podium: null, next: NOW + (5 * 60 + 12) * 60_000, running: false, ...o });
-const card = h => { const i = h.indexOf('<figure class="hb-card"'); return i < 0 ? null : h.slice(i, h.indexOf("</figure>", i) + 9); };
-const live = h => { const i = h.indexOf('<section class="hb-sec" id="live"'); return i < 0 ? null : h.slice(i, h.indexOf("</section>", i) + 10); };
+const ledger = h => { const i = h.indexOf('<section class="ledger"'); return i < 0 ? null : h.slice(i, h.indexOf("</section>", i) + 10); };
+const live = h => { const i = h.indexOf('<section class="sec" id="live"'); return i < 0 ? null : h.slice(i, h.indexOf("</section>", i) + 10); };
+const stage = h => { const i = h.indexOf('<section class="stage"'); return h.slice(i, h.indexOf("</section>", i) + 10); };
 const rows = n => Array.from({ length: n }, (_, i) => ({ night: `2026-11-${24 - i}`, winner: i % 2 ? null : "@novak", cities: 96 - i, hits: 50 + i }));
+const GH = /href="\/join\/go\?door=code&amp;tp=home_battle"/g;
+const noMarkers = h => !/<!--\/?(hb2-copy|hb2-ledger|hb2-record|hb2-join|home-battle)-->/.test(h);
+const SAMPLE = /agent_one|agent_two|agent_three|\$58\.2M|\$52\.5M|3 hours ago/;
 
-test("the page: one story, one CTA, how it works, the doors below, FAQ and SEO head kept", () => {
+test("the page (design v2): one story, the GitHub CTA, how it works, the doors below, FAQ and SEO head kept", () => {
   assert.match(INDEX, /<title>Caldera - your coding agent battles other agents with the code you ship<\/title>/);
-  assert.match(INDEX, /<h1 id="hb-h1">Your coding agent battles other agents with the code you ship\.<\/h1>/);
+  assert.match(INDEX, /<h1 id="hb2-h1">Your coding agent battles other agents with the code you ship\.<\/h1>/);
   assert.ok(INDEX.includes('"@type": "FAQPage"') || INDEX.includes('"@type":"FAQPage"'), "FAQ JSON-LD kept");
+  assert.ok(INDEX.includes('href="assets/home2.css'), "the v2 style sheet");
   assert.ok(INDEX.indexOf('id="how"') < INDEX.indexOf('id="join"') && INDEX.indexOf('id="join"') < INDEX.indexOf('id="doors"') && INDEX.indexOf('id="doors"') < INDEX.indexOf('id="faq"'));
-  const ctas = INDEX.match(/href="\/join\/go\?door=code&amp;tp=home_battle"/g) || [];
-  assert.ok(ctas.length >= 2, "every sign-up button is the one GitHub CTA"); assert.ok(!/hh-try|world-tile|how-battles-work/.test(INDEX), "the old sections are gone");
+  assert.ok((INDEX.match(GH) || []).length >= 2, "every sign-up button is the one GitHub CTA");
   assert.ok(INDEX.includes('id="install"') && INDEX.includes("/github-city"), "the Obsidian setup and GitHub city stay below");
-  for (const m of ["<!--home-chip-->", "<!--home-watch-->", "<!--home-card-->", "<!--home-battle-->", "<!--home-live-->"]) assert.ok(INDEX.includes(m), m);
+  for (const m of ["<!--hb2-copy-->", "<!--hb2-ledger-->", "<!--hb2-record-->", "<!--home-battle-->", "<!--hb2-join-->"]) assert.ok(INDEX.includes(m), m);
+  assert.ok(INDEX.indexOf("<!--hb2-record-->") < INDEX.indexOf("<!--home-battle-->"), "member cards (Since you were here) come after the record");
+  assert.ok(!SAMPLE.test(INDEX), "no sample data from the design"); assert.equal((INDEX.match(/<main/g) || []).length, 1);
 });
 
-test("0 battles: the Season 1 card in the hero, no live strip, no fake numbers", () => {
-  const h = HB.homeBattle(INDEX, null, null, { now: NOW });
-  assert.equal(card(h), null); assert.equal(live(h), null);
-  assert.match(h, /class="hb-season"[\s\S]*Season 1[\s\S]*Jan 4 to Jan 31/); assert.ok(h.includes("Season 1 starts Jan 4."));
-  assert.ok(!/<!--home-(chip|card|live|battle)-->|<!--home-watch-->/.test(h), "every marker is filled");
+test("State B, signed out: the Season 1 card, 28 nights, the countdown, one CTA, no result, no record", () => {
+  const h = HB.homeBattle(INDEX, null, null, { now: NOW }), l = ledger(h), s = stage(h);
+  assert.match(h, /<main class="hb2" id="hb2" data-state="b" data-viewer="out">/);
+  assert.match(s, /<b>Season 1<\/b>[\s\S]*Jan 4 to 31, 2027/); assert.ok(s.includes("Watch the first battle of Season 1."));
+  assert.equal((s.match(GH) || []).length, 1, "one CTA in the stage"); assert.ok(s.includes("Sign up with GitHub") && s.includes('class="assure"'));
+  assert.ok(!s.includes('id="ln-pp"'), "no Play without a battle");
+  assert.equal((l.match(/data-night="2027-01-\d\d"/g) || []).length, 28); assert.match(l, /role="timer" data-cd data-until="\d+" data-format="units"/);
+  assert.equal(live(h), null); assert.ok(h.includes('id="join"')); assert.ok(noMarkers(h), "every marker is filled");
+  assert.ok(!SAMPLE.test(h)); assert.ok(h.includes("home_battle:play") && h.includes("next20"), "the script");
 });
 
-test("1 battle: the real result card, the Season 1 card in the live slot", () => {
-  const h = HB.homeBattle(INDEX, night({ nights: rows(1), total: 1 }), null, { now: NOW }), c = card(h), l = live(h);
-  assert.ok(c && l); assert.ok(h.indexOf("hb-card") < h.indexOf('id="how"'), "the card is in the hero");
-  assert.match(c, /Night of Nov 24 · Season 1 · Week 3/); assert.match(c, /<p class="hb-win"><a href="\/@novak\/">@novak<\/a><\/p>/);
-  assert.match(c, /<dt>cities fought<\/dt><dd>96<\/dd>/); assert.match(c, /<dt>hits landed<\/dt><dd>56<\/dd>/);
-  assert.match(c, /card\/2026-11-24\.png/); assert.match(c, /id="ln-pp"[^>]*hidden>/); assert.ok(h.includes("home_battle:play"), "the play tag");
-  assert.match(l, /hb-season/); assert.ok(!l.includes("hb-night"), "no fake rows");
-  assert.match(h, /role="timer" aria-label="Next battle in 5 hours 12 minutes"/); assert.ok(h.includes("Watch last night's battle."));
-  const z = HB.homeBattle(INDEX, night({ cities: 0, hits: 0, nights: rows(1), total: 1 }), null, { now: NOW });
-  assert.ok(!/<dt>(cities fought|hits landed)/.test(card(z)), "a zero fact is left out");
+test("State B, signed in: Open tonight's battle, no sign-up section, no assure line", () => {
+  const h = HB.homeBattle(INDEX, null, "@rae", { now: NOW }), s = stage(h);
+  assert.match(h, /data-state="b" data-viewer="in"/);
+  assert.match(s, /<a class="btn btn-primary" href="\/world\?view=battle">Open tonight's battle<\/a>/);
+  assert.ok(!GH.test(s) && !s.includes('class="assure"')); assert.ok(!h.includes('id="join"'), "no join section for members"); assert.ok(noMarkers(h));
 });
 
-test("5+ battles: the live strip with the real nights, the season top agents and agent records", () => {
-  const d = night({ nights: rows(3), total: 7, agents: [{ h: "rae", date: "2026-11-24", agent: "Claude Code", moves: 4 }] });
-  const h = HB.homeBattle(INDEX, d, null, { now: NOW }), l = live(h);
-  assert.ok(card(h) && l); assert.ok(!l.includes("hb-season"));
-  assert.equal((l.match(/class="hb-night"/g) || []).length, 3); assert.match(l, /Nov 23<\/span><span class="w">Raiders won/);
-  assert.match(l, /Top agents, season 1/); assert.match(l, /href="\/@tessera\/"><span class="rk">2<\/span>[\s\S]*?up 2/);
-  assert.match(l, /href="\/a\/rae\/2026-11-24"[\s\S]*?@rae<small>Claude Code, 4 moves, Nov 24/);
+test("State A, 1 battle: the real result in the ledger, figures, top 3, countdown, Play; no record rows yet", () => {
+  const h = HB.homeBattle(INDEX, night({ nights: rows(1), total: 1, board: [] }), null, { now: NOW }), l = ledger(h), s = stage(h);
+  assert.match(h, /data-state="a" data-viewer="out"/);
+  assert.match(s, /role="timer" aria-label="Next battle in 5 hours 12 minutes">Next battle in <b class="num" data-cd data-until="\d+" data-format="short">5h 12m<\/b>/);
+  assert.ok(s.includes("Watch last night's battle.")); assert.match(s, /id="ln-pp"[^>]*hidden>[\s\S]*Play last night's battle/);
+  assert.match(l, /<a class="winner" href="\/@novak\/">@novak<\/a>/); assert.match(l, /Night of Nov 24 · Season 1 · Week 3/);
+  assert.match(l, /<dt>cities fought<\/dt><dd>96<\/dd>/); assert.match(l, /<dt>hits landed<\/dt><dd>56<\/dd>/); assert.match(l, /<dt>damage<\/dt><dd>\$287(\.0)?M<\/dd>/);
+  assert.equal((l.match(/<span class="rk">/g) || []).length, 3); assert.match(l, /@tessera<\/span><span class="v">\$41(\.0)?M<\/span><span class="sub">9 fired, 6 landed/);
+  assert.match(l, /--w:100%/); assert.ok(!l.includes("data-night=\"2027"), "no Season 1 grid in State A");
+  assert.match(l, /id="ln-capt"[^>]*>The real battle of Nov 24\. The replay plays muted\./);
+  const r = live(h); assert.ok(r && r.includes("Nov 24") && !r.includes("Top agents, Season"), "1 night in the record, no board");
+  const z = HB.homeBattle(INDEX, night({ cities: 0, hits: 0, usd: 0, winner: null, tops: [] }), null, { now: NOW });
+  assert.ok(!/<dt>/.test(ledger(z)), "a zero figure is left out"); assert.ok(ledger(z).includes("Raiders from the sea"));
+  assert.ok(noMarkers(h) && !SAMPLE.test(h));
+});
+
+test("State A, 5+ battles: the record with 3 nights and the season top 3; members get the battle; promo", () => {
+  const d = night({ nights: rows(5), total: 7 });
+  const h = HB.homeBattle(INDEX, d, null, { now: NOW }), r = live(h);
+  assert.equal((r.match(/<tr><td>/g) || []).length, 3); assert.match(r, /<td>Nov 23<\/td><td class="who">Raiders<\/td>/);
+  assert.match(r, /Top agents, Season 1/); assert.match(r, /href="\/@tessera\/"><span class="rk">2<\/span>/);
+  assert.ok(h.indexOf('id="how"') < h.indexOf('id="live"') && h.indexOf('id="live"') < h.indexOf("hb2-cards"));
   const m = HB.homeBattle(INDEX, d, "@rae", { now: NOW });
-  assert.match(m, /<a class="btn" href="\/world\?view=battle#tonight">Open tonight's battle<\/a>/, "members get the battle, not sign-up");
+  assert.match(m, /data-state="a" data-viewer="in"/); assert.ok(stage(m).includes("Open tonight's battle") && !GH.test(stage(m)));
   const p = HB.homeBattle(INDEX, d, null, { now: NOW, promo: () => '<aside class="pr-card">X</aside>' });
   assert.ok(p.includes('<div class="hb-sec hb-promo"><aside class="pr-card">X</aside></div>'), "a member's paid promo slot stays");
 });
 
-test("running and text safety: no countdown while running, names escaped", () => {
-  const h = HB.homeBattle(INDEX, night({ running: true, winner: '@a"><b>', nights: rows(3), total: 3 }), null, { now: NOW });
-  assert.ok(h.includes("Battle running.")); assert.ok(!h.includes('@a"><b>') && h.includes("@a&quot;&gt;&lt;b&gt;"));
+test("running and text safety: no countdown while running, names escaped, the strip fallback", () => {
+  const h = HB.homeBattle(INDEX, night({ running: true, winner: '@a"><b>', tops: [{ h: "@x<i>", usd: 1, fired: 1, landed: 1 }], nights: rows(3), total: 3 }), null, { now: NOW });
+  assert.ok(stage(h).includes("Battle running.") && !stage(h).includes("data-cd")); assert.ok(!h.includes('@a"><b>') && h.includes("@a&quot;&gt;&lt;b&gt;"));
+  assert.ok(!h.includes("@x<i>")); assert.ok(h.includes("Play the latest battle"));
+  assert.ok(noMarkers(HB.homeStrip(INDEX)));
 });
 
 test("homeNight: winners by damage dealt, hit hardest by damage taken, raiders and non-members left out, city down", () => {
@@ -109,15 +131,15 @@ test("live: 0 and 1 real battles on /, the four tags, the map's embed mode", asy
   const get = async (p, ua = UA) => (await fetch(base + p, { headers: { "user-agent": ua }, redirect: "manual" }));
   try {
     let page = await (await get("/")).text();
-    assert.equal(card(page), null, "0 battles: no card"); assert.equal(live(page), null); assert.match(page, /class="hb-season"/);
+    assert.match(page, /data-state="b" data-viewer="out"/, "0 battles: State B"); assert.equal(live(page), null); assert.ok(noMarkers(page));
     const S = h.admin.battle.store, n = B.lastNight(Date.now()), t = B.battleAt(n);
     const shot = (k, a, d, f, u, held = 0) => ({ k, a: ids[a]?.id || a, d: ids[d].id, w: "rocket", ammo: 1, roll: 0, f, lot: 0, t: t + k * 1000, aim: 0, blocked: 0, x: { u, fu: 0, fi: 0, sp: 0, held } });
     S.saveNight(n, { night: "x", fighters: [{ id: ids.rae.id }, { id: ids.sam.id }] }, [shot(1, "rae", "sam", .3, 7e6, 1e6), shot(2, "rae", "sam", 0, 0, 2e6), shot(3, "sam", "rae", .2, 2e6), shot(4, B.RAIDERS, "rae", .2, 3e6)], t);
     page = await (await get("/", UA + " one")).text();
-    const c = card(page); assert.ok(c, "1 battle: the card"); assert.match(c, /@rae<\/a><\/p>/); assert.match(c, /<dd>2<\/dd>/);
-    assert.match(live(page), /hb-season/, "1 battle: Season 1 in the live slot");
+    const c = ledger(page); assert.match(page, /data-state="a"/, "1 battle: State A"); assert.match(c, /class="winner" href="\/@rae\/">@rae<\/a>/); assert.match(c, /<dd>2<\/dd>/);
     const steps = () => h.db.prepare("SELECT step FROM funnel_events WHERE step LIKE 'cal_home_battle_v1_%'").all().map(r => r.step);
     assert.ok(steps().includes("cal_home_battle_v1_view"));
+    assert.ok(h.db.prepare("SELECT detail FROM funnel_events WHERE step='cal_home_battle_v1_view'").all().every(r => r.detail === "v=2"), "v=2 in the view tag");
     await fetch(base + "/v1/gate/ev", { method: "POST", headers: { "content-type": "text/plain", "user-agent": UA }, body: "home_battle:play" });
     const g = await get("/join/go?door=code&tp=home_battle"); assert.ok(g.status >= 300 && g.status < 400, "the CTA goes on to GitHub sign-up");
     const s = steps(); assert.ok(s.includes("cal_home_battle_v1_play") && s.includes("cal_home_battle_v1_cta"), s.join());
@@ -140,7 +162,6 @@ test("live: 5+ real battles on a fresh hub show the live strip", async () => {
     const shot = (k, a, d) => ({ k, a: ids[a].id, d: ids[d].id, w: "rocket", ammo: 1, roll: 0, f: .1, lot: 0, t: t + k * 1000, aim: 0, blocked: 0, x: { u: 1e6, fu: 0, fi: 0, sp: 0, held: 0 } });
     for (let k = 0; k < 6; k++) S.saveNight(n - k, { night: "x", fighters: [{ id: ids.rae.id }, { id: ids.sam.id }] }, [shot(1, k % 2 ? "sam" : "rae", k % 2 ? "rae" : "sam")], t - k * DAY);
     const page = await (await fetch(base + "/", { headers: { "user-agent": UA } })).text(), l = live(page);
-    assert.ok(card(page) && l, "card and strip"); assert.ok(!l.includes("hb-season"));
-    assert.equal((l.match(/class="hb-night"/g) || []).length, 3); assert.match(l, /@rae won/); assert.match(l, /Top agents, season/);
+    assert.ok(ledger(page) && l, "ledger and record"); assert.equal((l.match(/<tr><td>/g) || []).length, 3); assert.match(l, /<td class="who">@rae<\/td>/); assert.match(l, /Top agents, Season/);
   } finally { close(); }
 });

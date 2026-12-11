@@ -46,7 +46,7 @@ test("the card: three variants by the server's facts, escaped, one filled button
 test("live: a no-source member sees it on the home page; signed out sees nothing; Not now twice hides it for good; a verified GitHub hides it", async () => { const b = await boot(); try {
   assert.doesNotMatch(await home(b), /connect-source/, "signed out: no card");
   const own = await google(b, "ann@example.com", "Ann Home"); let page = await home(b, own);
-  assert.match(page, /id="connect-source"/); assert.ok(page.indexOf("connect-source") < page.indexOf('id="how"'), "under the hero, before How it works");
+  assert.match(page, /id="connect-source"/); assert.ok(page.indexOf("connect-source") > page.indexOf('id="how"'), "home v2 (12-11): member cards sit below the story and the record");
   const no = (accept) => fetch(b.base + "/v1/home/connect-dismiss", { method: "POST", redirect: "manual", headers: { cookie: own, origin: b.pub, ...(accept ? { accept } : {}) } });
   assert.equal((await fetch(b.base + "/v1/home/connect-dismiss", { method: "POST", headers: { origin: b.pub } })).status, 403, "signed out");
   assert.equal((await fetch(b.base + "/v1/home/connect-dismiss", { method: "POST", headers: { cookie: own, origin: "https://evil.test" } })).status, 403, "other site");

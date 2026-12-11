@@ -82,7 +82,7 @@ export function joinModule(c: JoinCtx) {
     if (tp === "colleague") c.track?.(req, "colleague_join");
     if (tp === "profile-page") c.track?.(req, "join_from_profile");
     if (tp === "bshare") c.track?.(req, "cal_bld_join");   // Share my building (vir-cal-my-building-share-image)
-    if (tp === "home_battle") c.track?.(req, "cal_home_battle_v1_signup");   // the agent battle home (cal-product-home-battle-v1)
+    if (tp === "home_battle") c.track?.(req, "cal_home_battle_v1_signup", "v=2");   // the agent battle home (cal-product-home-battle-v1)
   }
 
   /** per touchpoint, last `days` days: unique visitors shown / clicked / picked a door / signed up */
@@ -165,14 +165,14 @@ ${door("business", "I build companies", "Your companies become your city. Show w
       if (["google", "code", "obsidian", "designer", "business", "email"].includes(door)) { record(req, tp, "door"); c.track?.(req, "door-" + door);
         // invite landing (vir-cal-invite-landing-join) and public profile (caldera-public-profile-pages): the tap, and the tag kept to the sign-up
         if (tp === "invite" || tp === "colleague") c.track?.(req, "cal_invite_join_click", tp); else if (tp === "profile-page") c.track?.(req, "public_profile_join_click", okHandle(url.searchParams.get("pp")));
-        if (tp === "home_battle") c.track?.(req, "cal_home_battle_v1_cta");
+        if (tp === "home_battle") c.track?.(req, "cal_home_battle_v1_cta", "v=2");
         if ((tp === "invite" || tp === "colleague" || tp === "profile-page" || tp === "bshare" || tp === "home_battle") && !c.memberOf(req)) hd["set-cookie"] = [`${TP_COOKIE}=${tp}; Path=/; Max-Age=${30 * 86400}; SameSite=Lax; Secure`, ...(from && tp !== "profile-page" && tp !== "bshare" && tp !== "home_battle" ? [`cal_inv=${from}; Path=/; Max-Age=${30 * 86400}; HttpOnly; SameSite=Lax; Secure`] : [])]; }
       res.writeHead(302, hd); res.end(); return true;
     }
     // touchpoint events from pages (gate shown): "tp:ev", any origin (hosted pages are sandboxed: Origin null), no cookie
     if (p === "/v1/gate/ev" && req.method === "POST") {
       let s = ""; for await (const x of req) { s += x; if (s.length > 60) break; }
-      const [tp, ev] = s.trim().split(":"); if (ev === "shown") record(req, tp, "shown"); else if (tp === "home_battle" && ev === "play") c.track?.(req, "cal_home_battle_v1_play");   // Play on the home battle card
+      const [tp, ev] = s.trim().split(":"); if (ev === "shown") record(req, tp, "shown"); else if (tp === "home_battle" && ev === "play") c.track?.(req, "cal_home_battle_v1_play", "v=2");   // Play on the home battle card
       res.writeHead(204, { "access-control-allow-origin": "*", "cache-control": "no-store" }); res.end(); return true;
     }
     return false;
