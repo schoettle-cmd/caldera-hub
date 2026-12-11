@@ -126,3 +126,10 @@
 .hb-obs>summary{cursor:pointer;font-weight:600;color:var(--accent-text);min-height:44px;display:flex;align-items:center}
 .hb-obs .install{padding-top:8px}
 .hb-agents{grid-column:1/-1}
+/* look-check 12-11: Play sits in the lower left so it never covers the card's lists; the caption wraps; doors stack on phones; 44px taps */
+.ln-stage .ln-pp{left:12px;top:auto;bottom:12px;transform:none}
+.ln-cap #ln-capt{flex:1 1 220px;min-width:0;white-space:normal;overflow:visible;text-overflow:clip}
+@media (max-width:520px){
+  .hb-also li{grid-template-columns:1fr;gap:4px}
+  .hb-box h3 a,.ln-cap a,.hb-also a,.hb-join .fine a{display:inline-flex;align-items:center;min-height:44px}
+}
