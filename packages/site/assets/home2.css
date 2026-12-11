@@ -186,6 +186,7 @@ main.hb2{max-width:none;margin:0;padding:0;color:var(--text);font:400 17px/1.55 
 
 /* how it works: one clock, three stops */
 .hb2 .steps{display:grid;gap:40px;margin-top:40px}
+.hb2 .step{display:block;background:none;border:0;border-radius:0;padding:0;min-width:0}
 .hb2 .step .panel{border-radius:var(--r-panel);background:var(--surface);border:1px solid var(--line);overflow:hidden}
 .hb2 .step.night .panel{background:#1F1B3B;border-color:rgba(236,236,246,.06)}
 .hb2 .step .panel svg{width:100%;height:auto}
