@@ -94,7 +94,7 @@ export function challengeStore(q: Q) {
       for (const r of q("SELECT day, kind, COUNT(*) n FROM challenge_events GROUP BY day, kind ORDER BY day DESC").all() as any[]) {
         all[r.kind] = (all[r.kind] || 0) + r.n; if (Object.keys(out).length < days || out[r.day]) (out[r.day] ||= {})[r.kind] = r.n; }
       // cal-product-challenge-hits-v1: views that showed the hits block, and creates by the count left after them
-      const hits: Record<string, number> = { views_hits_shown: 0, claim_taps: 0 }, leftAfter: Record<string, number> = {};
+      const hits: Record<string, number> = { views_hits_shown: 0 }, leftAfter: Record<string, number> = {};
       for (const r of q("SELECT kind, x FROM challenge_events WHERE x IS NOT NULL").all() as any[]) { let o: any = null; try { o = JSON.parse(r.x); } catch { continue; }
         if (r.kind === "challenge_view" && o?.hits_shown === 1) hits.views_hits_shown!++;
         if (r.kind === "challenge_create" && typeof o?.left_today === "number") leftAfter[o.left_today] = (leftAfter[o.left_today] || 0) + 1; }
