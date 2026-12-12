@@ -46,11 +46,27 @@ function bars(seed: string, towers: number, w: number, h: number, pad: number, m
   return out;
 }
 /** Page art: 400x210, the look of Fable's #ph-a / #ph-b symbols */
-function cityPageSvg(seed: string, towers: number, label: string): string {
+export const HIT_MARKS = 12, BLOCK_MARKS = 6;
+/** one mark per real hit on the back towers (hit i on tower i mod n), at most 12; blocked shots on the dome edge, at most 6 (Fable vs-hits.html) */
+function hitMarks(back: { x: number; w: number; h: number }[], hits: number, blocked: number): string {
+  const n = back.length, out: string[] = [];
+  for (let i = 0; i < Math.min(hits, HIT_MARKS); i++) {
+    const b = back[i % n]!, lap = Math.min(3, Math.floor(i / n)), y = 210 - b.h;
+    const cx = (b.x + b.w * [0.5, 0.24, 0.76, 0.5][lap]!).toFixed(1), cy = (y + [0, 0, 0, 14][lap]!).toFixed(1);
+    out.push(`<g class="vs-hit" style="--i:${i}" transform="translate(${cx} ${cy})${lap > 0 ? " scale(.8)" : ""}"><circle cy="-4" r="13" fill="#FF6A3D" opacity=".2"/><path d="M-8 0h16v3l-3 4-3-3-2 5-3-4-3 2-2-3z" fill="#1E1840"/><path d="M0-17c5 5 7 8 7 11a7 7 0 0 1-14 0c0-3 2-4 3-7 1 2 2 3 3 3 1-2 1-4 1-7z" fill="#FF6A3D"/><path d="M0-8c2 2 3 3 3 5a3 3 0 0 1-6 0c0-2 2-3 3-5z" fill="#FFB347"/></g>`);
+  }
+  const blk: string[] = [];
+  for (let j = 0; j < Math.min(blocked, BLOCK_MARKS); j++) {
+    const a = [-30, 30, -10, 50, -50, 10][j]!, r = a * Math.PI / 180;
+    blk.push(`<g class="vs-blk" style="--i:${j}" transform="translate(${(200 + 172 * Math.sin(r)).toFixed(1)} ${(191 - 166 * Math.cos(r)).toFixed(1)}) rotate(${a})" fill="none" stroke="#3DF2FF" stroke-linecap="round"><path d="M-8 0h16" stroke-width="3.5"/><path d="M0-5v-6M-6-4l-3-5M6-4l3-5" stroke-width="1.6"/></g>`);
+  }
+  return (out.length ? `<g class="vs-hits">${out.join("")}</g>` : "") + (blk.length ? `<g class="vs-blks">${blk.join("")}</g>` : "");
+}
+function cityPageSvg(seed: string, towers: number, label: string, marks?: { hits: number; blocked: number }): string {
   const back = bars(seed, towers, 400, 210, 20, 60, 152);
   const front = bars(seed + "/f", Math.max(3, Math.ceil(towers / 2)), 400, 210, 40, 44, 98);
   const g = (bs: typeof back) => bs.map(b => `<rect x="${b.x}" y="${(210 - b.h).toFixed(1)}" width="${b.w}" height="${b.h}"/>`).join("");
-  return `<svg role="img" aria-label="${esc(label)}" viewBox="0 0 400 210" preserveAspectRatio="xMidYMid slice"><rect width="400" height="210" fill="#2B2350"/><g fill="#4A3F86">${g(back)}</g><g fill="#6D5BC4">${g(front)}</g><rect y="196" width="400" height="14" fill="#1E1840"/></svg>`;
+  return `<svg role="img" aria-label="${esc(label)}" viewBox="0 0 400 210" preserveAspectRatio="xMidYMid slice"><rect width="400" height="210" fill="#2B2350"/><g fill="#4A3F86">${g(back)}</g><g fill="#6D5BC4">${g(front)}</g><rect y="196" width="400" height="14" fill="#1E1840"/>${marks ? hitMarks(back, marks.hits, marks.blocked) : ""}</svg>`;
 }
 /** Card art: the 224x118 slot of vs-card.svg */
 function cityCardSlot(x: number, y: number, seed: string, towers: number): string {
@@ -122,7 +138,13 @@ const VS_CSS = `.vs{--vs-dome:#3DF2FF;container-type:inline-size;background:var(
   .vs-acts{display:flex;flex-wrap:wrap}
   .vs-go{width:auto}
 }
-@media (prefers-reduced-motion:no-preference){.vs-go{transition:filter .12s}.vs-go:hover{filter:brightness(1.08)}}`;
+@media (prefers-reduced-motion:no-preference){.vs-go{transition:filter .12s}.vs-go:hover{filter:brightness(1.08)}}
+.vs-hit,.vs-blk{pointer-events:none}
+@media (prefers-reduced-motion:no-preference){.vs-hit,.vs-blk{animation:vs-mark-in .35s ease-out both;animation-delay:calc(var(--i,0)*60ms)}@keyframes vs-mark-in{from{opacity:0}to{opacity:1}}}
+.vs-dmg{display:flex;align-items:baseline;gap:6px;margin:0;font-size:13px;line-height:1.35;color:var(--text);font-variant-numeric:tabular-nums;text-wrap:balance}
+.vs-dmg::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:#FF6A3D}
+.vs-dmg.clean{color:var(--muted)}.vs-dmg.clean::before{display:none}
+.vs-dmg-more{font-size:13px;line-height:1.35;color:var(--muted)}`;
 
 // VS_JS from the design: countdown (reloads once when it reaches zero, if it was running), local time, opt-out confirm, copy, share.
 const VS_JS = `(function(){
@@ -191,14 +213,29 @@ function optOutBlock(v: VsView): string {
   </div>`;
 }
 
+const times = (n: number) => `${n} ${n === 1 ? "time" : "times"}`;
+/** the challenged city's true numbers: [line under the city, aria text]; null result = before the battle */
+export function damage(v: VsView): { line: string; aria: string; clean: boolean; more: boolean } {
+  const r = v.result;
+  if (v.state !== "after" || !r) return { line: "No hits yet. The battle is at 20:00 PT.", aria: "No hits yet. The battle is at 20:00 PT.", clean: true, more: false };
+  const miss = r.misses > 0 ? r.misses : 0, blk = v.claimed && r.blocked > 0 ? r.blocked : 0, missed = miss + (v.claimed ? 0 : r.blocked);
+  const parts = [r.hits > 0 ? `Hit ${times(r.hits)}` : "No hits", ...(missed ? [`${missed} missed`] : []), ...(blk ? [`${blk} blocked`] : [])];
+  const aria = [r.hits > 0 ? `Hit ${times(r.hits)}.` : "No hits.", r.fired === 0 ? "No missiles fired at it." : "", missed ? `${missed} ${missed === 1 ? "missile" : "missiles"} missed.` : "",
+    blk ? `The dome blocked ${blk}.` : "", r.hits > HIT_MARKS ? `The picture shows ${HIT_MARKS} marks.` : ""].filter(Boolean).join(" ");
+  return { line: parts.join(" · "), aria, clean: r.hits === 0, more: r.hits > HIT_MARKS };
+}
+function dmgHtml(v: VsView): string {
+  const d = damage(v);
+  return `<p class="vs-dmg${d.clean ? " clean" : ""}">${esc(d.line)}</p>${d.more ? `<span class="vs-dmg-more">The city shows ${HIT_MARKS} marks</span>` : ""}`;
+}
 function pair(v: VsView, capA: string, capB: string): string {
-  const h = esc(v.handle), l = esc(v.login);
+  const h = esc(v.handle), l = esc(v.login), d = damage(v), r = v.state === "after" ? v.result : null;
   return `<div class="vs-pair">
     <div class="vs-art a">${cityPageSvg("h:" + v.handle, v.challengerTowers ?? 6, `@${v.handle}'s city`)}</div>
-    <div class="vs-art b${v.claimed ? " domed" : ""}">${cityPageSvg("l:" + v.login, v.towers, v.claimed ? `@${v.login}'s city, under a dome` : `@${v.login}'s city`)}</div>
+    <div class="vs-art b${v.claimed ? " domed" : ""}">${cityPageSvg("l:" + v.login, v.towers, `${v.claimed ? `@${v.login}'s city, under a dome` : `@${v.login}'s city`}. ${d.aria}`, r ? { hits: r.hits, blocked: v.claimed ? r.blocked : 0 } : undefined)}</div>
     <span class="vs-x" aria-hidden="true">vs</span>
     <div class="vs-cap a"><span class="vs-who">@${h}</span>${capA}</div>
-    <div class="vs-cap b"><span class="vs-who">@${l}</span>${capB}</div>
+    <div class="vs-cap b"><span class="vs-who">@${l}</span>${capB}${dmgHtml(v)}</div>
   </div>`;
 }
 
@@ -244,8 +281,8 @@ function beforeMain(v: VsView): string {
 }
 
 function afterMain(v: VsView): string {
-  const h = esc(v.handle), l = esc(v.login), r = v.result || { hits: 0, usd: 0, replay: "/world" };
-  const score = `<span class="vs-score"><b>${hitsWord(r.hits)}</b><span>took ${money(r.usd)}</span></span>`;
+  const h = esc(v.handle), l = esc(v.login), r = v.result || { hits: 0, misses: 0, blocked: 0, fired: 0, usd: 0, replay: "/world" };
+  const score = r.fired === 0 ? `<span class="vs-score"><b>0 hits</b><span>did not fire</span></span>` : `<span class="vs-score"><b>${hitsWord(r.hits)}</b><span>took ${money(r.usd)}</span></span>`;
   const replay = esc(r.replay);
   if (v.claimed) {
     return `<main class="vs-main">
@@ -270,7 +307,8 @@ function afterMain(v: VsView): string {
 }
 
 function resultLine(v: VsView): string {
-  const r = v.result || { hits: 0, usd: 0 };
+  const r = v.result || { hits: 0, usd: 0, fired: 0 };
+  if (r.hits === 0) return r.fired > 0 ? `@${v.handle} fired ${r.fired} ${r.fired === 1 ? "missile" : "missiles"}. None landed.` : `@${v.handle} did not fire at this city.`;
   return r.usd > 0 ? `@${v.handle} landed ${hitsWord(r.hits)} on @${v.login} and took ${money(r.usd)}.` : `@${v.handle} landed ${hitsWord(r.hits)} on @${v.login}.`;
 }
 
@@ -344,8 +382,8 @@ export function challengeCardSvg(v: VsView): string {
   const bar = (x: number, y: number, s: string, size: number, fill: string, extra = "") => `<text x="${x}" y="${y}"${extra} font-family="${F_BAR}" font-weight="700" font-size="${size}" fill="${fill}">${esc(s)}</text>`;
 
   if (v.state === "after") {
-    const r = v.result || { hits: 0, usd: 0, replay: "" };
-    const mid = r.usd > 0 ? `TOOK ${money(r.usd)} FROM` : r.hits > 0 ? `LANDED ${hitsWord(r.hits).toUpperCase()} ON` : "FIRED AT";
+    const r = v.result || { hits: 0, usd: 0, replay: "", fired: 0 };
+    const mid = r.usd > 0 ? `TOOK ${money(r.usd)} FROM` : r.hits > 0 ? `LANDED ${hitsWord(r.hits).toUpperCase()} ON` : r.fired > 0 ? "FIRED AT" : "CHALLENGED";
     const sub = `${hitsWord(r.hits).replace(/^./, c => c.toUpperCase())} landed.${v.claimed ? " Dome up." : " No dome, no shots back."}`;
     const stat = (x: number, big: string, size: number, fill: string, lab: string) =>
       `<rect x="${x}" y="96" width="144" height="112" rx="10" fill="#fff" fill-opacity=".055"/>${bar(x + 16, 154, big, size, fill)}<text x="${x + 16}" y="188" font-family="${F_BAR}" font-weight="600" font-size="20" letter-spacing="2" fill="#F4F6FA" fill-opacity=".7">${esc(lab)}</text>`;
@@ -409,12 +447,14 @@ const CB_CSS = `.vs-cb{--bg:#FAFAF7;--raised:#FFFFFF;--line:#E4E4DF;--text:#2626
 .vs-cb .vs-left i.used{background:transparent;border:1px solid var(--muted)}
 .vs-cb .vs-left span{margin-left:4px}
 .vs-cb .vs-new.full .vs-new-p{margin:0}
+.vs-cb .vs-left.pre{padding:0;border-top:0;min-height:20px}
+.vs-cb .vs-go[disabled]{background:var(--line);color:var(--muted);opacity:1;cursor:not-allowed}
 @media (prefers-reduced-motion:no-preference){.vs-cb .vs-go{transition:filter .12s}.vs-cb .vs-go:hover{filter:brightness(1.08)}}`;
 
 const CB_JS = `(function(s){var root=s.previousElementSibling;if(!root)return;var login=root.dataset.login,go=root.querySelector('[data-vs-go]'),ok=root.querySelector('.vs-new.ok'),full=root.querySelector('.vs-new.full'),busy=false;
 function copy(t,text){var done=function(){var was=t.textContent;t.textContent='Copied';setTimeout(function(){t.textContent=was;},1600);};navigator.clipboard?navigator.clipboard.writeText(text).then(done,done):done();}
-function left(box,n){var p=box.querySelector('.vs-left');if(typeof n!=='number'||n<0||n>3){p.hidden=true;return;}var dots=p.querySelectorAll('i');for(var i=0;i<3;i++)dots[i].className=i<n?'':'used';var t=n+' of 3 challenges left today';p.querySelector('span').textContent=t;p.setAttribute('aria-label',t);p.hidden=false;}
-function fail(msg,n){ok.hidden=true;full.querySelector('.vs-new-h').textContent=msg||'That did not work. Try again.';full.querySelector('.vs-new-p').hidden=n!==0;left(full,n);full.hidden=false;}
+var pre=root.querySelector('.vs-left.pre');function left(box,n){var p=pre||box.querySelector('.vs-left');if(typeof n!=='number'||n<0||n>3){if(!pre)p.hidden=true;return;}var dots=p.querySelectorAll('i');for(var i=0;i<3;i++)dots[i].className=i<n?'':'used';var t=n?n+' of 3 left today':'No challenges left today. You get 3 more tomorrow.';p.querySelector('span').textContent=t;p.setAttribute('aria-label',n?n+' of 3 challenges left today':t);p.hidden=false;if(n===0)go.disabled=true;}
+function fail(msg,n){ok.hidden=true;full.querySelector('.vs-new-h').textContent=msg||'That did not work. Try again.';full.querySelector('.vs-new-p').hidden=n!==0||!!pre;left(full,n);full.hidden=false;}
 go.addEventListener('click',function(){if(busy)return;busy=true;go.disabled=true;
 fetch('/v1/challenges',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({login:login})})
 .then(function(r){return r.json().catch(function(){return {};});})
@@ -429,10 +469,12 @@ if(t.hasAttribute('data-copy'))copy(t,u);else if(navigator.share)navigator.share
 })(document.currentScript);`;
 
 /** "Challenge @login" plus the create panel from the design (opens in place, not a modal). Self-contained: own CSS and script. */
-export function challengeButton(login: string): string {
-  const l = esc(login);
-  return `<style>${CB_CSS}</style><div class="vs-cb" data-login="${l}">
-  <button type="button" class="vs-go" data-vs-go>Challenge @${l}</button>
+export function challengeButton(login: string, left?: number): string {
+  const l = esc(login), n = typeof left === "number" ? Math.max(0, Math.min(3, Math.floor(left))) : null;
+  const pre = n === null ? "" : `<p class="vs-left pre" aria-label="${n ? `${n} of 3 challenges left today` : "No challenges left today. You get 3 more tomorrow."}">${[0, 1, 2].map(i => `<i${i < n ? "" : ` class="used"`}></i>`).join("")}<span>${n ? `${n} of 3 left today` : "No challenges left today. You get 3 more tomorrow."}</span></p>`;
+  return `<style>${CB_CSS}</style><div class="vs-cb" data-login="${l}"${n === null ? "" : ` data-left="${n}"`}>
+  <button type="button" class="vs-go" data-vs-go${n === 0 ? " disabled" : ""}>Challenge @${l}</button>
+  ${pre}
   <div class="vs-new ok" role="region" aria-label="Challenge link" aria-live="polite" hidden>
     <h3 class="vs-new-h">@${l} is in tonight's battle.</h3>
     <p class="vs-new-p">Only your missiles can hit that city. Send the link so they can claim it and fire back.</p>
@@ -450,7 +492,7 @@ export function challengeButton(login: string): string {
   </div>
   <div class="vs-new full" role="region" aria-label="Challenge" aria-live="polite" hidden>
     <h3 class="vs-new-h"></h3>
-    <p class="vs-new-p" hidden>You get 3 more after tonight's battle.</p>
+    <p class="vs-new-p" hidden>You get 3 more tomorrow.</p>
     <p class="vs-left" hidden><i></i><i></i><i></i><span></span></p>
   </div>
 </div><script>${CB_JS}</script>`;

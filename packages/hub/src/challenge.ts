@@ -18,7 +18,7 @@ import { refParam } from "./refcount";
 
 type Q = (sql: string) => { run: (...a: any[]) => any; get: (...a: any[]) => any; all: (...a: any[]) => any[] };
 
-export const CHALLENGE = { perDay: 3, pairDays: 7, tag: "cal-product-challenge-link-v1" } as const;
+export const CHALLENGE = { perDay: 3, pairDays: 7, tag: "cal-product-challenge-link-v1", hitsTag: "cal-product-challenge-hits-v1" } as const;
 export const CH_EVENTS = ["challenge_create", "challenge_view", "challenge_claim_tap", "challenge_join", "challenge_optout"] as const;
 export type ChEvent = typeof CH_EVENTS[number];
 export const GH_LOGIN_RX = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
@@ -51,7 +51,7 @@ export interface ChallengeCtx {
   /** a person in a browser (not a crawler or script) with a session: their visitor id, else null */ visitor: (req: http.IncomingMessage) => string | null;
   tooMany: (key: string, max: number, windowMs?: number) => boolean; ipOf: (req: http.IncomingMessage) => string;
   /** the /vs page and its card (challengepage.ts) */ page: (v: VsView) => string; card: (v: VsView) => Promise<Buffer>;
-  /** the night's stored shots, for the result */ shots: (night: number) => { a: string; d: string; f: number; usd: number }[];
+  /** the night's stored shots, for the result */ shots: (night: number) => { a: string; d: string; f: number; usd: number; blocked?: number }[];
   /** the night has run */ ran: (night: number) => boolean;
   /** the 404 page */ notFound: (res: http.ServerResponse) => void;
   hub: () => string;
@@ -59,7 +59,7 @@ export interface ChallengeCtx {
 export interface VsView {
   id: string; handle: string; login: string; night: number; battleAt: number; lockAt: number; now: number;
   state: "before" | "after" | "optout"; claimed: boolean; towers: number; challengerTowers: number | null;
-  result: { hits: number; usd: number; replay: string } | null; url: string; card: string; claimUrl: string; optoutUrl: string;
+  result: { hits: number; misses: number; blocked: number; fired: number; usd: number; replay: string } | null; url: string; card: string; claimUrl: string; optoutUrl: string;
 }
 
 const sha = (s: string) => crypto.createHash("sha256").update("caldera-challenge:" + s).digest("hex");
@@ -74,6 +74,8 @@ export function challengeStore(q: Q) {
   q(`CREATE TABLE IF NOT EXISTS challenge_optout (h TEXT PRIMARY KEY, at INTEGER)`).run();
   // counts only: one row per visitor (or member) per day, kind and challenge
   q(`CREATE TABLE IF NOT EXISTS challenge_events (day TEXT, kind TEXT, ch TEXT, who TEXT, PRIMARY KEY (day, kind, ch, who))`).run();
+  // extra fields per event (cal-product-challenge-hits-v1): challenge_view hits_shown, challenge_create left_today; JSON, counts only
+  try { q(`ALTER TABLE challenge_events ADD COLUMN x TEXT`).run(); } catch { /* there already */ }
   const row = (r: any): ChallengeRow | null => r ? { ...r, tw: JSON.parse(r.tw || "[]") } : null;
   return {
     get: (id: string) => row(q("SELECT * FROM gh_challenges WHERE id=?").get(id)),
@@ -85,13 +87,18 @@ export function challengeStore(q: Q) {
     claim: (id: string, member: string) => q("UPDATE gh_challenges SET claimed=? WHERE id=? AND claimed IS NULL").run(member, id).changes > 0,
     optedOut: (login: string) => !!q("SELECT 1 FROM challenge_optout WHERE h=?").get(sha("lg:" + login.toLowerCase())),
     optOut: (login: string, at: number) => { q("INSERT OR IGNORE INTO challenge_optout VALUES (?,?)").run(sha("lg:" + login.toLowerCase()), at); q("UPDATE gh_challenges SET state='gone' WHERE login=?").run(login.toLowerCase()); },
-    event: (kind: ChEvent, ch: string, who: string, at: number) => { q("INSERT OR IGNORE INTO challenge_events VALUES (?,?,?,?)").run(new Date(at - 8 * 3600_000).toISOString().slice(0, 10), kind, ch, who); },
+    event: (kind: ChEvent, ch: string, who: string, at: number, x?: Record<string, number>) => { q("INSERT OR IGNORE INTO challenge_events (day, kind, ch, who, x) VALUES (?,?,?,?,?)").run(new Date(at - 8 * 3600_000).toISOString().slice(0, 10), kind, ch, who, x ? JSON.stringify(x) : null); },
     /** counts per kind, per day (last `days`), and in all */
     counts: (days = 14) => {
       const out: Record<string, Record<string, number>> = {}, all: Record<string, number> = {};
       for (const r of q("SELECT day, kind, COUNT(*) n FROM challenge_events GROUP BY day, kind ORDER BY day DESC").all() as any[]) {
         all[r.kind] = (all[r.kind] || 0) + r.n; if (Object.keys(out).length < days || out[r.day]) (out[r.day] ||= {})[r.kind] = r.n; }
-      return { tag: CHALLENGE.tag, all, days: out, challenges: (q("SELECT COUNT(*) n FROM gh_challenges").get() as any).n, optouts: (q("SELECT COUNT(*) n FROM challenge_optout").get() as any).n };
+      // cal-product-challenge-hits-v1: views that showed the hits block, and creates by the count left after them
+      const hits: Record<string, number> = { views_hits_shown: 0, claim_taps: 0 }, leftAfter: Record<string, number> = {};
+      for (const r of q("SELECT kind, x FROM challenge_events WHERE x IS NOT NULL").all() as any[]) { let o: any = null; try { o = JSON.parse(r.x); } catch { continue; }
+        if (r.kind === "challenge_view" && o?.hits_shown === 1) hits.views_hits_shown!++;
+        if (r.kind === "challenge_create" && typeof o?.left_today === "number") leftAfter[o.left_today] = (leftAfter[o.left_today] || 0) + 1; }
+      return { tag: CHALLENGE.tag, hits_tag: CHALLENGE.hitsTag, hits, left_after_create: leftAfter, all, days: out, challenges: (q("SELECT COUNT(*) n FROM gh_challenges").get() as any).n, optouts: (q("SELECT COUNT(*) n FROM challenge_optout").get() as any).n };
     },
   };
 }
@@ -134,22 +141,25 @@ export function withDuels(aims: Map<string, string[]>, duels: [string, string][]
 export function challengeHub(c: ChallengeCtx) {
   const S = challengeStore(c.q), now = () => (c.now ? c.now() : Date.now());
   const vsUrl = (handle: string, login: string) => `/vs/${encodeURIComponent(handle)}/${encodeURIComponent(login.toLowerCase())}`;
-  async function create(by: string, loginIn: string): Promise<{ ok: true; id: string; url: string; share: string; night: number } | { ok: false; status: number; error: string }> {
+  /** challenges this member may still send today (the Los Angeles day) */
+  const leftToday = (by: string, t = now()) => Math.max(0, CHALLENGE.perDay - S.countSince(by, laDayStart(t)));
+  async function create(by: string, loginIn: string): Promise<{ ok: true; id: string; url: string; share: string; night: number; left: number } | { ok: false; status: number; error: string; left?: number }> {
     const login = String(loginIn || "").trim().replace(/^@/, ""), t = now(), handle = c.handleOf(by);
     if (!handle) return { ok: false, status: 403, error: "Sign in to send a challenge." };
     const m = GH_LOGIN_RX.test(login) ? c.memberByLogin(login) : null;
     const err = createError(S, { by, byLogin: handle, login, now: t, member: !!m || !!c.byHandle(login.toLowerCase()), hidden: GH_LOGIN_RX.test(login) && c.hidden(login) });
-    if (err) return { ok: false, status: 400, error: err };
+    if (err) return { ok: false, status: 400, error: err, left: leftToday(by, t) };
     const repos = await c.ghRepos(login).catch(() => null);
     if (!repos) return { ok: false, status: 404, error: "GitHub has no public user with that name." };
     const tw = towersOf(repos); if (!tw.length) return { ok: false, status: 400, error: "That GitHub account has no public repos to build a city from." };
     // checked again after the GitHub wait: two taps at once still make one challenge
-    const err2 = createError(S, { by, byLogin: handle, login, now: t, member: false, hidden: false }); if (err2) return { ok: false, status: 400, error: err2 };
+    const err2 = createError(S, { by, byLogin: handle, login, now: t, member: false, hidden: false }); if (err2) return { ok: false, status: 400, error: err2, left: leftToday(by, t) };
     const id = crypto.randomBytes(6).toString("base64url"), night = nightFor(t);
     S.add({ id, by, login: login.toLowerCase(), night, at: t, tw });
-    S.event("challenge_create", id, by, t);
+    const left = leftToday(by, t);
+    S.event("challenge_create", id, by, t, { left_today: left });
     const url = vsUrl(handle, login);
-    return { ok: true, id, url, share: c.hub() + url + refParam(handle, "?"), night };
+    return { ok: true, id, url, share: c.hub() + url + refParam(handle, "?"), night, left };
   }
 
   /** the newest challenge behind a /vs page */
@@ -161,7 +171,9 @@ export function challengeHub(c: ChallengeCtx) {
     const after = c.ran(r.night) && t >= battleAt(r.night);
     let result: VsView["result"] = null;
     if (after) { const d = new Set(["uc:" + r.login, ...(m ? [m.id] : [])]); const sh = c.shots(r.night).filter(s => s.a === r.by && d.has(s.d));
-      result = { hits: sh.filter(s => s.f > 0).length, usd: Math.round(sh.reduce((x, s) => x + (s.usd || 0), 0)), replay: "/world?view=battle&replay=1" }; }
+      // only stored shots: no shot, no mark (cal-product-challenge-hits-v1)
+      const hits = sh.filter(s => s.f > 0).length, blocked = sh.filter(s => !(s.f > 0) && s.blocked).length;
+      result = { hits, misses: sh.length - hits - blocked, blocked, fired: sh.length, usd: Math.round(sh.reduce((x, s) => x + (s.usd || 0), 0)), replay: "/world?view=battle&replay=1" }; }
     return { id: r.id, handle, login: r.login, night: r.night, battleAt: battleAt(r.night), lockAt: lockAt(r.night), now: t, state: S.optedOut(r.login) ? "optout" : after ? "after" : "before",
       claimed: !!m, towers: r.tw.length, challengerTowers: null, result, url, card: url + "/card.png", claimUrl: url + "/claim", optoutUrl: url + "/optout" };
   }
@@ -171,9 +183,11 @@ export function challengeHub(c: ChallengeCtx) {
     if (p === "/v1/challenges/counts") { c.json(res, 200, S.counts()); return true; }   // counts only (no names, no logins), for the Studio Lead
     if (!c.live()) { c.notFound(res); return true; }
     if (p === "/v1/challenges") {
-      if (req.method !== "POST") { c.json(res, 405, { error: "POST only" }); return true; }
+      if (req.method !== "POST" && req.method !== "GET") { c.json(res, 405, { error: "GET or POST only" }); return true; }
       const viaAgent = c.agentOwner(req), by = viaAgent || c.memberOf(req);
       if (!by) { c.json(res, 401, { error: "Sign in to send a challenge." }); return true; }
+      // GET: how many this member may still send today; the day resets at midnight Los Angeles time
+      if (req.method === "GET") { const t = now(); c.json(res, 200, { left: leftToday(by, t), per_day: CHALLENGE.perDay, resets_at: laDayStart(laDayStart(t) + DAY + 3 * 3600_000) }); return true; }
       if (!viaAgent && !c.sameOrigin(req)) { c.json(res, 403, { error: "Bad origin." }); return true; }
       if (c.tooMany("ch:" + by, 20, 3600_000)) { c.json(res, 429, { error: "Too many tries. Wait a minute." }); return true; }
       const b = await c.readBody(req).catch(() => ({})), r = await create(by, String(b?.login || ""));
@@ -203,7 +217,7 @@ export function challengeHub(c: ChallengeCtx) {
     }
     const v = view(r, h);
     if (act === "/card.png") { const png = await c.card(v); send(res, 200, "image/png", png, "public, max-age=600"); return true; }
-    const vis = c.visitor(req); if (vis) S.event("challenge_view", r.id, vis, now());
+    const vis = c.visitor(req); if (vis) S.event("challenge_view", r.id, vis, now(), { hits_shown: v.state === "after" && v.result ? 1 : 0 });
     send(res, 200, "text/html; charset=utf-8", c.page(v), "no-cache"); return true;
   }
   function send(res: http.ServerResponse, status: number, type: string, body: string | Buffer, cache: string) {
@@ -219,5 +233,5 @@ export function challengeHub(c: ChallengeCtx) {
   }
   /** can this member send challenges (the create button shows) */
   const canCreate = (id: string | null) => !!id && c.live();
-  return { store: S, create, route, forNight, canCreate, view, find, counts: () => S.counts() };
+  return { store: S, create, route, forNight, canCreate, view, find, leftToday, counts: () => S.counts() };
 }

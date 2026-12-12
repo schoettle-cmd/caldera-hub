@@ -122,5 +122,83 @@ test("challenge: after the night the page shows the result from the challenger's
   const h = ctx({ shots, ran: true }); await h.H.create("m1", "octocat");
   h.set(Date.parse("2026-12-12T12:00:00Z"));
   const v = h.H.view(h.H.find("alice", "octocat"), "alice");
-  assert.equal(v.state, "after"); assert.deepEqual(v.result, { hits: 1, usd: 1200, replay: "/world?view=battle&replay=1" });
+  assert.equal(v.state, "after"); assert.deepEqual(v.result, { hits: 1, misses: 1, blocked: 0, fired: 2, usd: 1200, replay: "/world?view=battle&replay=1" });
+});
+
+// ---- cal-product-challenge-hits-v1 (12-12): hits from real shots only, the no-hits state, "left today", events
+test("challenge hits: only the challenger's stored shots at this city count; blocked shots apart", async () => {
+  const shots = [{ a: "m1", d: "uc:octocat", f: 0.5, usd: 300 }, { a: "m1", d: "uc:octocat", f: 0.2, usd: 100 }, { a: "m1", d: "uc:octocat", f: 0, usd: 0, blocked: 1 },
+    { a: "m1", d: "uc:other", f: 1, usd: 5000 }, { a: "m2", d: "uc:octocat", f: 1, usd: 5000 }];
+  const h = ctx({ shots, ran: true }); await h.H.create("m1", "octocat"); h.set(Date.parse("2026-12-12T12:00:00Z"));
+  const v = h.H.view(h.H.find("alice", "octocat"), "alice");
+  assert.deepEqual({ ...v.result, replay: 0 }, { hits: 2, misses: 0, blocked: 1, fired: 3, usd: 400, replay: 0 });
+});
+
+test("challenge hits: no stored shots = 0 hits, 0 fired; a night that did not run stays before, no result", async () => {
+  const h = ctx({ shots: [], ran: true }); await h.H.create("m1", "octocat"); h.set(Date.parse("2026-12-12T12:00:00Z"));
+  const v = h.H.view(h.H.find("alice", "octocat"), "alice");
+  assert.equal(v.state, "after"); assert.equal(v.result.hits, 0); assert.equal(v.result.fired, 0);
+  const h2 = ctx({ shots: [{ a: "m1", d: "uc:octocat", f: 1, usd: 9 }], ran: false }); await h2.H.create("m1", "octocat"); h2.set(Date.parse("2026-12-12T12:00:00Z"));
+  const v2 = h2.H.view(h2.H.find("alice", "octocat"), "alice");
+  assert.equal(v2.state, "before"); assert.equal(v2.result, null);
+});
+
+test("challenge hits: left today counts down, resets at midnight Los Angeles time; GET /v1/challenges", async () => {
+  const h = ctx(); // 2026-12-10 10:00 PT
+  assert.equal(h.H.leftToday("m1"), 3);
+  assert.equal((await h.H.create("m1", "one")).left, 2);
+  assert.equal((await h.H.create("m1", "two")).left, 1);
+  const g = await call(h, "/v1/challenges", { method: "GET", member: "m1" });
+  assert.equal(g.status, 200); assert.equal(g.body.left, 1); assert.equal(g.body.per_day, 3);
+  assert.equal(g.body.resets_at, Date.parse("2026-12-11T08:00:00Z"), "next midnight PT");
+  assert.equal((await h.H.create("m1", "three")).left, 0);
+  const cap = await h.H.create("m1", "four"); assert.equal(cap.ok, false); assert.equal(cap.left, 0);
+  assert.equal((await call(h, "/v1/challenges", { method: "GET" })).status, 401);
+  h.set(Date.parse("2026-12-11T07:59:00Z")); assert.equal(h.H.leftToday("m1"), 0, "23:59 PT: same day");
+  h.set(Date.parse("2026-12-11T08:00:00Z")); assert.equal(h.H.leftToday("m1"), 3, "00:00 PT: new day");
+  assert.equal(h.H.leftToday("m2"), 3, "per member");
+});
+
+test("challenge hits: events carry left_today and hits_shown; counts report them; switch off GET is 404", async () => {
+  const h = ctx({ shots: [{ a: "m1", d: "uc:octocat", f: 0.5, usd: 10 }], ran: true });
+  await h.H.create("m1", "octocat");
+  await call(h, "/vs/alice/octocat", { vid: "v1" });              // before the battle: hits_shown 0
+  h.set(Date.parse("2026-12-12T12:00:00Z"));
+  await call(h, "/vs/alice/octocat", { vid: "v2" });              // after: hits_shown 1
+  const n = (await call(h, "/v1/challenges/counts")).body;
+  assert.equal(n.hits_tag, "cal-product-challenge-hits-v1"); assert.equal(n.hits.views_hits_shown, 1); assert.equal(n.all.challenge_view, 2);
+  assert.deepEqual(n.left_after_create, { 2: 1 });
+  const off = ctx({ live: false });
+  assert.equal((await call(off, "/v1/challenges", { method: "GET", member: "m1" })).status, 404);
+  assert.equal((await call(off, "/vs/alice/octocat", { vid: "v1" })).status, 404);
+});
+
+test("challenge hits page: marks only from the result; plain no-hits and before lines; button count", async () => {
+  const P = await load("challengepage.ts");
+  const base = { id: "x", handle: "alice", login: "octocat", night: N, battleAt: 0, lockAt: 0, now: 1, claimed: false, towers: 5, challengerTowers: 4,
+    url: "/vs/alice/octocat", card: "/vs/alice/octocat/card.png", claimUrl: "/vs/alice/octocat/claim", optoutUrl: "/vs/alice/octocat/optout" };
+  const res = (o) => ({ hits: 0, misses: 0, blocked: 0, fired: 0, usd: 0, replay: "/world", ...o });
+  const marks = html => (html.match(/class="vs-hit"/g) || []).length, blks = html => (html.match(/class="vs-blk"/g) || []).length;
+  // before: no marks, the plain line, claim button unchanged
+  const b = P.challengePage({ ...base, state: "before", result: null, battleAt: 10_000 });
+  assert.equal(marks(b), 0); assert.match(b, /No hits yet\. The battle is at 20:00 PT\./); assert.match(b, /Claim your city to defend/);
+  // after with hits: one mark per hit
+  const a = P.challengePage({ ...base, state: "after", result: res({ hits: 4, misses: 2, fired: 6, usd: 50 }) });
+  assert.equal(marks(a), 4); assert.match(a, /Hit 4 times · 2 missed/); assert.match(a, /Claim your city for tomorrow/);
+  // more than 12: 12 marks, the true number in words
+  const m = P.challengePage({ ...base, state: "after", result: res({ hits: 31, misses: 5, fired: 36 }) });
+  assert.equal(marks(m), 12); assert.match(m, /Hit 31 times · 5 missed/); assert.match(m, /The city shows 12 marks/);
+  // no hits, fired
+  const z = P.challengePage({ ...base, state: "after", result: res({ misses: 3, fired: 3 }) });
+  assert.equal(marks(z), 0); assert.match(z, /@alice fired 3 missiles\. None landed\./); assert.match(z, /No hits · 3 missed/);
+  // no hits, nothing fired
+  const n = P.challengePage({ ...base, state: "after", result: res({}) });
+  assert.equal(marks(n), 0); assert.match(n, /@alice did not fire at this city\./); assert.match(n, /No missiles fired at it/);
+  // claimed: blocked marks on the dome
+  const c = P.challengePage({ ...base, claimed: true, state: "after", result: res({ hits: 2, misses: 1, blocked: 3, fired: 6 }) });
+  assert.equal(marks(c), 2); assert.equal(blks(c), 3); assert.match(c, /Hit 2 times · 1 missed · 3 blocked/);
+  // the button
+  assert.match(P.challengeButton("octocat", 2), /2 of 3 left today/);
+  const off = P.challengeButton("octocat", 0); assert.match(off, /data-vs-go disabled/); assert.match(off, /No challenges left today\. You get 3 more tomorrow\./);
+  assert.doesNotMatch(P.challengeButton("octocat"), /vs-left pre/);
 });

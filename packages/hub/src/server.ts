@@ -2899,7 +2899,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
     careerArm: (req) => { const v = FUNNEL.vid(req); return v ? careerArm(v) : null; }, trackCareer: (req, step) => { FUNNEL.track(req, step, CAREER_TEST); if (humanClick(req)) FUNNEL.track(req, step === "cg-b" ? "cg-b-h" : "cg-a-h", CAREER_TEST); },
     memberOf: memberOfLogin, memberCity: (h: string) => { const pr = byHandle(h); return pr && !modOf(pr.handle, pr.id) ? publicCityOf(h) : null; }, pause: opts.githubFetch ? 0 : 150,
     hidden: (login: string) => { const l = FR?.store.get(login); return !!l && (l.state === "hidden" || l.state === "removed") || !!FR?.store.blocked(login); },
-    challengeButton: (login: string, req: http.IncomingMessage) => CH && CH.canCreate(memberOf(req)) && !memberOfLogin(login) ? challengeButton(login) : "" });
+    challengeButton: (login: string, req: http.IncomingMessage) => { const id = memberOf(req); return CH && CH.canCreate(id) && !memberOfLogin(login) ? challengeButton(login, CH.leftToday(id!)) : ""; } });
 
   // ---------------------------------------------------------------- the Frontier (frontier.ts): unclaimed GitHub lands on the world's edge
   const FR: ReturnType<typeof frontier> | null = process.env.CALDERA_FRONTIER === "0" ? null : frontier({ q, hub: () => opts.publicUrl || "https://caldera.social",
@@ -2927,7 +2927,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
     sameOrigin: r => sameOrigin(r), readBody: r => readBody(r), json: (r, s2, b) => json(r, s2, b), tooMany, ipOf,
     visitor: r => r.headers.cookie ? FUNNEL.vid(r) : null,
     page: v => challengePage(v), card: v => challengeCard(v),
-    shots: n => BATTLE ? BATTLE.store.shots(n).map(s => ({ a: s.a, d: s.d, f: s.f, usd: usdOf(s) })) : [],
+    shots: n => BATTLE ? BATTLE.store.shots(n).map(s => ({ a: s.a, d: s.d, f: s.f, usd: usdOf(s), blocked: s.blocked })) : [],
     ran: n => !!BATTLE?.store.hasNight(n),
     notFound: r => { r.writeHead(404, { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache", "x-robots-tag": "noindex" }); r.end(notFoundPage()); },
     hub: () => hubUrl() });
