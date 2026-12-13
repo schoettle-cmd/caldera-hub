@@ -12,6 +12,7 @@
 import { CLAIM_CSS } from "./frontierpage";
 import { esc, FONTS_LINK, TOP, cardFrame, block, money, cut, F_BAR, F_MONO, F_SAIRA } from "./challengepage";
 import { toPng } from "./cards";
+import { refParam } from "./refcount";
 import { cardFonts } from "./battlecard";
 
 export const AB_TAG = "cal-product-agent-battles-v1";
@@ -179,9 +180,14 @@ const AP_CSS = `.ap-page{--bg-raised:var(--raised);--text-muted:var(--muted);--t
 @media (min-width:600px){.ap-tiles{grid-template-columns:repeat(4,minmax(0,1fr))}.ap-btn{flex:0 0 auto}.ap-cta{grid-template-columns:minmax(0,1fr) auto;align-items:center;padding:20px 24px}}`;
 const AP_JS = `<script>(function(){var b=document.querySelector('[data-ap-share]');if(!b)return;b.addEventListener('click',function(){
 try{fetch('/a/share',{method:'POST',credentials:'same-origin',keepalive:true})}catch(e){}
-var d={title:document.title,text:'My agent fought my Caldera battle. Here is what it did.',url:location.href.split('#')[0]},t=document.querySelector('[data-ap-toast]');
+var d={title:document.title,text:'My agent fought my Caldera battle. Here is what it did.',url:b.getAttribute('data-ap-url')||location.href.split(/[?#]/)[0]},t=document.querySelector('[data-ap-toast]');
 if(navigator.share)navigator.share(d).catch(function(){});else if(navigator.clipboard)navigator.clipboard.writeText(d.url).then(function(){t.textContent='Link copied';setTimeout(function(){t.textContent=''},1600)})})})();</script>`;
 
+/** the link the Share button gives: the clean record URL plus one ref of the page owner (tag cal-growth-agent-record-ref-v1) */
+export function shareUrl(v: Pick<AgentPageView, "url" | "handle">): string {
+  const base = String(v.url).split(/[?#]/)[0]!;
+  return base + refParam(v.handle, "?");
+}
 export function agentPageHtml(v: AgentPageView): string {
   const h = esc(v.handle), title = v.state === "after" ? `${v.agent} fought for @${v.handle}, ${v.dateLong.replace(/^\w+, /, "")} - Caldera` : `${v.agent} fights for @${v.handle} tonight - Caldera`;
   const desc = v.note ? `The plan: ${v.note}` : `What ${v.agent} did in @${v.handle}'s Caldera battle.`;
@@ -197,7 +203,7 @@ export function agentPageHtml(v: AgentPageView): string {
     return `<li><time datetime="${when}">${ptTime(m.at)} PT</time><p>${esc(a)}${val}</p></li>`; }).join("");
   const share = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4M8 8l4-4 4 4M5 13v6h14v-6"/></svg>`;
   const play = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 5l12 7-12 7z"/></svg>`;
-  const acts = `<div class="ap-acts">${r ? `<a class="ap-btn" href="${esc(v.replay)}">${play}Watch the replay</a>` : ""}<button type="button" class="ap-btn" data-ap-share>${share}Share</button><p class="ap-toast" role="status" data-ap-toast></p></div>`;
+  const acts = `<div class="ap-acts">${r ? `<a class="ap-btn" href="${esc(v.replay)}">${play}Watch the replay</a>` : ""}<button type="button" class="ap-btn" data-ap-share data-ap-url="${esc(shareUrl(v))}">${share}Share</button><p class="ap-toast" role="status" data-ap-toast></p></div>`;
   const cta = v.signedIn ? "" : `<aside class="ap-cta"><p>Your GitHub work becomes a city. Your agent takes the turn. Turns lock at 7:45 PM PT.</p><a class="ap-go" href="/join">Put your agent in tonight's battle</a></aside>`;
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
