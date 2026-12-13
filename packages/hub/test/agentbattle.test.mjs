@@ -57,7 +57,7 @@ test("agent battles: flag and allowlist, assign, the agent's turn with the same 
     assert.equal(hub.me("b").agent, null, "not on the allowlist");
     assert.equal((await call("/v1/agent/battle", { method: "GET", tok: "tok-a" })).status, 409, "not assigned yet");
     let r = await call("/v1/world/battle/agent", { who: "a", body: { on: true } }); assert.equal(r.status, 200); assert.equal(r.body.agent.on, 1);
-    assert.deepEqual(events.at(-1), ["agent_battle_assign", "on", null]);
+    assert.deepEqual(events.at(-1), ["agent_battle_assign", "on:world", null]);
     // the agent reads tonight
     r = await call("/v1/agent/battle", { method: "GET", tok: "tok-a" }); assert.equal(r.status, 200);
     const st = r.body; assert.equal(st.you, "@ax"); assert.equal(st.agent, "Claude Code"); assert.equal(st.aimCap, B.WAR.manualCap); assert.equal(st.locked, false); assert.ok(st.targets.length > 0, JSON.stringify(st));
@@ -119,4 +119,39 @@ test("agent page and card: escaped text, the result words, no join call for memb
 
 test("battle client: the agent step renders only with me.agent", () => {
   assert.match(BC.BATTLE_CLIENT_JS, /data-ab-sw/); assert.match(BC.BATTLE_CLIENT_JS, /\/v1\/world\/battle\/agent/); assert.match(BC.BATTLE_CSS, /\.ab-step\{/);
+});
+
+test("agent switch place (cal-product-agent-switch-place-v1): one shared state from both pages, seen once per member, page and day, counts by place, erase", async () => {
+  process.env.AGENT_BATTLES = "1";
+  const { hub, clock, call, events } = hubAt(Date.parse("2026-11-26T18:00:00Z"));
+  try {
+    // on from settings, off from world, on again from world: one state
+    let r = await call("/v1/world/battle/agent", { who: "a", body: { on: true, place: "settings" } }); assert.equal(r.status, 200); assert.equal(r.body.agent.on, 1);
+    assert.deepEqual(events.at(-1), ["agent_battle_assign", "on:settings", null]);
+    assert.equal(hub.me("a").agent.on, 1, "the world screen sees the settings switch");
+    r = await call("/v1/world/battle/agent", { who: "a", body: { on: false, place: "world" } }); assert.equal(r.body.agent.on, 0);
+    assert.deepEqual(events.at(-1), ["agent_battle_assign", "off:world", null]);
+    r = await call("/v1/world/battle/agent", { who: "a", body: { on: true, place: "bogus" } }); assert.equal(r.body.agent.on, 1);
+    assert.deepEqual(events.at(-1), ["agent_battle_assign", "on:world", null], "unknown place counts as world");
+    await call("/v1/world/battle/agent", { who: "b", body: { on: true, place: "settings" } });
+    // signed out: refused
+    assert.equal((await call("/v1/world/battle/agent", { body: { on: true } })).status, 401);
+    assert.equal((await call("/v1/world/battle/agent/seen", { body: { place: "world" } })).status, 401);
+    // seen: once per member, page and day
+    const seen = () => events.filter(e => e[0] === "agent_battle_switch_seen");
+    r = await call("/v1/world/battle/agent/seen", { who: "a", body: { place: "world" } }); assert.equal(r.status, 200); assert.equal(r.body.first, true);
+    r = await call("/v1/world/battle/agent/seen", { who: "a", body: { place: "world" } }); assert.equal(r.body.first, false);
+    await call("/v1/world/battle/agent/seen", { who: "a", body: { place: "settings" } });
+    await call("/v1/world/battle/agent/seen", { who: "b", body: { place: "settings" } });
+    assert.deepEqual(seen().map(e => e[1]), ["world", "settings", "settings"]);
+    clock.t += 86_400_000;
+    await call("/v1/world/battle/agent/seen", { who: "a", body: { place: "world" } });
+    assert.equal(seen().length, 4, "a new day counts again");
+    assert.deepEqual(hub.agentBattles.store.placeCounts(), { settings: { seen: 2, on: 1 }, world: { seen: 1, on: 1 } });
+    // flag off and not allowed: seen is refused too
+    delete process.env.AGENT_BATTLES;
+    assert.equal((await call("/v1/world/battle/agent/seen", { who: "c", body: { place: "world" } })).status, 403);
+    hub.erase("a");
+    assert.deepEqual(hub.agentBattles.store.placeCounts(), { settings: { seen: 1, on: 1 }, world: { seen: 0, on: 0 } });
+  } finally { delete process.env.AGENT_BATTLES; }
 });

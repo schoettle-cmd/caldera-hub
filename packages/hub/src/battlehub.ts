@@ -25,7 +25,7 @@ import { battleTrack } from "./battletrack";
 import { homeNight, type HomeBattle } from "./homebattle";
 import { ARMORY, bombOf, armoryNow, armoryStore, armoryPrefs, alertDue, alertText, armoryEmail, checkWord, cleanTz, clockIn, openAlertAt, remindAt, type BombKind } from "./armory";
 import { refParam } from "./refcount";
-import { AB, agentBattleStore, agentBattlesOn, agentNote, agentHowTo, type AgentPageView } from "./agentbattle";
+import { AB, abPlace, agentBattleStore, agentBattlesOn, agentNote, agentHowTo, type AgentPageView } from "./agentbattle";
 
 type Q = (sql: string) => { run: (...a: any[]) => any; get: (...a: any[]) => any; all: (...a: any[]) => any[] };
 export interface BattleMail { to: string; subject: string; html: string; text: string; headers?: Record<string, string>; src?: string; kind?: string; learnProgram?: string }
@@ -881,7 +881,14 @@ var body={};body[b.dataset.k==='armory-open'?'armoryOpen':'armoryRemind']=on;fet
     if (p === "/v1/world/battle/agent") {   // "Let my agent fight tonight" (agentbattle.ts)
       if (!c.agent || !agentBattlesOn(AGB, id)) { c.json(res, 403, { error: "Agent battles are not open for this account yet." }); return true; }
       if (typeof b.on !== "boolean") { c.json(res, 400, { error: "on must be true or false" }); return true; }
-      AGB.assign(id, b.on, now()); c.agent.track(req, "agent_battle_assign", b.on ? "on" : "off"); c.json(res, 200, me(id)); return true;
+      const place = abPlace(b.place);
+      AGB.assign(id, b.on, now(), place); c.agent.track(req, "agent_battle_assign", `${b.on ? "on" : "off"}:${place}`); c.json(res, 200, me(id)); return true;
+    }
+    if (p === "/v1/world/battle/agent/seen") {   // cal-product-agent-switch-place-v1: the switch came into view (once per member, page, day)
+      if (!c.agent || !agentBattlesOn(AGB, id)) { c.json(res, 403, { error: "Agent battles are not open for this account yet." }); return true; }
+      const place = abPlace(b.place);
+      const first = AGB.seen(id, place, now()); if (first) c.agent.track(req, "agent_battle_switch_seen", place);
+      c.json(res, 200, { ok: true, first }); return true;
     }
     if (p === "/v1/world/battle/aim" || p === "/v1/world/battle/tonight") {
       const r = p.endsWith("/aim") ? aimAct(id, b) : tonightAct(id, b); c.json(res, r.s, r.error ? { error: r.error } : me(id)); return true;
@@ -981,7 +988,9 @@ var body={};body[b.dataset.k==='armory-open'?'armoryOpen':'armoryRemind']=on;fet
   /** the time from which work counts for the season in progress (the next night's season): the battle before its first night.
    *  Settings > Activity reads it (LOOP e). */
   const seasonStart = () => { const f = season(lastNight(now()) + 1, launch()).from; return f === SWITCH_NIGHT ? (SWITCH_NIGHT - 1) * DAY : f > SWITCH_NIGHT ? lockAt(f - 1) : battleAt(f - 1); };   // work of night f starts at the lock of night f-1 (bdOf)
-  return { seasonStart, standing, orderCheck, route, tick, resolve, restrikeNight, fairRecount, state, home, me, postSummary, sendReports, mailTest, summaryOf, newest, cardFor, og, store: S, armory: A, prefs: PR, armoryAlerts, gift: G, settingsHtml, landGone, leave, track: BT, agentBattles: { store: AGB, recent: agentRecent, on: (id: string) => agentBattlesOn(AGB, id), counts: () => AGB.counts(turnNight().night) }, erase: (id: string) => { S.erase(id); AGB.erase(id); BT.erase(id); A.erase(id); PR.erase(id); cache = null; },
+  return { seasonStart, standing, orderCheck, route, tick, resolve, restrikeNight, fairRecount, state, home, me, postSummary, sendReports, mailTest, summaryOf, newest, cardFor, og, store: S, armory: A, prefs: PR, armoryAlerts, gift: G, settingsHtml, landGone, leave, track: BT, agentBattles: { store: AGB, recent: agentRecent, on: (id: string) => agentBattlesOn(AGB, id), counts: () => AGB.counts(turnNight().night),
+    /** the switch on /settings/agents (cal-product-agent-switch-place-v1): null when agent battles are not open for this member */
+    view: (id: string) => c.agent && agentBattlesOn(AGB, id) ? { on: AGB.assigned(id), names: c.agent.names(id), howto: agentHowTo(c.hub) } : null }, erase: (id: string) => { S.erase(id); AGB.erase(id); BT.erase(id); A.erase(id); PR.erase(id); cache = null; },
     /** operator: opt a member in; since (ms) backdates it so a seed night can include them */
     optIn: (id: string, o: { waive?: boolean; since?: number } = {}) => { S.setWar(id, true, o.since ?? now()); if (o.waive !== undefined) S.setWaive(id, o.waive); cache = null; } };
 }

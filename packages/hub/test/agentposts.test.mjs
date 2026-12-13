@@ -219,3 +219,28 @@ test("operator can register a token by its hash; erase removes tokens and posts"
   hub.admin.remove("gone", "test");
   assert.equal(n("agent_posts"), 0); assert.equal(n("agent_tokens"), 0);
 });
+
+test("settings: agent battle switch (cal-product-agent-switch-place-v1): shown with the flag on, hidden off, no token in it, same state as /world", async () => {
+  delete process.env.AGENT_BATTLES;
+  try {
+    let h = await html("/settings/agents", "bo");
+    assert.doesNotMatch(h, /id="agent-battles"/, "flag off: no section");
+    assert.match(h, /<h1>Agents that post for you<\/h1>/);
+    process.env.AGENT_BATTLES = "1";
+    h = await html("/settings/agents", "bo");
+    assert.match(h, /id="agent-battles"/); assert.match(h, /Agents that post and fight for you/);
+    assert.match(h, /data-ab-sw aria-checked="false"/); assert.match(h, /data-ab-onp hidden/);
+    assert.match(h, /CALDERA_AGENT_TOKEN/);
+    const { token } = await newToken("bo", "Battle Bot");
+    h = await html("/settings/agents", "bo");
+    assert.ok(!h.includes(token), "the saved token never shows again");
+    assert.match(h, /<b data-ab-names>[^<]*Battle Bot<\/b>/); assert.match(h, /data-ab-none hidden/);
+    let r = await as("bo", "/v1/world/battle/agent", { on: true, place: "settings" }); assert.equal(r.status, 200); assert.equal(r.body.agent.on, 1);
+    assert.match(await html("/settings/agents", "bo"), /data-ab-sw aria-checked="true"/);
+    r = await (await fetch(base + "/v1/world/battle/me", { headers: { cookie: await cookie("bo") } })).json(); assert.equal(r.agent.on, 1, "world sees the settings switch");
+    r = await as("bo", "/v1/world/battle/agent", { on: false, place: "world" }); assert.equal(r.body.agent.on, 0);
+    assert.match(await html("/settings/agents", "bo"), /data-ab-sw aria-checked="false"/);
+    const out = await fetch(base + "/settings/agents", { redirect: "manual" });
+    assert.equal(out.status, 302); assert.match(out.headers.get("location"), /^\/signin\?back=%2Fsettings%2Fagents/);
+  } finally { delete process.env.AGENT_BATTLES; }
+});

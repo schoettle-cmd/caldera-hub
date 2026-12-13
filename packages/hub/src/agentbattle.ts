@@ -29,6 +29,9 @@ export function agentNote(v: unknown): string {
   return s.replace(/\s+/g, " ").trim().slice(0, AB.noteMax);
 }
 
+export type AbPlace = "settings" | "world";
+export const abPlace = (v: unknown): AbPlace => v === "settings" ? "settings" : "world";
+
 export interface AgentMove { night: number; kind: string; detail: string; agent: string; at: number }
 export function agentBattleStore(q: Q) {
   q(`CREATE TABLE IF NOT EXISTS agent_battle_assign (member TEXT PRIMARY KEY, on_ INTEGER, ts INTEGER)`).run();
@@ -36,9 +39,23 @@ export function agentBattleStore(q: Q) {
   q(`CREATE TABLE IF NOT EXISTS agent_battle_moves (k INTEGER PRIMARY KEY AUTOINCREMENT, night INTEGER, member TEXT, agent TEXT, kind TEXT, detail TEXT, at INTEGER)`).run();
   q(`CREATE INDEX IF NOT EXISTS agent_battle_moves_m ON agent_battle_moves(member, night)`).run();
   q(`CREATE TABLE IF NOT EXISTS agent_battle_notes (night INTEGER, member TEXT, agent TEXT, note TEXT, at INTEGER, PRIMARY KEY (night, member))`).run();
+  // cal-product-agent-switch-place-v1: who saw the switch, once per member, page and day; where they turned it on
+  q(`CREATE TABLE IF NOT EXISTS agent_battle_seen (member TEXT, place TEXT, day TEXT, PRIMARY KEY (member, place, day))`).run();
+  try { q(`ALTER TABLE agent_battle_assign ADD COLUMN place TEXT`).run(); } catch { /* already there */ }
   return {
     assigned: (id: string) => !!(q("SELECT on_ FROM agent_battle_assign WHERE member=?").get(id) as any)?.on_,
-    assign: (id: string, on: boolean, at: number) => q("INSERT OR REPLACE INTO agent_battle_assign VALUES (?,?,?)").run(id, on ? 1 : 0, at),
+    assign: (id: string, on: boolean, at: number, place: AbPlace = "world") =>
+      q("INSERT OR REPLACE INTO agent_battle_assign (member, on_, ts, place) VALUES (?,?,?,?)").run(id, on ? 1 : 0, at, place),
+    /** true the first time this member sees the switch on this page this day (UTC day) */
+    seen: (id: string, place: AbPlace, at: number) =>
+      q("INSERT OR IGNORE INTO agent_battle_seen VALUES (?,?,?)").run(id, place, new Date(at).toISOString().slice(0, 10)).changes > 0,
+    /** counts by place: members who saw the switch (distinct) and members who have it on, by the place they turned it on */
+    placeCounts: () => {
+      const out: Record<string, { seen: number; on: number }> = { settings: { seen: 0, on: 0 }, world: { seen: 0, on: 0 } };
+      for (const r of q("SELECT place, COUNT(DISTINCT member) n FROM agent_battle_seen GROUP BY place").all() as any[]) if (out[r.place]) out[r.place].seen = r.n;
+      for (const r of q("SELECT COALESCE(place,'world') place, COUNT(*) n FROM agent_battle_assign WHERE on_=1 GROUP BY 1").all() as any[]) if (out[r.place]) out[r.place].on = r.n;
+      return out;
+    },
     allowed: (id: string) => !!q("SELECT 1 FROM agent_battle_allow WHERE member=?").get(id),
     allow: (id: string, on: boolean, at: number) => on ? q("INSERT OR REPLACE INTO agent_battle_allow VALUES (?,?)").run(id, at) : q("DELETE FROM agent_battle_allow WHERE member=?").run(id),
     allowCount: () => (q("SELECT COUNT(*) n FROM agent_battle_allow").get() as any).n as number,
@@ -58,7 +75,7 @@ export function agentBattleStore(q: Q) {
       allow: (q("SELECT COUNT(*) n FROM agent_battle_allow").get() as any).n as number,
       battles: (q("SELECT COUNT(*) n FROM (SELECT DISTINCT night, member FROM agent_battle_moves WHERE night>?)").get(night - days) as any).n as number,
       moves: (q("SELECT COUNT(*) n FROM agent_battle_moves WHERE night>?").get(night - days) as any).n as number }),
-    erase: (id: string) => { for (const t of ["agent_battle_assign", "agent_battle_allow", "agent_battle_moves", "agent_battle_notes"]) q(`DELETE FROM ${t} WHERE member=?`).run(id); },
+    erase: (id: string) => { for (const t of ["agent_battle_assign", "agent_battle_allow", "agent_battle_moves", "agent_battle_notes", "agent_battle_seen"]) q(`DELETE FROM ${t} WHERE member=?`).run(id); },
   };
 }
 export type AgentBattleStore = ReturnType<typeof agentBattleStore>;

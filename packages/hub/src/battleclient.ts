@@ -650,7 +650,7 @@ export function battleClient() {
     if ((b = t.closest('[data-ord]'))) { if (b.getAttribute('aria-checked') !== 'true') tnSave('/v1/world/battle/tonight', { order: b.getAttribute('data-ord') }, '[data-ord="' + b.getAttribute('data-ord') + '"]'); return; }
     if ((b = t.closest('[data-aim]'))) { var ah = b.getAttribute('data-aim'), ad = b.getAttribute('data-d'); tnSave('/v1/world/battle/aim', ad === '1' ? { target: ah } : { target: ah, off: true }, '[data-aim="' + ah + '"][data-d="' + ad + '"]'); return; }
     if ((b = t.closest('[data-fbk]'))) { e.preventDefault(); var fk = document.getElementById('chFbk'); if (fk) fk.click(); return; }
-    if ((b = t.closest('[data-ab-sw]'))) { tnSave('/v1/world/battle/agent', { on: b.getAttribute('aria-checked') !== 'true' }, '[data-ab-sw]'); return; }
+    if ((b = t.closest('[data-ab-sw]'))) { tnSave('/v1/world/battle/agent', { on: b.getAttribute('aria-checked') !== 'true', place: 'world' }, '[data-ab-sw]'); return; }
     if ((b = t.closest('[data-ab-copy]'))) { var abt = bar.querySelector('[data-ab-text]'); if (abt && navigator.clipboard) navigator.clipboard.writeText(abt.textContent).then(function () { b.textContent = 'Copied'; setTimeout(function () { b.textContent = 'Copy'; }, 1600); }, function () {}); return; }
     if ((b = t.closest('[data-strike]'))) { tnSave('/v1/world/battle/tonight', { strike: b.getAttribute('aria-pressed') !== 'true' }, '[data-strike]'); return; }
     if ((b = t.closest('[data-armo]'))) { armOpen = !armOpen; render(); var fb = panel.querySelector(armOpen ? '.b-bc:not([disabled])' : '[data-armo]'); if (fb) try { fb.focus({ preventScroll: true }); } catch (e5) {} return; }
@@ -1078,7 +1078,7 @@ export function battleClient() {
     var s3 = '<div class="b-step"><h3><i>3</i>Tonight\'s orders</h3><p>Pick one. Rivals see your orders only in the replay.</p><div role="radiogroup" aria-label="Tonight\'s orders">'
       + opt('atk', '<span class="plus">Reach 2 more rivals</span><span class="minus">25 points more of every hit gets through</span>') + opt('bal', '<span>Your reach and your shield as you earned them</span>')
       + opt('tur', '<span class="plus">20 points less of every hit gets through</span><span class="minus">1 missile in 3 stays home and is not kept</span>') + '</div></div>';
-    return head + (T.dome ? '<p class="b-sub" style="margin-top:10px">First battles: your beginner dome holds 99% of every hit for your first 30 days.</p>' : '') + work + tiles + '<div class="b-steps">' + s1 + s2 + s3 + abStep() + '</div>' + (me.chOn ? chForm() : '')
+    return head + (T.dome ? '<p class="b-sub" style="margin-top:10px">First battles: your beginner dome holds 99% of every hit for your first 30 days.</p>' : '') + work + tiles + '<div class="b-steps">' + abStep() + (me && me.agent ? '<p class="ab-or">Or move by hand</p>' : '') + s1 + s2 + s3 + '</div>' + (me.chOn ? chForm() : '')
       + '<div class="b-foot"><span role="status">' + (T.savedAt && !tnErr ? '<span class="ok">Saved ' + hhmm(T.savedAt) + '.</span> ' : '') + 'You can change all of this until ' + lkPT + ' PT.</span><button type="button" class="b-gb" data-armo aria-expanded="' + armOpen + '">Armory: add a bomb</button></div>'
       + (tnErr ? '<p class="b-arm-err" role="alert">' + esc(tnErr) + '</p>' : '') + (armOpen ? armoryHtml(false) : '')
       + (document.getElementById('chFbk') ? '<a class="b-fb" href="#feedback" data-fbk>Feedback</a>' : '');   // phones: the floating tab is off on /world (DESIGN.md F8)
@@ -1096,7 +1096,16 @@ export function battleClient() {
     return h + '<div class="ab-on"' + (names.length ? '' : ' style="grid-template-columns:1fr"') + '>' + tok
       + (names.length ? '<div class="ab-box"><div class="ab-box-h"><span id="ab-bx">Paste this to your agent</span><button type="button" class="ab-copy" data-ab-copy aria-describedby="ab-bx">Copy</button></div><pre data-ab-text>' + esc(A.howto || '') + '</pre><p class="ab-box-f">Set CALDERA_AGENT_TOKEN on your machine. Do not paste the token into the chat.</p></div>' : '')
       + '<div class="ab-stat' + (A.moves ? ' moved' : '') + '" role="status"><p>' + stat + '</p>' + (A.page ? '<a href="' + esc(A.page) + '">What my agent did</a>' : '') + '</div>'
-      + '<p class="ab-note">You can still move by hand. Agent moves and your moves count together, with the same caps.' + rec + '</p></div></div>';
+      + '<p class="ab-note">Agent moves and your moves count together, with the same caps.' + rec + '</p></div></div>';
+  }
+  /** cal-product-agent-switch-place-v1: count the switch once when it comes into view (the server keeps it to once per member, page and day) */
+  function abSeen() {
+    var sw = panel && panel.querySelector('[data-ab-sw]'); if (!sw || abSeen.sent || abSeen.el === sw) return; abSeen.el = sw;
+    var go = function () { if (abSeen.sent) return; abSeen.sent = 1; post('/v1/world/battle/agent/seen', { place: 'world' }).catch(function () {}); };
+    if (!('IntersectionObserver' in window)) { go(); return; }
+    if (abSeen.io) abSeen.io.disconnect();
+    abSeen.io = new IntersectionObserver(function (es) { for (var i = 0; i < es.length; i++) if (es[i].isIntersecting) { go(); abSeen.io.disconnect(); return; } }, { threshold: 0.6 });
+    abSeen.io.observe(sw);
   }
   /** each change saves at once (LOOP.md c.10); the card re-renders from the answer and the focus goes back to the same control */
   function tnSave(path, body, focus) {
@@ -1286,7 +1295,7 @@ export function battleClient() {
       popRefresh(); return; }
     if (me.tonight) {
       var X = tnState(); panel.setAttribute('data-lk', X.run ? 'run' : X.lk ? 'lock' : 'open'); panel.innerHTML = tonightHtml();
-      if (armOpen || X.lk) armStart(); armClockGo(); popRefresh(); tnRefocus();
+      if (armOpen || X.lk) armStart(); armClockGo(); popRefresh(); tnRefocus(); abSeen();
       if (location.hash === '#armory' && !render.did) { render.did = 1; try { panel.scrollIntoView({ block: 'nearest' }); } catch (e) {} }
       if (location.hash === '#reports' && !render.rep) { render.rep = 1; setTimeout(function () { var g = panel.querySelector('[data-pop="set"]'); if (g) popOpen('set', g); }, 0); }
       return;
@@ -1927,7 +1936,11 @@ html.b-sum-on{overflow:hidden}
 .ab-stat{display:flex;flex-wrap:wrap;align-items:center;gap:0 12px;font-size:13.5px;color:var(--text-strong)}
 .ab-stat p{margin:0;display:flex;align-items:center;gap:8px;min-height:44px;flex:1 1 220px;font-variant-numeric:tabular-nums}
 .ab-stat p::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--text-muted)}.ab-stat.moved p::before{background:var(--accent);box-shadow:none}
-@media (min-width:900px){.ab-on{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:8px 24px;align-items:start}.ab-box{grid-column:2;grid-row:1/span 3}.ab-box pre{max-height:none}}
+@media (min-width:900px){.ab-on{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:8px 24px;align-items:start}.ab-box{grid-column:2;grid-row:1/span 3}}
+.b-steps>.ab-step{border-top:0;padding:8px 0 12px}
+.ab-or{grid-column:1/-1;margin:0;padding:12px 0 0;border-top:1px solid var(--rule);font:600 12.5px/1.4 var(--ui);color:var(--ink2)}
+.ab-or+.b-step{padding-left:0;padding-top:8px}
+.b-steps .ab-box pre{max-height:132px;overflow:auto}
 @media (prefers-reduced-motion:reduce){.ab-sw span,.ab-sw span::after{transition:none}}
 /* 900 px and up: the targets column is the widest, so the handle stays readable next to its control */
 @media (min-width:900px){.b-steps{grid-template-columns:minmax(0,.9fr) minmax(0,1.3fr) minmax(0,1fr)}.b-rvs .b-rv{grid-template-columns:26px minmax(0,1fr) 88px;gap:0 8px;padding:4px 8px}.b-rvs .b-rv .av,.b-rvs .b-rv .b-av{width:26px;height:26px}.b-stp,.b-aim{width:88px}.b-aim i{font-size:12px}.b-twr{padding:8px 2px 7px}.b-twr .pc{font-size:16px}}

@@ -2029,10 +2029,15 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
   const TIE = tie({ q, botUa: BOT_UA, ipOf, tooMany: (k, m) => tooMany(k, m), memberOf: r => memberOf(r), emailOf: memberEmail,
     founder: () => (opts.founder ? byHandle(String(opts.founder).toLowerCase())?.id : null) || null });
   (admin as any).refStats = (days?: number) => REFS.stats(days);   // admin.js ref-stats
+  /** the server's AGENT_BATTLES state: this process's env when set, else what the running hub wrote at start, else "unknown" */
+  const agentBattlesFlag = (): string => {
+    if (process.env.AGENT_BATTLES !== undefined) return process.env.AGENT_BATTLES === "1" ? "all" : "allowlist";
+    try { const v = (q("SELECT v FROM hub_meta WHERE k='agent_battles_flag'").get() as any)?.v; const f = v && JSON.parse(v).flag; if (f === "all" || f === "allowlist") return f; } catch { /* unknown */ }
+    return "unknown"; };
   (admin as any).agentBattles = {   // admin.js agent-battles-allow|deny <handle>, agent-battles-stats (counts only)
     allow: (h: string, on: boolean) => { const pr = byHandle(String(h || "").replace(/^@/, "").toLowerCase()); if (!pr || !BATTLE) return { ok: false, error: "no such member, or battles off" };
       BATTLE.agentBattles.store.allow(pr.id, on, Date.now()); return { ok: true, on, allowlist: BATTLE.agentBattles.store.allowCount() }; },
-    stats: () => BATTLE ? { flag: process.env.AGENT_BATTLES === "1" ? "all" : "allowlist", ...BATTLE.agentBattles.counts() } : { error: "battles off" } };
+    stats: () => BATTLE ? { flag: agentBattlesFlag(), ...BATTLE.agentBattles.counts(), byPlace: BATTLE.agentBattles.store.placeCounts() } : { error: "battles off" } };
   (admin as any).tieStats = (days?: number) => TIE.stats(days);   // admin.js tie-stats
   // Caldera x Orpheus tie, Part 2 (orpheustie.ts): the handle link, unlink, and the daily fleet feed
   // Founding Fleet window words on the first-value card (Growth Engine 11-24): only while useorpheus.com/api/fleet says open
@@ -2796,7 +2801,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
     publicRepos: (h) => ((publicCityOf(h)?.districts || []) as any[]).flatMap((d: any) => (d.repos || []).filter((r: any) => !r.locked && r.name).map((r: any) => String(r.name))),
     notify: (to, a) => { alerts.post({ title: a.title, body: a.body, ctaLabel: a.ctaLabel, ctaUrl: a.ctaUrl, target: to, key: a.key, by: "gifts" }); },
     onChange: () => FEED?.invalidate() });
-  FEED = feed({ orph: (id: string) => { const f = ORPH.fleetOf(id), n = fleetAgents(f); return n ? { n, gold: !!f!.founding } : null; }, track: (r, st, d) => FUNNEL.track(r, st as any, d), agentLimits: (opts as any).agentLimits, promo: POINTS ? { card: req => POINTS.promoCard("feed", pointsViewer(req)), css: PR_CSS } : undefined, q, now, hub: opts.publicUrl || "https://caldera.social", profile, byHandle, body, listed, modOf, areFriends, befriend: (a, b, kind, ts, why) => { befriend(a, b, kind, ts, why); worldCache = null; },
+  FEED = feed({ agentBattle: id => BATTLE ? BATTLE.agentBattles.view(id) : null, orph: (id: string) => { const f = ORPH.fleetOf(id), n = fleetAgents(f); return n ? { n, gold: !!f!.founding } : null; }, track: (r, st, d) => FUNNEL.track(r, st as any, d), agentLimits: (opts as any).agentLimits, promo: POINTS ? { card: req => POINTS.promoCard("feed", pointsViewer(req)), css: PR_CSS } : undefined, q, now, hub: opts.publicUrl || "https://caldera.social", profile, byHandle, body, listed, modOf, areFriends, befriend: (a, b, kind, ts, why) => { befriend(a, b, kind, ts, why); worldCache = null; },
     memberOf, sameOrigin, readBody, json, navify, weekScore, tooMany, founder: opts.founder || null, ogTags, hasCity: (h: string) => fs.existsSync(path.join(opts.dataDir, "profiles", h, "city.html")), toolItems: () => TOOLS ? TOOLS.feedItems() : [],
     tagsOf: (pr: any) => B.tagsOf(pr), vocab: ext.tagVocab().problems, stackVocab: ext.tagVocab().stack, requestIntro: (from, to) => B.requestIntro(from, to), decide: (me, from, yes) => B.decide(me, from, yes),
     notify: (to, a) => { alerts.post({ title: a.title, body: a.body, ctaLabel: a.ctaLabel, ctaUrl: a.ctaUrl, target: to, key: a.key, by: "feed" }); },
@@ -4364,7 +4369,10 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
     return { flagged: rows.length, reachable: rows.filter(r => mail.reconnectTo(r.profile_id)).length }; };
 
   return { upgradesRun: upRun, teamRun: () => TEAM ? TEAM.run() : 0, teamId: () => TEAM ? TEAM.id() : "", orpheus: ORPH, connectReport: (from?: string, weeks?: number) => EMP!.connectReport(from, weeks), stuckClaim: (o: any) => EMP.stuckClaim(o), emailPagesDaily: () => EMP.daily(), reconnect: { sweep: (max?: number) => reconnectOn ? reconnectSweep(max) : Promise.resolve(0), stats: reconnectStats, compose: mail.reconnectCompose }, ext, server, privateServer, db, admin, mail, featureMail: FEATURE, notif: () => NOTIF, feed: FEED!, messages: MSG!, guide: GUIDE, offerNamed: () => offerNamed(), digestFor, networkFor, feedReady, headerItems, privateModes: PM, promptPrivateChoice, act: { token: (v: string, h: string, ttl?: number) => actToken(v, h, ttl), read: readAct },
-    listen: (port = opts.port || 8787, host = process.env.CALDERA_HOST || "127.0.0.1") => new Promise<number>(r => server.listen(port, host, () => r((server.address() as any).port))),
+    listen: (port = opts.port || 8787, host = process.env.CALDERA_HOST || "127.0.0.1") => new Promise<number>(r => server.listen(port, host, () => {
+      // the live AGENT_BATTLES state, for admin agent-battles-stats (the admin tool runs without the hub's env file)
+      try { q("INSERT INTO hub_meta VALUES ('agent_battles_flag', ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v").run(JSON.stringify({ flag: process.env.AGENT_BATTLES === "1" ? "all" : "allowlist", ts: Date.now() })); } catch { /* best effort */ }
+      r((server.address() as any).port); })),
     listenPrivate: (port = opts.privatePort || 0) => new Promise<number>(r => privateServer.listen(port, "127.0.0.1", () => r((privateServer.address() as any).port))) };
 }
 

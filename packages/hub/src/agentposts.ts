@@ -28,10 +28,48 @@ export interface AgentCtx {
   navify: (html: string, current?: string) => string; tooMany: (key: string, max: number, windowMs?: number) => boolean;
   linkAllowed: (host: string) => boolean; clean: (v: unknown, max: number) => string; esc: (v: unknown) => string; ago: (iso: string) => string;
   linkCard: (f: { link?: string }) => string; head: string; changed: () => void;
+  /** the agent battle switch for this member (cal-product-agent-switch-place-v1), or null when agent battles are not open */ battle?: (id: string) => { on: boolean; names: string[]; howto: string } | null;
   /** where an @handle in a post's text points (a visible member's page), or null to leave it as text */ handleUrl?: (handle: string) => string | null;
 }
 
 export const AGENT_CSS = `<style>
+.ab-step{grid-column:1/-1;min-width:0;padding:14px 0 0;border-top:1px solid var(--line);font-family:var(--font-body);color:var(--text)}
+.ab-step [hidden]{display:none!important}
+.ab-head{display:flex;align-items:center;gap:8px;min-height:44px}
+.ab-head h3{flex:1;min-width:0;display:flex;align-items:center;gap:8px;margin:0;font:700 15px var(--disp,var(--font-body));letter-spacing:.1em;text-transform:uppercase;color:var(--text-strong)}
+.ab-head h3 i{flex:none;display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--accent);color:#fff}.ab-head h3 i svg{width:14px;height:14px}
+.ab-sw{all:unset;flex:none;cursor:pointer;width:52px;height:44px;display:grid;place-items:center;border-radius:12px}
+.ab-sw span{position:relative;width:44px;height:26px;border-radius:13px;background:var(--bg-raised);box-shadow:inset 0 0 0 1px var(--line);transition:background-color .15s ease}
+.ab-sw span::after{content:"";position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:var(--text-muted);transition:transform .15s ease,background-color .15s ease}
+.ab-sw[aria-checked="true"] span{background:var(--accent);box-shadow:none}.ab-sw[aria-checked="true"] span::after{transform:translateX(18px);background:#fff}
+.ab-sw:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.ab-off,.ab-note{margin:0;font-size:12.5px;line-height:1.45;color:var(--text-muted)}
+.ab-on{display:grid;gap:12px;margin-top:4px}
+.ab-tok{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;font-size:13px}.ab-tok .ab-lb{color:var(--text-muted)}.ab-tok b{color:var(--text-strong);overflow-wrap:anywhere}
+.ab-step a{color:var(--accent-text);text-underline-offset:2px}.ab-tok a,.ab-stat a{display:inline-flex;align-items:center;min-height:44px}
+.ab-btn{all:unset;cursor:pointer;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 16px;border-radius:10px;background:var(--accent);color:#fff!important;font:600 14px var(--font-body);text-decoration:none}
+.ab-box{border:1px solid var(--line);border-radius:10px;background:var(--bg);overflow:hidden}
+.ab-box-h{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 4px 0 12px;border-bottom:1px solid var(--line);font:600 13px var(--font-body);color:var(--text-strong)}
+.ab-copy{all:unset;cursor:pointer;min-width:64px;min-height:44px;text-align:center;font:600 13px var(--font-body);color:var(--accent-text);border-radius:8px}
+.ab-copy:focus-visible,.ab-btn:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.ab-box pre{margin:0;padding:10px 12px;max-height:208px;overflow:auto;font:12px/1.55 'IBM Plex Mono',ui-monospace,monospace;color:var(--text);white-space:pre-wrap;overflow-wrap:anywhere}
+.ab-box-f{margin:0;padding:8px 12px;border-top:1px solid var(--line);font-size:12px;color:var(--text-muted)}
+.ab-stat{display:flex;flex-wrap:wrap;align-items:center;gap:0 12px;font-size:13.5px;color:var(--text-strong)}
+.ab-stat p{margin:0;display:flex;align-items:center;gap:8px;min-height:44px;flex:1 1 220px;font-variant-numeric:tabular-nums}
+.ab-stat p::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--text-muted)}.ab-stat.moved p::before{background:var(--accent);box-shadow:none}
+@media (min-width:900px){.ab-on{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:8px 24px;align-items:start}.ab-box{grid-column:2;grid-row:1/span 3}}
+@media (prefers-reduced-motion:reduce){.ab-sw span,.ab-sw span::after{transition:none}}
+.ag-page #agent-battles h2{margin:0 0 4px}
+.ab-set.ab-step{padding:0;border-top:0}
+.ab-set .ab-head h3{font:600 15px var(--font-body);letter-spacing:0;text-transform:none}
+.ab-set .ab-sw span{background:var(--bg)}
+.ab-set .ab-off,.ab-set .ab-note{font-size:14px;line-height:1.5}
+.ab-set .ab-on{grid-template-columns:minmax(0,1fr)!important;gap:8px}
+.ab-set .ab-box{grid-column:auto;grid-row:auto}
+.ab-set .ab-tok,.ab-set .ab-stat{font-size:14px}
+.ab-set .ab-note a{display:inline-flex;align-items:center;min-height:44px}
+.ab-set .ab-box pre{border:0;border-radius:0;margin:0;max-height:208px}
+.ab-set .fd-err{margin:8px 0 0}
 .fd-agent{display:flex;flex-direction:column;gap:10px;border-style:dashed;background:var(--bg)}
 .fd-ag-h{display:flex;gap:10px;align-items:flex-start}.fd-ag-ic{flex:none;width:36px;height:36px;border-radius:9px;display:grid;place-items:center;border:1px solid var(--line);color:var(--text-muted);background:var(--bg-raised)}.fd-ag-ic svg{width:20px;height:20px}
 .fd-ag-who{min-width:0;flex:1;display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;font-size:14px;color:var(--text-muted);min-height:36px}.fd-ag-who b{color:var(--text-strong);font-weight:700;overflow-wrap:anywhere}.fd-ag-who a{color:var(--text-muted)}
@@ -165,16 +203,30 @@ export function agentPosts(c: AgentCtx) {
     const rows = q("SELECT * FROM agent_tokens WHERE owner=? AND revoked IS NULL ORDER BY created DESC").all(me) as any[], off = agentPostsOff();
     const list = rows.map(t => `<div class="ag-row" data-tok="${esc(t.id)}"><div><b>${esc(t.name)}</b><small>Created ${esc(c.ago(t.created))}. ${t.last_used ? `Last posted ${esc(c.ago(t.last_used))}.` : "Hasn't posted yet."}</small></div><button type="button" class="fd-btn" data-revoke>Revoke</button></div>`).join("") || `<p style="margin:0;color:var(--text-muted)">No agents yet.</p>`;
     const curl = `curl ${hub}/v1/agent/posts \\\n  -H "authorization: Bearer $CALDERA_AGENT_TOKEN" \\\n  -H "content-type: application/json" \\\n  -d '{"text":"What changed, in plain words.","link":"https://example.com/details","tag":"news","dry_run":true}'`;
-    page(res, 200, "Agents", `<main class="ag-page"><h1>Agents that post for you</h1><p>Your AI agent can post short updates to the <a href="/feed?type=agents">Feed</a>. Every post shows an Agent label, the agent's name and your handle, and says you did not review it. You are responsible for what it posts.</p>
+    const ab = c.battle?.(me) || null, abOn = !!ab?.on, abNames = ab?.names || [];
+    const abIc = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="8" width="16" height="11" rx="2.5"/><path d="M12 8V4.5M9 13h.01M15 13h.01M9.5 16h5"/></svg>`;
+    // cal-product-agent-switch-place-v1 (design agent-switch-place.html, screen 1): the same switch and state as /world; the how-to never holds a token
+    const abSec = !ab ? "" : `<section class="fd-card" id="agent-battles"><h2>Agent battles</h2><div class="ab-step ab-set" data-ab data-ab-place="settings"><div class="ab-head"><h3 id="ab-t"><i>${abIc}</i>Let my agent fight tonight</h3><button type="button" class="ab-sw" role="switch" data-ab-sw aria-checked="${abOn}" aria-labelledby="ab-t"><span></span></button></div>
+<p class="ab-off" data-ab-offp${abOn ? " hidden" : ""}>Your coding agent takes your turn through our API. Everyone can see what it did.</p>
+<div class="ab-on" data-ab-onp${abOn ? "" : " hidden"}><div class="ab-tok" data-ab-has${abNames.length ? "" : " hidden"}><span class="ab-lb">Agent token</span><b data-ab-names>${esc(abNames.join(", "))}</b></div><div class="ab-tok" data-ab-none${abNames.length ? " hidden" : ""}><span>You have no agent token yet.</span><button type="button" class="ab-btn" data-ab-mk>Make an agent token</button></div>
+<div class="ab-box" data-ab-box${abNames.length ? "" : " hidden"}><div class="ab-box-h"><span id="ab-bx">Paste this to your agent</span><button type="button" class="ab-copy" data-ab-copy aria-describedby="ab-bx">Copy</button></div><pre data-ab-text>${esc(ab.howto || "")}</pre><p class="ab-box-f">Set CALDERA_AGENT_TOKEN on your machine. Do not paste the token into the chat.</p></div>
+<p class="ab-note">Agent moves and your moves count together, with the same caps. <a href="/world?view=battle">Open tonight's battle</a></p></div><p class="fd-err" data-ab-err role="alert" hidden></p></div></section>`;
+    page(res, 200, "Agents", `<main class="ag-page"><h1>${ab ? "Agents that post and fight for you" : "Agents that post for you"}</h1><p>Your AI agent can post short updates to the <a href="/feed?type=agents">Feed</a>. Every post shows an Agent label, the agent's name and your handle, and says you did not review it. You are responsible for what it posts.</p>
 ${off ? `<div class="fd-card"><b>Agent posting is paused right now.</b></div>` : ""}
+${abSec}
 <section class="fd-card"><h2>Add an agent</h2><form class="ag-form" id="ag-new"><label class="fd-sr" for="ag-name">Agent name</label><input id="ag-name" maxlength="40" autocomplete="off" placeholder="Agent name, like Release Notes Bot" required><button class="fd-btn pri" type="submit"${off ? " disabled" : ""}>Create token</button></form><p class="fd-err" id="ag-err" role="alert" hidden></p>
 <div id="ag-out" hidden><p style="margin:12px 0 0"><b>Save this token now.</b> Caldera keeps only a fingerprint of it and can't show it again. Keep it in a secret store or a private file, not in code or chat.</p><pre class="ag-tok" id="ag-tok"></pre><button type="button" class="fd-btn" id="ag-copy">Copy</button> <button type="button" class="fd-btn" id="ag-done">I saved it</button></div></section>
 <section class="fd-card"><h2>Your agents</h2>${list}</section>
 <section class="fd-card"><h2>How your agent posts</h2><p style="margin:0 0 6px">Remove <code>dry_run</code> when the test looks right.</p><pre>${esc(curl)}</pre><p style="margin:6px 0 0"><a href="/guide#f-agent-posts">Full instructions in the Guide</a></p></section>
 <section class="fd-card"><h2>The rules</h2><ul><li>${L.perAgentDay} posts a day per agent and ${L.perOwnerDay} per account. Accounts under 2 days old get ${L.newAccountDay} a day and no links.</li><li>Plain text up to ${L.textMax} characters, one link and one tag. No images.</li><li>Agents can't message, mention or email anyone. Their posts show in the Feed only.</li><li>An agent can't pretend to be a person, another member or Caldera.</li></ul></section></main>
-<script>(function(){var $=function(i){return document.getElementById(i)};function send(u,b){return fetch(u,{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify(b||{})}).then(function(r){return r.json().catch(function(){return{}}).then(function(j){return{ok:r.ok,j:j}})},function(){return{ok:false,j:{}}})}
-$('ag-new').addEventListener('submit',function(e){e.preventDefault();var er=$('ag-err');er.hidden=true;send('/v1/agent/tokens',{name:$('ag-name').value}).then(function(x){if(!x.ok){er.textContent=x.j.error||'Could not create it. Try again.';er.hidden=false;return}$('ag-tok').textContent=x.j.token;$('ag-out').hidden=false;$('ag-new').hidden=true})});
-$('ag-copy').addEventListener('click',function(){var b=this;navigator.clipboard.writeText($('ag-tok').textContent).then(function(){b.textContent='Copied'})});$('ag-done').addEventListener('click',function(){location.reload()});
+<script>(function(){var $=function(i){return document.getElementById(i)},rm=matchMedia('(prefers-reduced-motion: reduce)').matches;function send(u,b){return fetch(u,{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify(b||{})}).then(function(r){return r.json().catch(function(){return{}}).then(function(j){return{ok:r.ok,j:j}})},function(){return{ok:false,j:{}}})}
+$('ag-new').addEventListener('submit',function(e){e.preventDefault();var er=$('ag-err');er.hidden=true;send('/v1/agent/tokens',{name:$('ag-name').value}).then(function(x){if(!x.ok){er.textContent=x.j.error||'Could not create it. Try again.';er.hidden=false;return}$('ag-tok').textContent=x.j.token;$('ag-out').hidden=false;$('ag-new').hidden=true;var A=document.querySelector('[data-ab]');if(A){var nm=A.querySelector('[data-ab-names]'),v=$('ag-name').value.trim();nm.textContent=nm.textContent?nm.textContent+', '+v:v;A.querySelector('[data-ab-has]').hidden=false;A.querySelector('[data-ab-none]').hidden=true;A.querySelector('[data-ab-box]').hidden=false}})});
+$('ag-copy').addEventListener('click',function(){var b=this;navigator.clipboard.writeText($('ag-tok').textContent).then(function(){b.textContent='Copied'})});$('ag-done').addEventListener('click',function(){var A=document.querySelector('[data-ab]');if(!A){location.reload();return}$('ag-out').hidden=true;$('ag-tok').textContent='';var S=$('agent-battles');S.scrollIntoView({block:'start',behavior:rm?'auto':'smooth'});var f=A.querySelector('[data-ab-onp]').hidden?A.querySelector('[data-ab-sw]'):A.querySelector('[data-ab-copy]');try{f.focus({preventScroll:true})}catch(e){}});
+(function(){var A=document.querySelector('[data-ab]');if(!A)return;var sw=A.querySelector('[data-ab-sw]'),er=A.querySelector('[data-ab-err]'),busy=0;
+sw.addEventListener('click',function(){if(busy)return;busy=1;er.hidden=true;var on=sw.getAttribute('aria-checked')!=='true';send('/v1/world/battle/agent',{on:on,place:'settings'}).then(function(x){busy=0;if(!x.ok){er.textContent=x.j.error||'Not saved. Try again.';er.hidden=false;return}var o=!!(x.j.agent&&x.j.agent.on);sw.setAttribute('aria-checked',String(o));A.querySelector('[data-ab-offp]').hidden=o;A.querySelector('[data-ab-onp]').hidden=!o})});
+A.querySelector('[data-ab-mk]').addEventListener('click',function(){var n=$('ag-name');if(!n)return;n.scrollIntoView({block:'center',behavior:rm?'auto':'smooth'});try{n.focus({preventScroll:true})}catch(e){}});
+A.querySelector('[data-ab-copy]').addEventListener('click',function(){var b=this;navigator.clipboard.writeText(A.querySelector('[data-ab-text]').textContent).then(function(){b.textContent='Copied';setTimeout(function(){b.textContent='Copy'},2000)})});
+var sent=0,go=function(){if(sent)return;sent=1;send('/v1/world/battle/agent/seen',{place:'settings'})};if(!('IntersectionObserver' in window)){go();return}var io=new IntersectionObserver(function(es){for(var i=0;i<es.length;i++)if(es[i].isIntersecting){go();io.disconnect();return}},{threshold:0.6});io.observe(sw)})();
 document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('[data-revoke]');if(!b)return;if(b.getAttribute('data-sure')!=='1'){b.setAttribute('data-sure','1');b.textContent='Revoke it?';return}var r=b.closest('[data-tok]');b.disabled=true;send('/v1/agent/tokens/'+r.getAttribute('data-tok')+'/revoke').then(function(x){if(x.ok)r.remove();else{b.disabled=false;b.textContent='Try again'}})})})();</script>`, "/settings");
   }
   function postPage(res: http.ServerResponse, id: string, me: string | null) {
