@@ -446,7 +446,7 @@ document.getElementById('back').onclick=function(){if(pw)pw.close()}})();</scrip
 
 /** Sends on hold (Growth Reengage 12-07 ret-caldera-hold-read-routed-mails, rule 13 f: at most 2 live growth changes per
  *  product). Held until the 2026-12-14 read; take a name out of this list only on the retention owner's word. */
-const HOLD = new Set(["obsidian-reconnect-mail", "say-hi-reply-ping", "kudos-received-mail"]);
+const HOLD = new Set(["obsidian-reconnect-mail", "say-hi-reply-ping", "kudos-received-mail", "first-hello-mail", "friend-suggest"]);   // Caldera Lead 12-14: hello mail + friend suggestions ended (code and data kept)
 export const HELD = (name: string) => HOLD.has(name) && process.env.CALDERA_HOLD_OFF !== "1";   // tests of the held sends set CALDERA_HOLD_OFF=1
 export function createHub(opts: HubOptions) {
   C.FLAGS.garden = !!opts.garden;   // paused unless this hub turns it on
@@ -3429,7 +3429,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
               soc.ug = ugRow({ handle: prS.handle, api: PUB(), token: pend.length ? UPS.token(prS.id, () => crypto.randomBytes(18).toString("base64url")) : "", pending: pend });
               if (pend.length) upCount(prS.id, "ret_return_with_pending", String(pend.length)); }
           } catch (e: any) { console.error("upgrades row", e?.message); }
-          if (own && soc && prS && rel === "city.html" && memberOf(req) === prS.id && FSUG) try {   // day-2 neighbours to add (friendsuggest.ts)
+          if (own && soc && prS && rel === "city.html" && memberOf(req) === prS.id && FSUG && !HELD("friend-suggest")) try {   // day-2 neighbours to add (friendsuggest.ts)
             const list = FSUG.pick(prS); if (list.length) soc.fs = fsCard({ api: PUB(), handle: prS.handle, key: FSUG.shown(prS.id, list, () => crypto.randomBytes(18).toString("base64url")), list });
           } catch (e: any) { console.error("friend suggest", e?.message); }
           if (own && soc && prS && rel === "city.html") try {   // notes this week (obsweek.ts): Obsidian cities only
@@ -4207,7 +4207,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
     skip: (id: string) => (!!TEAM && TEAM.isTeam(id)) || (!!opts.founder && byHandle(opts.founder.toLowerCase())?.id === id),
     sendHello: (o, a) => mail.sendHello(o, a), sendKudos: (o, a) => mail.sendKudos(o, a), held: (o: string) => mail.marketedToday(o), count: upCount });
   if (opts.email?.send || opts.email?.resendKey) {
-    const hi = () => { LIFE.helloSweep().then(n => { if (n) console.log(`[hellomail] sent ${n}`); }).catch((e: any) => console.error("[hellomail]", e?.message)); };
+    const hi = () => { if (HELD("first-hello-mail")) return; LIFE.helloSweep().then(n => { if (n) console.log(`[hellomail] sent ${n}`); }).catch((e: any) => console.error("[hellomail]", e?.message)); };
     const kd = () => { if (HELD("kudos-received-mail")) return; LIFE.kudosSweep().then(n => { if (n) console.log(`[kudosmail] sent ${n}`); }).catch((e: any) => console.error("[kudosmail]", e?.message)); };
     const t0 = setTimeout(() => { hi(); kd(); }, 180_000), t1 = setInterval(hi, 6 * 3600_000), t2 = setInterval(kd, 30 * 60_000);
     for (const t of [t0, t1, t2]) (t as any).unref?.();
