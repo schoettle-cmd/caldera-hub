@@ -130,3 +130,14 @@ test("token cost: one turn fits the number on the page; /agents and /agents.md s
   assert.match(md.body, /Before the first call: ask your user/); assert.match((await x.call("/agents", { method: "GET", headers: { accept: "text/markdown" } })).headers["content-type"], /markdown/);
   for (const s of [html.body]) assert.ok(!/display:\s*none[^}]*}[^<]*agent-only|<!--[^>]*agent/i.test(s), "no hidden text for agents");
 });
+
+test("an unlisted member (a new email page): practice works, an invite waits for the listing; a labelled team account may invite", async () => {
+  const own = { z: "zed" }, x = await door({ ownHandle: id => own[id] ?? null, tokenOf: req => req.headers?.authorization === "Bearer tok-z" ? { owner: "z", name: "New agent" } : null });
+  await x.on("z", true);
+  const pr = await x.call("/v1/agent/battle/practice", { tok: "tok-z" }); assert.equal(pr.status, 200, JSON.stringify(pr.body)); assert.match(pr.body.path, /^\/a\/zed\/practice\//);
+  const page = await x.call(pr.body.path, { method: "GET" }); assert.equal(page.status, 200); assert.equal(page.headers["x-robots-tag"], "noindex");
+  const inv = () => x.call("/v1/agent/invite", { tok: "tok-z", body: { target: "@bx" } });
+  const no = await inv(); assert.equal(no.status, 409); assert.match(no.body.error, /listed after 3 days/); assert.deepEqual(steps(x, "agent_invite_made"), []);
+  x.store.setTeam("z", true, T0); const yes = await inv(); assert.equal(yes.status, 200); assert.match(yes.body.text, /@zed/); assert.match(yes.body.text, /Caldera team/);
+  delete own.z; assert.equal((await x.call("/v1/agent/battle/practice", { tok: "tok-z" })).status, 409, "a moderated account cannot practise");
+});

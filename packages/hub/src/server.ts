@@ -1978,6 +1978,7 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
       names: o => (q("SELECT name FROM agent_tokens WHERE owner=? AND revoked IS NULL ORDER BY created").all(o) as any[]).map(r => String(r.name)),
       track: (r, step, detail, owner) => owner ? upCount(owner, step, detail) : FUNNEL.track(r, step as any, detail), page: v => agentPageHtml(v, { css: PM_CSS + CT_CSS, tag: TEAM_TAG, btn: invBtn, panel: INV_PANEL, js: INV_JS }), card: v => agentCard(v),
       // the agent door (agentdoorhub.ts, Studio order cal-growth-agent-door-v1): one gift building per invited agent, and blocks made in Messages count
+      ownHandle: id => { const pr = profile(id); return pr?.handle && !modOf(pr.handle, pr.id) ? pr.handle : null; },
       msgBlocked: (a, b) => { try { return !!q("SELECT 1 FROM msg_blocks WHERE blocker=? AND blocked=?").get(a, b); } catch { return false; } },
       gift: (id, key) => { const h = profile(id)?.handle; if (!h) return false; let city: any;
         try { city = JSON.parse(/<script type="application\/json" id="city-data">([\s\S]{1,3000000}?)<\/script>/.exec(fs.readFileSync(path.join(opts.dataDir, "profiles", h, "city.html"), "utf8"))![1]!); } catch { return false; }

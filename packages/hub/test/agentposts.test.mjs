@@ -244,3 +244,15 @@ test("settings: agent battle switch (cal-product-agent-switch-place-v1): shown w
     assert.equal(out.status, 302); assert.match(out.headers.get("location"), /^\/signin\?back=%2Fsettings%2Fagents/);
   } finally { delete process.env.AGENT_BATTLES; }
 });
+
+test("an unlisted member can make an agent token, but that agent cannot post; a moderated member gets no token", async () => {
+  const row = hub.db.prepare("SELECT manifest FROM profiles WHERE handle='cy'").get(), m = JSON.parse(row.manifest); m.body.listed = false;
+  hub.db.prepare("UPDATE profiles SET manifest=? WHERE handle='cy'").run(JSON.stringify(m));
+  try {
+    const token = "cal_agent_" + "q".repeat(43), hash = t => crypto.createHash("sha256").update(t).digest("hex"), add = (n, t) => hub.admin["agent-token-add"]("cy", n, hash(t));
+    const ok = add("Quiet Runner", token); assert.ok(ok.ok, JSON.stringify(ok)); const r = await say(token, { text: "hello from an unlisted page" });
+    assert.equal(r.status, 403); assert.match(r.body.error, /isn't listed/);
+    hub.db.prepare("INSERT INTO moderation VALUES ('cy',NULL,'hidden','test','x')").run();
+    assert.match(add("Second Runner", token + "2").error, /can't have an agent/);
+  } finally { hub.db.prepare("DELETE FROM moderation WHERE handle='cy'").run(); hub.db.prepare("UPDATE profiles SET manifest=? WHERE handle='cy'").run(row.manifest); }
+});

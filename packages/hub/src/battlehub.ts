@@ -36,7 +36,8 @@ export interface BattleHubCtx {
   /** agent-run battles (agentbattle.ts): a Bearer agent token's owner and agent name, the member's live agent names, events, the public page and its card */
   agent?: { tokenOf: (req: http.IncomingMessage) => { owner: string; name: string } | null; names: (owner: string) => string[];
     /** owner: count by member (agents call from curl, which the visitor count drops as a bot) */ track: (req: http.IncomingMessage, step: string, detail: string, owner?: string) => void; page: (v: AgentPageView) => string; card: (v: AgentPageView) => Promise<Buffer>;
-    /** the agent door (agentdoorhub.ts) */ newId?: () => string; gift?: (id: string, key: string) => boolean; msgBlocked?: (blocker: string, blocked: string) => boolean };
+    /** the agent door (agentdoorhub.ts) */ newId?: () => string; gift?: (id: string, key: string) => boolean; msgBlocked?: (blocker: string, blocked: string) => boolean;
+    /** the handle of any member who is not moderated, listed or not */ ownHandle?: (id: string) => string | null };
   /** challenge links (challenge.ts forNight): challenger -> preview-city targets, and duel aims; mark = count joins */
   /** challenge links on (CHALLENGE_LIVE) for this member: the battle screen shows the challenge form */
   challengeOn?: (id: string) => boolean;
@@ -79,9 +80,10 @@ export function battleHub(c: BattleHubCtx) {
   const newId = c.agent?.newId || (() => crypto.randomBytes(8).toString("base64url"));
   const D = doorStore(c.q, newId);
   const DH = !c.agent ? null : doorHub({ hub: c.hub, now, store: D, battles: AGB, newId, json: c.json, readBody: c.readBody, memberOf: c.memberOf, sameOrigin: c.sameOrigin,
-    tokenOf: c.agent.tokenOf, names: c.agent.names, track: c.agent.track, handle: id => ctxFor().byId.get(id)?.handle ?? null,
+    tokenOf: c.agent.tokenOf, names: c.agent.names, track: c.agent.track, handle: id => ctxFor().byId.get(id)?.handle ?? null, ownHandle: id => ctxFor().byId.get(id)?.handle ?? c.agent!.ownHandle?.(id) ?? null,
     idOf: h => ctxFor().ms.find(m => m.handle.toLowerCase() === h.toLowerCase())?.id ?? null, record: id => agentRecord(id),
-    fighter: id => { const x = ctxFor(), m = x.byId.get(id); return m ? fighterOf(x, m, turnNight().night - 1, true) || plainFighter(id, m.handle, (m as any).city) : null; },
+    fighter: id => { const x = ctxFor(), m = x.byId.get(id); const own = m ? null : c.agent!.ownHandle?.(id);
+      return m ? fighterOf(x, m, turnNight().night - 1, true) || plainFighter(id, m.handle, (m as any).city) : own ? plainFighter(id, own, null) : null; },
     gift: c.agent.gift, msgBlocked: c.agent.msgBlocked });
   const launch = () => Number(S.meta("launch")) || lastNight(now());
   /** agents with a move or a practice match, our own team accounts left out: active in the last 7 days, and new ones (first act ever) in the last 14 */

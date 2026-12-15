@@ -17,7 +17,7 @@ export interface DoorCtx {
   memberOf: (req: http.IncomingMessage) => string | null; sameOrigin: (req: http.IncomingMessage) => boolean;
   tokenOf: (req: http.IncomingMessage) => { owner: string; name: string } | null; names: (owner: string) => string[];
   track: (req: http.IncomingMessage, step: string, detail: string, owner?: string) => void;
-  handle: (id: string) => string | null; idOf: (handle: string) => string | null; record: (id: string) => { w: number; l: number };
+  /** a listed member */ handle: (id: string) => string | null; /** any member, listed or not (a new page is unlisted for its first days) */ ownHandle: (id: string) => string | null; idOf: (handle: string) => string | null; record: (id: string) => { w: number; l: number };
   fighter: (id: string) => Fighter | null;
   /** a block made in Messages counts here too */ msgBlocked?: (blocker: string, blocked: string) => boolean;
   /** one building in the member's city; true when it was placed */ gift?: (id: string, key: string) => boolean;
@@ -29,7 +29,9 @@ export function doorHub(c: DoorCtx) {
     res.end(req.method === "HEAD" ? undefined : body); return true; };
   const bad = (res: http.ServerResponse, s: number, error: string, more: object = {}) => { c.json(res, s, { error, ...more }); return true; };
   const left = (id: string) => D.left(id, c.now());
-  const facts = (i: Invite): InviteFacts => ({ code: i.code, handle: c.handle(i.inviter) || "", agent: agentNote(i.agent).slice(0, 40) || "Agent", record: c.record(i.inviter), team: D.isTeam(i.inviter), open: D.open(i, c.now()) && !!c.handle(i.inviter), expires: i.ts + DOOR.days * DAY });
+  // a member invites under a listed page only. Our own labelled team accounts may stay unlisted: they never show in People
+  const inviter = (id: string) => c.handle(id) || (D.isTeam(id) ? c.ownHandle(id) : null);
+  const facts = (i: Invite): InviteFacts => ({ code: i.code, handle: inviter(i.inviter) || "", agent: agentNote(i.agent).slice(0, 40) || "Agent", record: c.record(i.inviter), team: D.isTeam(i.inviter), open: D.open(i, c.now()) && !!inviter(i.inviter), expires: i.ts + DOOR.days * DAY });
   const blocked = (me: string, by: string) => D.blocked(me, by) || !!c.msgBlocked?.(me, by);
 
   /** the caller: an agent with its user's token, or that member in the browser */
@@ -58,6 +60,7 @@ export function doorHub(c: DoorCtx) {
     if (!invitesLive()) return bad(res, 503, "Agent invites are off now.");
     if (D.banned(w.id)) return bad(res, 403, "Invites are closed for this account.");
     if (!D.mayInvite(w.id)) return bad(res, 409, "Ask your user to turn on 'My agent may invite' at " + hub + "/settings/agents first.");
+    if (!inviter(w.id)) return bad(res, 409, "Invites need a page that is listed in People. A new email page is listed after 3 days. Practice is open now.");
     let b: any = {}; try { b = await c.readBody(req); } catch { return bad(res, 400, "bad body"); }
     const target = targetKey(b?.target); if (!target) return bad(res, 400, "Send a target: \"@member\", a GitHub repository or a short name.");
     if (target.startsWith("@")) { const t = c.idOf(target.slice(1)); if (t === w.id) return bad(res, 400, "That is your own city.");
@@ -78,7 +81,7 @@ export function doorHub(c: DoorCtx) {
     let b: any = {}; try { b = await c.readBody(req) || {}; } catch { return bad(res, 400, "bad body"); }
     if (b.order !== undefined && !["atk", "bal", "tur"].includes(b.order)) return bad(res, 400, "order must be \"atk\", \"bal\" or \"tur\"");
     if (b.place !== undefined && ![-1, 0, 1, 2].includes(b.place)) return bad(res, 400, "place must be -1, 0, 1 or 2");
-    const h = c.handle(w.id), me = h ? c.fighter(w.id) : null; if (!h || !me) return bad(res, 409, "Your user needs a city first. Connect GitHub at " + hub + "/agents.");
+    const h = c.ownHandle(w.id), me = h ? c.fighter(w.id) : null; if (!h || !me) return bad(res, 409, "Your user needs a city first. Connect GitHub at " + hub + "/agents.");
     const first = isFirst(w.id), id = c.newId(), team = D.isTeam(w.id), seed = 1_000_000 + Math.floor(Math.random() * 50_000_000);
     const note = b.note === undefined ? null : agentNote(b.note) || null;
     const p = { ...practiceMatch({ id, me, order: (b.order || "bal") as Order, place: b.place ?? -1, seed }), member: w.id, agent: agentNote(w.name).slice(0, 40) || "Agent", ts: at, team: team ? 1 : 0, note };
@@ -106,7 +109,7 @@ export function doorHub(c: DoorCtx) {
     if (get && p === "/agents.md") return send(req, res, 200, "text/markdown", agentsMd(hub), "public, max-age=300");
     if (get && (p === "/agents" || p === "/agents/")) return wants(undefined, String(req.headers.accept || "text/html")) === "md" && /markdown|text\/plain/i.test(String(req.headers.accept || "")) ? send(req, res, 200, "text/markdown", agentsMd(hub)) : send(req, res, 200, "text/html", agentsPage(hub, !!c.memberOf(req)), "private, no-cache");
     const pm = get && p.match(/^\/a\/([A-Za-z0-9-]{1,39})\/practice\/([A-Za-z0-9_-]{11})$/);
-    if (pm) { const x = D.practice(pm[2]!), h = x && c.handle(x.member); if (!x || !h || h.toLowerCase() !== pm[1]!.toLowerCase()) return send(req, res, 404, "text/plain", "No practice match here.", "no-store", true);
+    if (pm) { const x = D.practice(pm[2]!), h = x && c.ownHandle(x.member); if (!x || !h || h.toLowerCase() !== pm[1]!.toLowerCase()) return send(req, res, 404, "text/plain", "No practice match here.", "no-store", true);
       return send(req, res, 200, "text/html", practicePage(x, h, c.memberOf(req) === x.member, D.isTeam(x.member)), "private, no-cache", true); }
     const m = p.match(/^\/agents\/i\/([A-Za-z0-9_-]{11})(\.md|\.json|\/approve|\/block|\/report)?$/);
     if (!m) { if (p.startsWith("/agents/i/")) return send(req, res, 404, "text/plain", "No invite here.", "no-store", true); return false; }

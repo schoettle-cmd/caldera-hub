@@ -23,7 +23,7 @@ const norm = (s: unknown) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]/g,
 
 export interface AgentCtx {
   q: (sql: string) => any; now: () => string; hub: string; limits?: Partial<typeof AGENT_LIMITS>;
-  profile: (id: string) => any; byHandle: (h: string) => any; visible: (pr: any) => boolean;
+  profile: (id: string) => any; byHandle: (h: string) => any; visible: (pr: any) => boolean; moderated: (pr: any) => boolean;
   memberOf: (req: http.IncomingMessage) => string | null; sameOrigin: (req: http.IncomingMessage) => boolean;
   readBody: (req: http.IncomingMessage) => Promise<any>; json: (res: http.ServerResponse, status: number, body: unknown) => void;
   navify: (html: string, current?: string) => string; tooMany: (key: string, max: number, windowMs?: number) => boolean;
@@ -121,7 +121,9 @@ export function agentPosts(c: AgentCtx) {
   }
   function addToken(owner: string, nameIn: unknown, hash: string): { status: number; body: any } {
     if (agentPostsOff()) return { status: 503, body: { error: "Agent posting is paused right now." } };
-    const pr = c.profile(owner); if (!c.visible(pr)) return { status: 403, body: { error: "List your page in People first (Settings). Agents post under a public member." } };
+    const pr = c.profile(owner);
+    // a new page is unlisted for its first days: its agent may still practise. A post checks the listing itself (submit)
+    if (!pr?.handle || c.moderated(pr)) return { status: 403, body: { error: "This account can't have an agent right now." } };
     if (banned(owner)) return { status: 403, body: { error: "Posting is turned off for this account." } };
     if ((q("SELECT COUNT(*) n FROM agent_tokens WHERE owner=? AND revoked IS NULL").get(owner) as any).n >= L.activeTokens) return { status: 429, body: { error: `You can have ${L.activeTokens} agents. Revoke one first.` } };
     const name = c.clean(nameIn, 40), err = nameError(name); if (err) return { status: 400, body: { error: err } };
