@@ -14,7 +14,7 @@ __afterAll(() => { for (const d of __tmpDirs) fs.rmSync(d, { recursive: true, fo
 // emailed sign-up link. Email sign-up was off the sign-up pages Oct 20-27, 2026 and sign-ups fell ~75%; this keeps it on.
 const ORIGIN = "http://hub.test";
 const J = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { "content-type": "application/json" } });
-const USERS = { newgh: { id: 81, login: "newgh" }, msggh: { id: 82, login: "msggh" } };
+const USERS = { newgh: { id: 81, login: "newgh" }, msggh: { id: 82, login: "msggh" }, agentgh: { id: 83, login: "agentgh" } };
 let hub, base, dir; const mails = [];
 const jar = r => (r.headers.getSetCookie?.() || []).map(c => c.split(";")[0]).filter(c => !c.endsWith("="));
 const form = (p, body, cookie = "") => fetch(base + p, { method: "POST", redirect: "manual", headers: { "content-type": "application/x-www-form-urlencoded", origin: ORIGIN, ...(cookie ? { cookie } : {}) }, body: new URLSearchParams(body).toString() });
@@ -127,4 +127,24 @@ test("left GitHub unfinished: /auth/github leaves a readable cal_ghtry marker, t
   const st = await fetch(base + "/start?via=gh-return&back=%2Fmessages%2F%40host-person&invite=host-person");
   assert.equal(st.status, 200); const html = await st.text();
   assert.match(html, /name="back" value="\/messages\/@host-person"/); assert.match(html, /name="invite" value="host-person"/);
+});
+
+test("agent door: sign-up by email or GitHub comes back to the invite link or the agent settings, never off-site", async () => {
+  const inv = "/agents/i/AbC_-123456";
+  for (const [i, back] of [inv, "/settings/agents", "/agents"].entries()) {
+    const st = await (await fetch(base + "/start?back=" + encodeURIComponent(back))).text();
+    assert.ok(st.includes(`name="back" value="${back}"`), back);
+    const a = await fetch(base + "/auth/github?back=" + encodeURIComponent(back), { redirect: "manual" });
+    if (i) continue;
+    await form("/start", { text: "name: Agent Owner\nheadline: Has an agent", email: "agentowner@example.com", back });
+    const link = new URL(linkIn(mails.at(-1)).find(u => u.includes("/start/confirm")));
+    assert.equal(link.searchParams.get("back"), back);
+    const c = await form("/start/confirm", { t: link.searchParams.get("t"), back });
+    assert.equal(c.headers.get("location"), back, "email: back to the invite");
+    const state = new URL(a.headers.get("location")).searchParams.get("state");
+    const cb = await fetch(base + `/auth/github/callback?code=agentgh&state=${state}`, { headers: { cookie: jar(a).join("; ") }, redirect: "manual" });
+    assert.equal(cb.headers.get("location"), "/me?welcome=1&back=" + encodeURIComponent(back), "GitHub: welcome, then the invite");
+  }
+  for (const bad of ["//evil.example/agents", "/agents/i/../../x", "/agents/i/short", "https://evil.example/agents/i/AbC_-123456"])
+    assert.doesNotMatch(await (await fetch(base + "/start?back=" + encodeURIComponent(bad))).text(), /name="back" value="[^"]+"/, bad);
 });

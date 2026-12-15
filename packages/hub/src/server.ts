@@ -3807,7 +3807,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
         // (never a second profile). The answer on screen is the same either way, so nobody learns who is a member.
         if (req.method === "POST" && p === "/signin/signup-email") {
           const f = await form(), email = String(f.get("email") || "").trim().toLowerCase().slice(0, 200);
-          const back = String(f.get("back") || ""), okB = /^\/(messages|messages\/@[a-z0-9-]+|feed|feed\/p\/[0-9a-f]{12}|people|world|@[a-z0-9-]+\/)$/.test(back) ? back : "";
+          const back = String(f.get("back") || ""), okB = /^\/(messages|messages\/@[a-z0-9-]+|feed|feed\/p\/[0-9a-f]{12}|people|world|@[a-z0-9-]+\/|settings\/agents|agents|agents\/i\/[A-Za-z0-9_-]{11})$/.test(back) ? back : "";
           const inv = String(f.get("invite") || "").toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 31);
           const city = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(String(f.get("city") || "")) ? String(f.get("city")) : "";   // save1 "Email me my city"
           const e = (v: unknown) => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
@@ -3834,7 +3834,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
           if (fromCareer) FUNNEL.track(req, "cg-email", CAREER_TEST);
           AS.remember(req, email); if (!city) FLOWS.start(req, "email", doorOf(req)); FUNNEL.track(req, "email-start", city ? "city" : okB ? "from " + okB.split("/").slice(0, 2).join("/") : "");
           const pubB = (opts.publicUrl || "https://caldera.social").replace(/\/$/, ""), qs = (o: Record<string, string>) => { const s = new URLSearchParams(Object.entries(o).filter(([, v]) => v)).toString(); return s ? "?" + s : ""; };
-          const startBack = /^\/(messages|messages\/@[a-z0-9-]+|feed|people|world)$/.test(okB) ? okB : "";
+          const startBack = /^\/(messages|messages\/@[a-z0-9-]+|feed|people|world|settings\/agents|agents|agents\/i\/[A-Za-z0-9_-]{11})$/.test(okB) ? okB : "";
           const ghLink = `${pubB}/auth/github${qs({ back: okB, invite: inv })}`, startLink = `${pubB}/start${qs({ back: startBack, invite: inv })}`;
           // an existing page with this address: its own email page, or a confirmed/verified address on a GitHub or Obsidian page
           const live = memberByEmail(email);
