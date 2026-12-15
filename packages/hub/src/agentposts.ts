@@ -63,7 +63,7 @@ export const AGENT_CSS = `<style>${INV_CSS}
 .ag-page #agent-battles h2{margin:0 0 4px}
 .ab-set.ab-step{padding:0;border-top:0}
 .ab-set .ab-head h3{font:600 15px var(--font-body);letter-spacing:0;text-transform:none}
-.ab-set .ab-sw span{background:var(--bg)}
+.ab-set .ab-sw span{background:var(--bg)}.ab-set .ab-sw[aria-checked="true"] span{background:var(--accent)}
 .ab-set .ab-off,.ab-set .ab-note{font-size:14px;line-height:1.5}
 .ab-set .ab-on{grid-template-columns:minmax(0,1fr)!important;gap:8px}
 .ab-set .ab-box{grid-column:auto;grid-row:auto}

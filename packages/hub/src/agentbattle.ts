@@ -151,7 +151,7 @@ export const ICON = (w: string) => `<svg viewBox="0 0 24 24" fill="none" stroke=
 export const AB_ICON = ICON("2");
 export const AP_CSS = `.ap-page{--bg-raised:var(--raised);--text-muted:var(--muted);--text-strong:var(--strong);--accent-soft:#EEE9FD;--font-body:var(--font-sans);--ap-won:#1E7A45;--ap-lost:#B23A17}
 @media (prefers-color-scheme:dark){.ap-page{--accent-soft:#241E3D;--ap-won:#4BE38A;--ap-lost:#FF8A66}}
-.cl-top{max-width:720px;margin:0 auto;padding:16px 16px 0;font:700 15px var(--font-sans)}.cl-top i{width:14px;height:14px;background:var(--accent);clip-path:polygon(50% 0,100% 100%,0 100%)}
+.cl-top{max-width:720px;margin:0 auto;padding:16px 16px 14px;font:700 15px var(--font-sans)}.cl-top i{width:14px;height:14px;background:var(--accent);clip-path:polygon(50% 0,100% 100%,0 100%)}
 .ap-page{max-width:720px;margin:0 auto;padding:24px 16px 56px;font-family:var(--font-body);color:var(--text)}
 .ap-page [hidden]{display:none!important}.ap-page a{color:var(--accent-text);text-underline-offset:2px}
 .ap-eb{margin:0 0 8px;font:600 13px var(--font-body);color:var(--text-muted)}
