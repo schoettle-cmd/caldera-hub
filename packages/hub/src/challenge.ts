@@ -18,8 +18,8 @@ import { refParam } from "./refcount";
 
 type Q = (sql: string) => { run: (...a: any[]) => any; get: (...a: any[]) => any; all: (...a: any[]) => any[] };
 
-export const CHALLENGE = { perDay: 3, pairDays: 7, tag: "cal-product-challenge-link-v1", hitsTag: "cal-product-challenge-hits-v1" } as const;
-export const CH_EVENTS = ["challenge_create", "challenge_view", "challenge_claim_tap", "challenge_join", "challenge_optout"] as const;
+export const CHALLENGE = { perDay: 3, perTarget: 3, pairDays: 7, tag: "cal-product-challenge-link-v1", hitsTag: "cal-product-challenge-hits-v1" } as const;
+export const CH_EVENTS = ["challenge_create", "challenge_view", "challenge_claim_tap", "challenge_join", "challenge_optout", "challenge_target_cap_refused"] as const;
 export type ChEvent = typeof CH_EVENTS[number];
 export const GH_LOGIN_RX = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 const DAY = 86_400_000;
@@ -82,6 +82,8 @@ export function challengeStore(q: Q) {
     /** the newest challenge from this member to this login */
     pair: (by: string, login: string) => row(q("SELECT * FROM gh_challenges WHERE by=? AND login=? ORDER BY at DESC LIMIT 1").get(by, login.toLowerCase())),
     countSince: (by: string, t: number) => (q("SELECT COUNT(*) n FROM gh_challenges WHERE by=? AND at>=?").get(by, t) as any).n as number,
+    /** challenges to this login from all members since t (cal-product-abuse-caps-v1) */
+    targetSince: (login: string, t: number) => (q("SELECT COUNT(*) n FROM gh_challenges WHERE login=? AND at>=?").get(login.toLowerCase(), t) as any).n as number,
     add: (r: Omit<ChallengeRow, "state" | "claimed">) => { q("INSERT INTO gh_challenges (id, by, login, night, at, tw) VALUES (?,?,?,?,?,?)").run(r.id, r.by, r.login.toLowerCase(), r.night, r.at, JSON.stringify(r.tw)); },
     forNight: (night: number) => (q("SELECT * FROM gh_challenges WHERE night=? AND state='open'").all(night) as any[]).map(r => row(r)!),
     claim: (id: string, member: string) => q("UPDATE gh_challenges SET claimed=? WHERE id=? AND claimed IS NULL").run(member, id).changes > 0,
@@ -111,6 +113,7 @@ export function createError(S: ChallengeStore, o: { by: string; byLogin?: string
   if (S.optedOut(lc) || o.hidden) return "This person asked not to be challenged.";
   if (o.member || (o.byLogin && o.byLogin.toLowerCase() === lc)) return "That city already has an owner. Aim at it in the battle instead.";
   if (S.countSince(o.by, laDayStart(o.now)) >= CHALLENGE.perDay) return `You can send ${CHALLENGE.perDay} challenges a day. Send more tomorrow.`;
+  if (S.targetSince(lc, laDayStart(o.now)) >= CHALLENGE.perTarget) return `@${o.login} has enough challenges today. Try tomorrow.`;
   const p = S.pair(o.by, lc); if (p && o.now - p.at < CHALLENGE.pairDays * DAY) return "You challenged this person in the last 7 days.";
   return null;
 }
@@ -148,12 +151,13 @@ export function challengeHub(c: ChallengeCtx) {
     if (!handle) return { ok: false, status: 403, error: "Sign in to send a challenge." };
     const m = GH_LOGIN_RX.test(login) ? c.memberByLogin(login) : null;
     const err = createError(S, { by, byLogin: handle, login, now: t, member: !!m || !!c.byHandle(login.toLowerCase()), hidden: GH_LOGIN_RX.test(login) && c.hidden(login) });
-    if (err) return { ok: false, status: 400, error: err, left: leftToday(by, t) };
+    const capped = (e: string) => { if (e.endsWith("has enough challenges today. Try tomorrow.")) S.event("challenge_target_cap_refused", crypto.randomBytes(6).toString("base64url"), by, t); };
+    if (err) { capped(err); return { ok: false, status: 400, error: err, left: leftToday(by, t) }; }
     const repos = await c.ghRepos(login).catch(() => null);
     if (!repos) return { ok: false, status: 404, error: "GitHub has no public user with that name." };
     const tw = towersOf(repos); if (!tw.length) return { ok: false, status: 400, error: "That GitHub account has no public repos to build a city from." };
     // checked again after the GitHub wait: two taps at once still make one challenge
-    const err2 = createError(S, { by, byLogin: handle, login, now: t, member: false, hidden: false }); if (err2) return { ok: false, status: 400, error: err2, left: leftToday(by, t) };
+    const err2 = createError(S, { by, byLogin: handle, login, now: t, member: false, hidden: false }); if (err2) { capped(err2); return { ok: false, status: 400, error: err2, left: leftToday(by, t) }; }
     const id = crypto.randomBytes(6).toString("base64url"), night = nightFor(t);
     S.add({ id, by, login: login.toLowerCase(), night, at: t, tw });
     const left = leftToday(by, t);

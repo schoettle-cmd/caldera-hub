@@ -13,6 +13,7 @@
  */
 import http from "node:http";
 import crypto from "node:crypto";
+import { laDayStart } from "./challenge";
 
 const DAY = 86_400_000;
 export const MAX_LEN = 2000;
@@ -54,6 +55,9 @@ export interface MsgCtx {
   onDelivered?: (to: string, from: string, request: boolean) => void;
   /** browser alerts for messages on for this member (msgpush.ts; the thread ask and the list checkbox) */
   pushOn?: (me: string) => boolean;
+  /** cal-product-abuse-caps-v1 (12-14): accounts younger than ageDays open at most perDay NEW threads per LA day (replies free) */
+  newCap?: { perDay: number; ageDays: number };
+  /** a new-thread cap refusal (event thread_cap_refused, counts only) */ onCapRefused?: (me: string) => void;
 }
 
 interface Thread { id: string; a: string; b: string; status: "open" | "request" | "ignored"; requested_by: string | null; created: string; updated: string; ignored_at: string | null }
@@ -68,6 +72,7 @@ export function messages(c: MsgCtx) {
   q(`CREATE TABLE IF NOT EXISTS msg_prefs (owner TEXT PRIMARY KEY, email_off INTEGER)`).run();
   q(`CREATE TABLE IF NOT EXISTS msg_bans (member TEXT PRIMARY KEY, reason TEXT, ts TEXT)`).run();
   q(`CREATE TABLE IF NOT EXISTS msg_emailed (owner TEXT, sender TEXT, ts TEXT, PRIMARY KEY (owner, sender))`).run();
+  q(`CREATE TABLE IF NOT EXISTS msg_newthreads (member TEXT, thread TEXT, ts INTEGER, PRIMARY KEY (member, thread))`).run();   // abuse caps: new threads a member opened
   q(`CREATE TABLE IF NOT EXISTS msg_pinged (thread TEXT PRIMARY KEY, owner TEXT, ts TEXT)`).run();   // 48-hour unread ping: once per thread
   const hub = c.hub.replace(/\/$/, "");
   const pair = (x: string, y: string): [string, string] => x < y ? [x, y] : [y, x];
@@ -92,6 +97,14 @@ export function messages(c: MsgCtx) {
     if (blocked(me, to.id)) return { status: 409, body: { error: `You blocked @${to.handle}. Unblock them to send messages.` } };
     if (c.tooMany("msg:" + me, 30)) return { status: 429, body: { error: "That's 30 messages this hour. Try again a little later." } };
     let t = threadOf(me, to.id); const ts = c.now();
+    // a NEW thread = the first message between the two (no message yet from either side); replies are never capped
+    const nowMs = Date.parse(ts), cap = c.newCap || { perDay: 10, ageDays: 7 };
+    const isNew = !t || (!q("SELECT 1 FROM msg_messages WHERE thread=? LIMIT 1").get(t.id) && !q("SELECT 1 FROM msg_newthreads WHERE member=? AND thread=?").get(me, t.id));
+    const young = Date.parse(mp.created) > nowMs - cap.ageDays * DAY;   // an unknown date counts as not young
+    if (isNew && young && (q("SELECT COUNT(*) n FROM msg_newthreads WHERE member=? AND ts>=?").get(me, laDayStart(nowMs)) as any).n >= cap.perDay) {
+      try { c.onCapRefused?.(me); } catch { /* counts only */ }
+      return { status: 429, body: { error: `You can start ${cap.perDay} new conversations a day while your account is new. Try again tomorrow.`, state: "thread_cap" } };
+    }
     const friends = c.areFriends(me, to.id);
     if (t && t.status === "request" && t.requested_by === to.id) { q("UPDATE msg_threads SET status='open', updated=? WHERE id=?").run(ts, t.id); t = threadById(t.id)!; }   // replying to a request accepts it
     if (t && t.status === "request" && t.requested_by === me && !friends) return { status: 409, body: { error: `Waiting for @${to.handle} to accept your request.`, state: "pending" } };
@@ -111,6 +124,7 @@ export function messages(c: MsgCtx) {
       }
       t = threadOf(me, to.id)!;
     }
+    if (isNew) q("INSERT OR IGNORE INTO msg_newthreads VALUES (?,?,?)").run(me, t.id, nowMs);
     // someone who blocked the sender never receives anything, and the sender isn't told
     if (blocked(to.id, me)) { q("UPDATE msg_threads SET updated=? WHERE id=?").run(ts, t.id); return { status: 200, body: { ok: true, state: isRequest ? "requested" : "sent", message: { mine: true, html: renderText(text), ts } } }; }
     const id = crypto.randomBytes(8).toString("hex");

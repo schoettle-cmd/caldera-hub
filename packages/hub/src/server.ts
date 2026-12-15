@@ -4,6 +4,7 @@
  * enforces the gravity and credit rules, and serves discovery and leaderboards.
  * Zero framework: node:http + node:sqlite (Node 22+).
  */
+import { abuseStats, abuseTables, countRefusal } from "./abuse";
 import { connectSourceCard } from "./homeconnect.js";
 import { peopleCard, pickPeople } from "./homepeople.js";
 import { iaCard, iaNote, type IaState } from "./homeintro.js";
@@ -2826,7 +2827,9 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
     avatar: id => { const pr = profile(id); if (!pr?.handle) return null; const b = body(pr); return b.photos?.avatar ? `/@${pr.handle}/${String(b.photos.avatar).replace(/^\.?\//, "")}` : null; }, orph: id => orphLevel(ORPH.fleetOf(id)), standing: id => BATTLE ? BATTLE.standing(id) : null }) : null;
   if (LB && GROWTH) GROWTH.onTick(() => LB.tick());
   (admin as any).leaderboard = LB; (admin as any).sysposts = SYS;
-  MSG = messages({ q, now, hub: opts.publicUrl || "https://caldera.social", profile, byHandle, body, modOf, areFriends, memberOf, sameOrigin, readBody, json, navify, tooMany, noMail: (x: string) => !!TEAM && TEAM.isTeam(x),
+  abuseTables(q);
+  (admin as any).abuseStats = (weeks?: number) => abuseStats(q, Date.now(), weeks || 4);   // admin.js abuse-stats (counts only)
+  MSG = messages({ q, now, hub: opts.publicUrl || "https://caldera.social", profile, onCapRefused: () => countRefusal(q, "thread_cap_refused", Date.now()), byHandle, body, modOf, areFriends, memberOf, sameOrigin, readBody, json, navify, tooMany, noMail: (x: string) => !!TEAM && TEAM.isTeam(x),
     onDelivered: (to: string, from: string, request: boolean) => MPUSH.delivered(to, from, request), pushOn: (me: string) => NPUSH.msgOn(me), coldCap: (id: string) => EMP?.kindOf(id) === "business" ? 5 : 10, seal, unseal,
     onSent: (req, from, toHandle, src) => {   // say-hi starters (12-05): log sayhi_sent, and a reply from its recipient within 7 days
       const to = byHandle(String(toHandle).toLowerCase().replace(/^@/, "")); if (!to) return;
