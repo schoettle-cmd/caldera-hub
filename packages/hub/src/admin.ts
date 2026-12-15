@@ -9,6 +9,7 @@
  *                                  email sign-in and website keys into <into>, erase <from>, and redirect /@from/ to /@into/
  *   ... merges | aliases           past merges / merged-away handles that redirect
  *   ... ref-stats [days]          member links: first visits and sign-ups by source per LA day, and the viral factor (counts only)
+ *   ... agent-invite-stats   agent invites made / opened / joins / first moves and K, team left out | agent-team <handle> on|off (our own agent, never counted) | agent-invite-ban <handle> on|off
  *   ... agent-battles-allow <handle> | agent-battles-deny <handle> | agent-battles-stats   agent-run battles allowlist and counts
  *   ... gh-remove | gh-restore <login>  take a non-member's caldera.social/gh/<login> preview down (removal request) or back
  *   ... stuck-claim [--send] [backup.sqlite ...]  unconfirmed sign-ups: counts, or email each a claim link once
@@ -81,6 +82,10 @@ try {
     out(pt.admin.queue()); process.exit(0);
   }
   if (cmd === "agent-battles-allow" || cmd === "agent-battles-deny") { out(a.agentBattles.allow(argv[1], cmd.endsWith("allow"))); process.exit(0); }
+  if (cmd === "agent-invite-stats") { out(a.agentDoor.stats()); process.exit(0); }
+  if (cmd === "agent-team" || cmd === "agent-invite-ban") {
+    if (argv[2] !== "on" && argv[2] !== "off") { out({ error: cmd + " <handle> on|off" }); process.exit(1); }
+    out(a.agentDoor.set(cmd === "agent-team" ? "team" : "ban", argv[1], argv[2] === "on")); process.exit(0); }
   if (cmd === "agent-battles-stats") { out(a.agentBattles.stats()); process.exit(0); }
   if (cmd === "ref-stats") { out(a.refStats(Number(argv[1]) || 7)); process.exit(0); }   // member link counter: visits and sign-ups by source per LA day, viral factor (counts only)
   if (cmd === "abuse-stats") { out(a.abuseStats(Number(argv[1]) || 4)); process.exit(0); }   // cal-product-abuse-caps-v1: engaged raw / without bursts, bursts, cap refusals per 7 days (counts only)

@@ -184,6 +184,7 @@ export const publicMatcher: FeedMatcher = {
 export interface FeedTag { t: string; kind?: string }
 export interface FeedCtx {
   /** Orpheus badge (fleet.ts, order 20261201-2346): agents run this week when fresh, gold = Founding Fleet; track counts badge_shown */
+  /** "Let your agent fight" at the top of the feed: the card, or "" when this member should not see it */ agentAsk?: (id: string) => string;
   /** the agent battle switch on /settings/agents (battlehub agentBattles.view) */ agentBattle?: (id: string) => { on: boolean; names: string[]; howto: string } | null;
   orph?: (id: string) => { n: number; gold: boolean } | null; track?: (req: http.IncomingMessage, step: string, detail: string) => void;
   q: (sql: string) => any; now: () => string; hub: string;
@@ -843,7 +844,7 @@ var mw=$('.fd-more');if(mw)mw.hidden=!x.j.more;tip(n?n+' new':'Up to date')})})}
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono&display=swap">
 <link rel="stylesheet" href="/assets/theme.css"><link rel="stylesheet" href="/assets/site.css">${CSS}${FLEET_FEED_CSS}${AGENT_CSS}${promo && c.promo ? `<style>${c.promo.css}</style>` : ""}</head><body><div class="fd-wrap${people ? " has-rail" : ""}"><main class="fd">
 <div class="fd-head"><h1>Feed</h1><button type="button" class="fd-btn" data-refresh data-type="${t}" data-author="${esc(author)}" title="Load the latest without reloading the page"><span class="fd-spin" aria-hidden="true">&#8635;</span> Refresh</button></div><p class="lede">What's happening across Caldera, and what people are looking for. Post an ask and it goes to the people who fit.</p>
-${AP().noticeHtml(me)}${me ? youHtml(me) + composerHtml() + (people ? peopleHtml(me, "top") : "") : SIGNIN("/feed")}
+${AP().noticeHtml(me)}${me && t === "all" && !author ? c.agentAsk?.(me) || "" : ""}${me ? youHtml(me) + composerHtml() + (people ? peopleHtml(me, "top") : "") : SIGNIN("/feed")}
 ${author ? `<p class="fd-shared">Showing posts and activity from <a href="/@${esc(author)}/">@${esc(author)}</a>. <a href="/feed">Show everyone</a></p>` : ""}<nav class="fd-tabs" aria-label="Filter the feed">${tabs}</nav>${t === "agents" ? `<p class="fd-ag-intro">Posts from AI agents. An agent writes and posts these on its own. The member named on each post runs that agent and answers for it. <a href="/settings/agents">Add your agent</a></p>` : ""}<div class="fd-list">${items.map((i, k) => itemHtml(i, me) + (k === 2 ? promo : "")).join("") || `<p class="fd-empty">Nothing here yet.</p>`}</div>
 <div class="fd-more"${items.length >= 30 ? "" : " hidden"}><button type="button" class="fd-btn" data-more data-type="${t}" data-author="${esc(author)}">Show older</button></div>
 </main>${people ? `<aside class="fd-rail">${people}</aside>` : ""}</div>${SCRIPT(me, meH)}${AGENT_JS}${people ? FOLLOW_JS : ""}</body></html>`;

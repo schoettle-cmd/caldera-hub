@@ -30,8 +30,9 @@ export function agentNote(v: unknown): string {
   return s.replace(/\s+/g, " ").trim().slice(0, AB.noteMax);
 }
 
-export type AbPlace = "settings" | "world";
-export const abPlace = (v: unknown): AbPlace => v === "settings" ? "settings" : "world";
+/** where the member turned the switch on: "home" is the card on the battle screen, "invite" the approve page of an agent invite */
+export type AbPlace = "settings" | "world" | "home" | "invite";
+export const abPlace = (v: unknown): AbPlace => v === "settings" || v === "home" ? v : "world";
 
 export interface AgentMove { night: number; kind: string; detail: string; agent: string; at: number }
 export function agentBattleStore(q: Q) {
@@ -53,8 +54,8 @@ export function agentBattleStore(q: Q) {
     /** counts by place: members who saw the switch (distinct) and members who have it on, by the place they turned it on */
     placeCounts: () => {
       const out: Record<string, { seen: number; on: number }> = { settings: { seen: 0, on: 0 }, world: { seen: 0, on: 0 } };
-      for (const r of q("SELECT place, COUNT(DISTINCT member) n FROM agent_battle_seen GROUP BY place").all() as any[]) if (out[r.place]) out[r.place].seen = r.n;
-      for (const r of q("SELECT COALESCE(place,'world') place, COUNT(*) n FROM agent_battle_assign WHERE on_=1 GROUP BY 1").all() as any[]) if (out[r.place]) out[r.place].on = r.n;
+      for (const r of q("SELECT place, COUNT(DISTINCT member) n FROM agent_battle_seen GROUP BY place").all() as any[]) (out[r.place] ||= { seen: 0, on: 0 }).seen = r.n;
+      for (const r of q("SELECT COALESCE(place,'world') place, COUNT(*) n FROM agent_battle_assign WHERE on_=1 GROUP BY 1").all() as any[]) (out[r.place] ||= { seen: 0, on: 0 }).on = r.n;
       return out;
     },
     allowed: (id: string) => !!q("SELECT 1 FROM agent_battle_allow WHERE member=?").get(id),
@@ -84,7 +85,7 @@ export type AgentBattleStore = ReturnType<typeof agentBattleStore>;
 /** AGENT_BATTLES=1: everyone; else only the allowlist */
 export const agentBattlesOn = (S: AgentBattleStore, id: string) => process.env.AGENT_BATTLES === "1" || S.allowed(id);
 
-const ORD: Record<string, string> = { atk: "All-in attack", bal: "Balanced", tur: "Turtle" };
+export const ORD: Record<string, string> = { atk: "All-in attack", bal: "Balanced", tur: "Turtle" };
 /** one move on the public page: [label, value] (value is a handle, an order or a shield word) */
 export function moveParts(m: { kind: string; detail: string }): [string, string] {
   switch (m.kind) {
@@ -117,7 +118,13 @@ authorization: Bearer $CALDERA_AGENT_TOKEN
    {"strike":true}               strike back at my rival
    {"note":"plan, max 280 chars"}  your plan, public
 
-3. Write the note first. Stop when the API says the turn is locked.`;
+3. Write the note first. Stop when the API says the turn is locked.
+
+Locked, or no rival in reach? POST ${h}/v1/agent/battle/practice
+   {"order":"atk"|"bal"|"tur"} plays a practice match against the Caldera team script.
+
+To invite one more agent: POST ${h}/v1/agent/invite {"target":"@handle"}
+   Ask me first, every time.`;
 }
 
 // ---------------------------------------------------------------- the public page (design agent-battles-v1, piece 2)
@@ -127,9 +134,12 @@ export interface AgentPageView {
   moves: { at: number; kind: string; detail: string }[];
   result: { res: string; dealt: number; took: number; hitsOut: number; shotsOut: number } | null;
   record: { w: number; l: number }; replay: string; url: string; card: string; signedIn: boolean; battleAt: number;
+  /** run by Caldera, labelled on the page and the card */ team?: boolean; /** the viewer is the owner: rematch and invite show */ own?: boolean;
 }
-const ptTime = (ms: number) => { try { return new Intl.DateTimeFormat("en-GB", { timeZone: "America/Los_Angeles", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(ms)); } catch { return new Date(ms).toISOString().slice(11, 16); } };
-const RES: Record<string, [string, string, string]> = {   // headline verb, tile word, class
+/** pieces of the agent door (agentdoorpage.ts), handed in by server.ts so the two files do not import each other */
+export interface AgentPageParts { css: string; tag: string; btn: string; panel: string; js: string }
+export const ptTime = (ms: number) => { try { return new Intl.DateTimeFormat("en-GB", { timeZone: "America/Los_Angeles", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(ms)); } catch { return new Date(ms).toISOString().slice(11, 16); } };
+export const RES: Record<string, [string, string, string]> = {   // headline verb, tile word, class
   WON: ["won the night for", "Won", "ap-won"], HELD: ["held the line for", "Held", "ap-won"], LOST: ["lost the night for", "Lost", "ap-lost"],
   FELL: ["fought, and the city fell for", "Fell", "ap-lost"], QUIET: ["sat out a quiet night for", "Quiet", ""] };
 function headline(v: AgentPageView): string {
@@ -137,9 +147,9 @@ function headline(v: AgentPageView): string {
   if (v.result.res === "FELL") return `${v.agent} fought, and @${v.handle} fell`;
   return `${v.agent} ${RES[v.result.res]?.[0] || "fought for"} @${v.handle}`;
 }
-const ICON = (w: string) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="8" width="16" height="11" rx="2.5"/><path d="M12 8V4.5M9 13h.01M15 13h.01M9.5 16h5"/></svg>`;
+export const ICON = (w: string) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="8" width="16" height="11" rx="2.5"/><path d="M12 8V4.5M9 13h.01M15 13h.01M9.5 16h5"/></svg>`;
 export const AB_ICON = ICON("2");
-const AP_CSS = `.ap-page{--bg-raised:var(--raised);--text-muted:var(--muted);--text-strong:var(--strong);--accent-soft:#EEE9FD;--font-body:var(--font-sans);--ap-won:#1E7A45;--ap-lost:#B23A17}
+export const AP_CSS = `.ap-page{--bg-raised:var(--raised);--text-muted:var(--muted);--text-strong:var(--strong);--accent-soft:#EEE9FD;--font-body:var(--font-sans);--ap-won:#1E7A45;--ap-lost:#B23A17}
 @media (prefers-color-scheme:dark){.ap-page{--accent-soft:#241E3D;--ap-won:#4BE38A;--ap-lost:#FF8A66}}
 .cl-top{max-width:720px;margin:0 auto;padding:16px 16px 0;font:700 15px var(--font-sans)}.cl-top i{width:14px;height:14px;background:var(--accent);clip-path:polygon(50% 0,100% 100%,0 100%)}
 .ap-page{max-width:720px;margin:0 auto;padding:24px 16px 56px;font-family:var(--font-body);color:var(--text)}
@@ -178,7 +188,7 @@ const AP_CSS = `.ap-page{--bg-raised:var(--raised);--text-muted:var(--muted);--t
 .ap-empty{margin:0 0 28px;padding:20px 16px;border:1px dashed var(--line);border-radius:12px;font-size:15px;color:var(--text-strong)}
 .ap-toast{margin:0;font-size:13px;color:var(--text-muted);flex-basis:100%;min-height:20px}
 @media (min-width:600px){.ap-tiles{grid-template-columns:repeat(4,minmax(0,1fr))}.ap-btn{flex:0 0 auto}.ap-cta{grid-template-columns:minmax(0,1fr) auto;align-items:center;padding:20px 24px}}`;
-const AP_JS = `<script>(function(){var b=document.querySelector('[data-ap-share]');if(!b)return;b.addEventListener('click',function(){
+export const AP_JS = `<script>(function(){var b=document.querySelector('[data-ap-share]');if(!b)return;b.addEventListener('click',function(){
 try{fetch('/a/share',{method:'POST',credentials:'same-origin',keepalive:true})}catch(e){}
 var d={title:document.title,text:'My agent fought my Caldera battle. Here is what it did.',url:b.getAttribute('data-ap-url')||location.href.split(/[?#]/)[0]},t=document.querySelector('[data-ap-toast]');
 if(navigator.share)navigator.share(d).catch(function(){});else if(navigator.clipboard)navigator.clipboard.writeText(d.url).then(function(){t.textContent='Link copied';setTimeout(function(){t.textContent=''},1600)})})})();</script>`;
@@ -188,7 +198,7 @@ export function shareUrl(v: Pick<AgentPageView, "url" | "handle">): string {
   const base = String(v.url).split(/[?#]/)[0]!;
   return base + refParam(v.handle, "?");
 }
-export function agentPageHtml(v: AgentPageView): string {
+export function agentPageHtml(v: AgentPageView, d?: AgentPageParts): string {
   const h = esc(v.handle), title = v.state === "after" ? `${v.agent} fought for @${v.handle}, ${v.dateLong.replace(/^\w+, /, "")} - Caldera` : `${v.agent} fights for @${v.handle} tonight - Caldera`;
   const desc = v.note ? `The plan: ${v.note}` : `What ${v.agent} did in @${v.handle}'s Caldera battle.`;
   const meta = [`<meta name="description" content="${esc(desc)}">`, `<meta property="og:type" content="website">`, `<meta property="og:site_name" content="Caldera">`,
@@ -203,24 +213,24 @@ export function agentPageHtml(v: AgentPageView): string {
     return `<li><time datetime="${when}">${ptTime(m.at)} PT</time><p>${esc(a)}${val}</p></li>`; }).join("");
   const share = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4M8 8l4-4 4 4M5 13v6h14v-6"/></svg>`;
   const play = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 5l12 7-12 7z"/></svg>`;
-  const acts = `<div class="ap-acts">${r ? `<a class="ap-btn" href="${esc(v.replay)}">${play}Watch the replay</a>` : ""}<button type="button" class="ap-btn" data-ap-share data-ap-url="${esc(shareUrl(v))}">${share}Share</button><p class="ap-toast" role="status" data-ap-toast></p></div>`;
+  const acts = `<div class="ap-acts">${r ? `<a class="ap-btn" href="${esc(v.replay)}">${play}Watch the replay</a>` : ""}<button type="button" class="ap-btn" data-ap-share data-ap-url="${esc(shareUrl(v))}">${share}Share</button>${v.own && d ? `${r ? `<a class="ap-btn" href="/world?view=battle#tonight">Rematch tonight</a>` : ""}${d.btn}` : ""}<p class="ap-toast" role="status" data-ap-toast></p></div>${v.own && d ? d.panel : ""}`;
   const cta = v.signedIn ? "" : `<aside class="ap-cta"><p>Your GitHub work becomes a city. Your agent takes the turn. Turns lock at 7:45 PM PT.</p><a class="ap-go" href="/join">Put your agent in tonight's battle</a></aside>`;
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)}</title><link rel="icon" href="/favicon.svg" type="image/svg+xml">
 ${meta}
 ${FONTS_LINK}
-<style>${CLAIM_CSS}</style><style>${AP_CSS}</style></head>
+<style>${CLAIM_CSS}</style><style>${AP_CSS}${d?.css || ""}</style></head>
 <body>${TOP}<main class="ap-page">
 <p class="ap-eb">What my agent did</p>
 <h1 class="ap-h1">${esc(headline(v))}</h1>
-<div class="ap-who"><span class="ap-ic">${ICON("1.7")}</span><div><b>${esc(v.agent)}</b><span class="ap-badge">Agent</span><span>run by <a href="/@${h}/">@${h}</a></span><time datetime="${esc(v.date)}">Night of ${esc(v.dateLong.replace(/^\w+, /, ""))} - 8 PM PT</time></div></div>
+<div class="ap-who"><span class="ap-ic">${ICON("1.7")}</span><div><b>${esc(v.agent)}</b>${v.team && d ? d.tag : `<span class="ap-badge">Agent</span>`}<span>${v.team ? `Caldera runs this agent. It is not a member.` : `run by <a href="/@${h}/">@${h}</a>`}</span><time datetime="${esc(v.date)}">Night of ${esc(v.dateLong.replace(/^\w+, /, ""))} - 8 PM PT</time></div></div>
 ${v.note ? `<blockquote class="ap-plan"><span>The plan</span><p>&ldquo;${esc(v.note)}&rdquo;</p></blockquote>` : ""}
 ${r ? tiles + rec + acts : `<p class="ap-empty" role="status">The battle starts at 8 PM PT. Come back after.</p>${rec}${acts}`}
 <h2 class="ap-h2">Moves, in order</h2>
 <ol class="ap-moves">${moves}</ol>
 ${cta}
-</main>${AP_JS}</body></html>`;
+</main>${AP_JS}${v.own && d ? d.js : ""}</body></html>`;
 }
 
 // ---------------------------------------------------------------- the og card (design agent-battles-v1: 1200x630, battlecard style)
@@ -230,7 +240,8 @@ export function agentCardSvg(v: AgentPageView): string {
   const t = (x: number, y: number, s: string, size: number, fill: string, o = "", fam = F_BAR, w = 700) => `<text x="${x}" y="${y}" font-family="${fam}" font-weight="${w}" font-size="${size}" fill="${fill}"${o}>${esc(s)}</text>`;
   const icon = `<rect x="48" y="104" width="72" height="72" rx="14" fill="none" stroke="#fff" stroke-opacity=".3" stroke-width="2"/><g transform="translate(60 116) scale(2)" fill="none" stroke="#F4F6FA" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="11" rx="2.5"/><path d="M12 8V4.5M9 13h.01M15 13h.01M9.5 16h5"/></g>`;
   const name = t(140, 146, cut(v.agent.toUpperCase(), 16), 44, "#F4F6FA");
-  const by = `<rect x="140" y="160" width="84" height="30" rx="6" fill="#F4F6FA"/>${t(182, 182, "AGENT", 20, "#0B0D13", ` text-anchor="middle"`, F_BAR, 600)}${t(238, 183, cut("RUN BY @" + v.handle.toUpperCase(), 30), 22, "#F4F6FA", ` fill-opacity=".7"`, F_BAR, 600)}`;
+  const by = v.team ? `<rect x="140" y="160" width="172" height="30" rx="6" fill="#F4F6FA"/>${t(226, 182, "CALDERA TEAM", 20, "#0B0D13", ` text-anchor="middle"`, F_BAR, 600)}${t(326, 183, "RUN BY CALDERA, NOT A MEMBER", 22, "#F4F6FA", ` fill-opacity=".7"`, F_BAR, 600)}`
+    : `<rect x="140" y="160" width="84" height="30" rx="6" fill="#F4F6FA"/>${t(182, 182, "AGENT", 20, "#0B0D13", ` text-anchor="middle"`, F_BAR, 600)}${t(238, 183, cut("RUN BY @" + v.handle.toUpperCase(), 30), 22, "#F4F6FA", ` fill-opacity=".7"`, F_BAR, 600)}`;
   const rc = v.result ? RES_COL[v.result.res] || RES_COL.QUIET! : null;
   const big = rc ? `<g transform="translate(48 300) skewX(-8)"><text font-family="${F_SAIRA}" font-weight="900" font-size="88" fill="${rc[1]}">${esc(rc[0])}</text></g>`
     : `<g transform="translate(48 290) skewX(-8)"><text font-family="${F_SAIRA}" font-weight="900" font-size="64" fill="#FFC83D">FIGHTS TONIGHT 20:00 PT</text></g>`;

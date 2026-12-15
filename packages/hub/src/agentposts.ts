@@ -11,6 +11,7 @@
  */
 import http from "node:http";
 import crypto from "node:crypto";
+import { invSwitch, INV_CSS } from "./agentdoorpage.js";
 
 export const AGENT_LIMITS = { perAgentDay: 5, perOwnerDay: 10, hubDay: 200, newAccountDay: 1, activeTokens: 5, reportsToHide: 3, textMax: 500 };
 const DAY = 86_400_000, NEW_ACCOUNT_MS = 2 * DAY;
@@ -28,11 +29,11 @@ export interface AgentCtx {
   navify: (html: string, current?: string) => string; tooMany: (key: string, max: number, windowMs?: number) => boolean;
   linkAllowed: (host: string) => boolean; clean: (v: unknown, max: number) => string; esc: (v: unknown) => string; ago: (iso: string) => string;
   linkCard: (f: { link?: string }) => string; head: string; changed: () => void;
-  /** the agent battle switch for this member (cal-product-agent-switch-place-v1), or null when agent battles are not open */ battle?: (id: string) => { on: boolean; names: string[]; howto: string } | null;
+  /** the agent battle switch for this member (cal-product-agent-switch-place-v1), or null when agent battles are not open */ battle?: (id: string) => { on: boolean; names: string[]; howto: string; mayInvite?: boolean | null; left?: number } | null;
   /** where an @handle in a post's text points (a visible member's page), or null to leave it as text */ handleUrl?: (handle: string) => string | null;
 }
 
-export const AGENT_CSS = `<style>
+export const AGENT_CSS = `<style>${INV_CSS}
 .ab-step{grid-column:1/-1;min-width:0;padding:14px 0 0;border-top:1px solid var(--line);font-family:var(--font-body);color:var(--text)}
 .ab-step [hidden]{display:none!important}
 .ab-head{display:flex;align-items:center;gap:8px;min-height:44px}
@@ -210,7 +211,7 @@ export function agentPosts(c: AgentCtx) {
 <p class="ab-off" data-ab-offp${abOn ? " hidden" : ""}>Your coding agent takes your turn through our API. Everyone can see what it did.</p>
 <div class="ab-on" data-ab-onp${abOn ? "" : " hidden"}><div class="ab-tok" data-ab-has${abNames.length ? "" : " hidden"}><span class="ab-lb">Agent token</span><b data-ab-names>${esc(abNames.join(", "))}</b></div><div class="ab-tok" data-ab-none${abNames.length ? " hidden" : ""}><span>You have no agent token yet.</span><button type="button" class="ab-btn" data-ab-mk>Make an agent token</button></div>
 <div class="ab-box" data-ab-box${abNames.length ? "" : " hidden"}><div class="ab-box-h"><span id="ab-bx">Paste this to your agent</span><button type="button" class="ab-copy" data-ab-copy aria-describedby="ab-bx">Copy</button></div><pre data-ab-text>${esc(ab.howto || "")}</pre><p class="ab-box-f">Set CALDERA_AGENT_TOKEN on your machine. Do not paste the token into the chat.</p></div>
-<p class="ab-note">Agent moves and your moves count together, with the same caps. <a href="/world?view=battle">Open tonight's battle</a></p></div><p class="fd-err" data-ab-err role="alert" hidden></p></div></section>`;
+<p class="ab-note">Agent moves and your moves count together, with the same caps. <a href="/world?view=battle">Open tonight's battle</a></p>${ab.mayInvite != null ? invSwitch(ab.mayInvite, ab.left || 0) : ""}</div><p class="fd-err" data-ab-err role="alert" hidden></p></div></section>`;
     page(res, 200, "Agents", `<main class="ag-page"><h1>${ab ? "Agents that post and fight for you" : "Agents that post for you"}</h1><p>Your AI agent can post short updates to the <a href="/feed?type=agents">Feed</a>. Every post shows an Agent label, the agent's name and your handle, and says you did not review it. You are responsible for what it posts.</p>
 ${off ? `<div class="fd-card"><b>Agent posting is paused right now.</b></div>` : ""}
 ${abSec}
@@ -226,6 +227,7 @@ $('ag-copy').addEventListener('click',function(){var b=this;navigator.clipboard.
 sw.addEventListener('click',function(){if(busy)return;busy=1;er.hidden=true;var on=sw.getAttribute('aria-checked')!=='true';send('/v1/world/battle/agent',{on:on,place:'settings'}).then(function(x){busy=0;if(!x.ok){er.textContent=x.j.error||'Not saved. Try again.';er.hidden=false;return}var o=!!(x.j.agent&&x.j.agent.on);sw.setAttribute('aria-checked',String(o));A.querySelector('[data-ab-offp]').hidden=o;A.querySelector('[data-ab-onp]').hidden=!o})});
 A.querySelector('[data-ab-mk]').addEventListener('click',function(){var n=$('ag-name');if(!n)return;n.scrollIntoView({block:'center',behavior:rm?'auto':'smooth'});try{n.focus({preventScroll:true})}catch(e){}});
 A.querySelector('[data-ab-copy]').addEventListener('click',function(){var b=this;navigator.clipboard.writeText(A.querySelector('[data-ab-text]').textContent).then(function(){b.textContent='Copied';setTimeout(function(){b.textContent='Copy'},2000)})});
+var iv=A.querySelector('[data-ab-inv-sw]');if(iv)iv.addEventListener('click',function(){if(busy)return;busy=1;er.hidden=true;var on=iv.getAttribute('aria-checked')!=='true';send('/v1/agent/invite/allow',{on:on}).then(function(x){busy=0;if(!x.ok){er.textContent=x.j.error||'Not saved. Try again.';er.hidden=false;return}iv.setAttribute('aria-checked',String(!!x.j.on));A.querySelector('[data-ab-inv-offp]').hidden=!!x.j.on;A.querySelector('[data-ab-inv-onp]').hidden=!x.j.on})});
 var sent=0,go=function(){if(sent)return;sent=1;send('/v1/world/battle/agent/seen',{place:'settings'})};if(!('IntersectionObserver' in window)){go();return}var io=new IntersectionObserver(function(es){for(var i=0;i<es.length;i++)if(es[i].isIntersecting){go();io.disconnect();return}},{threshold:0.6});io.observe(sw)})();
 document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('[data-revoke]');if(!b)return;if(b.getAttribute('data-sure')!=='1'){b.setAttribute('data-sure','1');b.textContent='Revoke it?';return}var r=b.closest('[data-tok]');b.disabled=true;send('/v1/agent/tokens/'+r.getAttribute('data-tok')+'/revoke').then(function(x){if(x.ok)r.remove();else{b.disabled=false;b.textContent='Try again'}})})})();</script>`, "/settings");
   }

@@ -6,10 +6,21 @@
  * ret_return_with_pending (owner opens their city with upgrades waiting, once a day).
  */
 type Q = (sql: string) => { run: (...a: any[]) => any; get: (...a: any[]) => any; all: (...a: any[]) => any[] };
-export type UpKind = "floor" | "light" | "tree";
+export type UpKind = "floor" | "light" | "tree" | "building";
 export interface Upgrade { id: number; kind: UpKind; repo: string; district: string; day: string }
 export const UP_MAX = 7;
 const KINDS: UpKind[] = ["floor", "tree", "floor", "light"];
+
+/** the repo a gift building stands next to: the one with the latest push (any age), or null when no public repo is on the city */
+export function topRepo(city: any): { repo: string; district: string } | null {
+  let best: { repo: string; district: string; s: number } | null = null;
+  for (const d of Array.isArray(city?.districts) ? city.districts : []) for (const r of Array.isArray(d?.repos) ? d.repos : []) {
+    if (!r || r.kind || r.locked || r.priv || r.public === false || typeof r.name !== "string") continue;
+    const s = Date.parse(String(r.pushed || "")) || 0;
+    if (!best || s > best.s) best = { repo: r.name.slice(0, 100), district: String(d.name || "").slice(0, 80), s };
+  }
+  return best && { repo: best.repo, district: best.district };
+}
 
 /** the repo worked on most in the last day (city-data repos), or null when there was no public work */
 export function workedOn(city: any, now: number): { repo: string; district: string } | null {
@@ -36,11 +47,17 @@ export function upgradeStore(q: Q, now: () => number = Date.now) {
     /** one upgrade for `day` if the member worked; false when none was earned (no work, already earned, or 7 waiting) */
     earn(owner: string, day: string, work: { repo: string; district: string } | null): Upgrade | null {
       if (!work || q("SELECT 1 FROM city_upgrades WHERE owner=? AND day=?").get(owner, day)) return null;
-      if (pending(owner).length >= UP_MAX) return null;
-      const n = (q("SELECT COUNT(*) n FROM city_upgrades WHERE owner=?").get(owner) as any).n as number;
+      if (pending(owner).filter(u => !u.day.startsWith("inv:")).length >= UP_MAX) return null;
+      const n = (q("SELECT COUNT(*) n FROM city_upgrades WHERE owner=? AND day NOT LIKE 'inv:%'").get(owner) as any).n as number;
       const kind = KINDS[n % KINDS.length]!;
       const r = q("INSERT INTO city_upgrades (owner, day, kind, repo, district, ts) VALUES (?,?,?,?,?,?)").run(owner, day, kind, work.repo, work.district, new Date(now()).toISOString());
       return { id: Number(r.lastInsertRowid), kind, repo: work.repo, district: work.district, day };
+    },
+    /** one building for an agent invite (agentdoor.ts): once per key, outside the daily rotation and its shelf of 7 */
+    gift(owner: string, key: string, work: { repo: string; district: string } | null): Upgrade | null {
+      if (!work || q("SELECT 1 FROM city_upgrades WHERE owner=? AND day=?").get(owner, "inv:" + key)) return null;
+      const r = q("INSERT INTO city_upgrades (owner, day, kind, repo, district, ts) VALUES (?,?,?,?,?,?)").run(owner, "inv:" + key, "building", work.repo, work.district, new Date(now()).toISOString());
+      return { id: Number(r.lastInsertRowid), kind: "building", repo: work.repo, district: work.district, day: "inv:" + key };
     },
     /** a one-time claim key for the owner's page (the city page is sandboxed: no cookie reaches the hub from its script) */
     token(owner: string, mk: () => string): string {
@@ -64,7 +81,7 @@ var b=r.querySelector('.ug-b'),h=r.querySelector('.ug-h'),l=r.querySelector('.ug
 var rm=!!(window.matchMedia&&matchMedia('(prefers-reduced-motion:reduce)').matches),step=rm?0:1200;
 function a(e,k){return e.getAttribute('data-'+k)||''}
 function pl(c,w){return c+' '+w+(c===1?'':'s')}
-function sum(){var c={floor:0,light:0,tree:0},o=[];it.forEach(function(e){var k=a(e,'kind');if(k in c)c[k]++});['floor','light','tree'].forEach(function(k){if(c[k])o.push(pl(c[k],k))});return o.join(', ')}
+function sum(){var c={floor:0,light:0,tree:0,building:0},o=[];it.forEach(function(e){var k=a(e,'kind');if(k in c)c[k]++});['floor','light','tree','building'].forEach(function(k){if(c[k])o.push(pl(c[k],k))});return o.join(', ')}
 function post(){var d=JSON.stringify({h:a(r,'h'),k:a(r,'k'),ids:it.map(function(e){return a(e,'id')})});try{fetch(a(r,'api')+'/v1/upgrades/claim',{method:'POST',mode:'no-cors',keepalive:true,body:d})['catch'](function(){})}catch(x){}}
 function done(){r.setAttribute('data-s','done');h.textContent='Claimed. Your city grew by '+sum()+'.';l.textContent='Next upgrade: tomorrow, from the work you push today';m.hidden=true;b.hidden=true;sr.textContent=h.textContent;try{h.focus({preventScroll:true})}catch(x){}}
 function go(i){if(i>=n)return done();h.textContent='Placing '+(i+1)+' of '+n;l.textContent=a(it[i],'t');setTimeout(function(){it[i].setAttribute('data-on','1')},Math.round(step*.6));setTimeout(function(){go(i+1)},step)}
@@ -76,6 +93,7 @@ const GLYPH: Record<UpKind, string> = {
   floor: '<svg viewBox="0 0 16 16" width="16" height="16" focusable="false"><path d="M3 14V6.5h10V14"/><path class="ug-f" d="M3 2.5h10v4H3z"/></svg>',
   tree: '<svg viewBox="0 0 16 16" width="16" height="16" focusable="false"><path d="M8 14v-3.5"/><path class="ug-f" d="M8 2l4.5 8.5h-9z"/></svg>',
   light: '<svg viewBox="0 0 16 16" width="16" height="16" focusable="false"><path d="M8 14V7.5M5.5 14h5"/><circle class="ug-f" cx="8" cy="4.5" r="2.5"/></svg>',
+  building: '<svg viewBox="0 0 16 16" width="16" height="16" focusable="false"><path class="ug-f" d="M4 14V3.5h8V14z"/><path d="M2 14h12"/></svg>',
 };
 export const upText = (u: Upgrade) => u.kind === "floor" ? `A floor on ${u.repo}` : `A ${u.kind} in ${u.district || u.repo}`;
 export function upLine(ups: Upgrade[]): string {
@@ -95,7 +113,7 @@ export function ugRow(o: { handle: string; api: string; token: string; pending: 
 /** the claimed upgrades for the city script (window.CALDERA_UPGRADES), keyed by repo */
 export function upScript(ups: Upgrade[]): string {
   if (!ups.length) return "";
-  const o = { floors: {} as Record<string, number>, trees: {} as Record<string, number>, lights: {} as Record<string, number> };
-  for (const u of ups) { const m = u.kind === "floor" ? o.floors : u.kind === "tree" ? o.trees : o.lights; if (u.repo) m[u.repo] = (m[u.repo] || 0) + 1; }
+  const o = { floors: {} as Record<string, number>, trees: {} as Record<string, number>, lights: {} as Record<string, number>, buildings: {} as Record<string, number> };
+  for (const u of ups) { const m = u.kind === "floor" ? o.floors : u.kind === "tree" ? o.trees : u.kind === "building" ? o.buildings : o.lights; if (u.repo) m[u.repo] = (m[u.repo] || 0) + 1; }
   return `<script>window.CALDERA_UPGRADES=${JSON.stringify(o).replace(/</g, "\\u003c")}</script>`;
 }

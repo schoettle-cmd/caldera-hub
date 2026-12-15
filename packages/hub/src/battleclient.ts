@@ -1,3 +1,4 @@
+
 // @ts-nocheck
 /**
  * The World page's Battle view in the browser (Mike 2026-11-07): the Battle button in the Now | Day | Week | Month switcher,
@@ -18,6 +19,7 @@
  * Shareable: /world?view=battle, &layers=damage,attacks,shields,replay, &replay=1 or &replay=demo.
  * Shipped as the source of battleClient() (self-contained).
  */
+import { INV_CSS } from "./agentdoorcss";
 /** The replay speed: 0.5x, 1x or 2x, remembered per viewer. Self-contained (shipped inside the page script ahead of battleClient) and
  *  safe where storage is blocked or throws (private windows, cleared site data): every read and write is in try/catch. */
 export function battleSpeedLib() {
@@ -650,6 +652,7 @@ export function battleClient() {
     if ((b = t.closest('[data-ord]'))) { if (b.getAttribute('aria-checked') !== 'true') tnSave('/v1/world/battle/tonight', { order: b.getAttribute('data-ord') }, '[data-ord="' + b.getAttribute('data-ord') + '"]'); return; }
     if ((b = t.closest('[data-aim]'))) { var ah = b.getAttribute('data-aim'), ad = b.getAttribute('data-d'); tnSave('/v1/world/battle/aim', ad === '1' ? { target: ah } : { target: ah, off: true }, '[data-aim="' + ah + '"][data-d="' + ad + '"]'); return; }
     if ((b = t.closest('[data-fbk]'))) { e.preventDefault(); var fk = document.getElementById('chFbk'); if (fk) fk.click(); return; }
+    if ((b = t.closest('[data-ab-inv-sw]'))) { abInv(b.getAttribute('aria-checked') !== 'true'); return; }
     if ((b = t.closest('[data-ab-sw]'))) { tnSave('/v1/world/battle/agent', { on: b.getAttribute('aria-checked') !== 'true', place: 'world' }, '[data-ab-sw]'); return; }
     if ((b = t.closest('[data-ab-copy]'))) { var abt = bar.querySelector('[data-ab-text]'); if (abt && navigator.clipboard) navigator.clipboard.writeText(abt.textContent).then(function () { b.textContent = 'Copied'; setTimeout(function () { b.textContent = 'Copy'; }, 1600); }, function () {}); return; }
     if ((b = t.closest('[data-strike]'))) { tnSave('/v1/world/battle/tonight', { strike: b.getAttribute('aria-pressed') !== 'true' }, '[data-strike]'); return; }
@@ -1096,7 +1099,19 @@ export function battleClient() {
     return h + '<div class="ab-on"' + (names.length ? '' : ' style="grid-template-columns:1fr"') + '>' + tok
       + (names.length ? '<div class="ab-box"><div class="ab-box-h"><span id="ab-bx">Paste this to your agent</span><button type="button" class="ab-copy" data-ab-copy aria-describedby="ab-bx">Copy</button></div><pre data-ab-text>' + esc(A.howto || '') + '</pre><p class="ab-box-f">Set CALDERA_AGENT_TOKEN on your machine. Do not paste the token into the chat.</p></div>' : '')
       + '<div class="ab-stat' + (A.moves ? ' moved' : '') + '" role="status"><p>' + stat + '</p>' + (A.page ? '<a href="' + esc(A.page) + '">What my agent did</a>' : '') + '</div>'
-      + '<p class="ab-note">Agent moves and your moves count together, with the same caps.' + rec + '</p></div></div>';
+      + '<p class="ab-note">Agent moves and your moves count together, with the same caps.' + rec + '</p>' + abInvite(A) + '</div></div>';
+  }
+  /** cal-growth-agent-door-v1: "My agent may invite", off until the member turns it on. The same words as invSwitch (agentdoorpage.ts) */
+  function abInvite(A) {
+    if (A.mayInvite === null || A.mayInvite === undefined) return '';
+    return '<div class="ab-inv" data-ab-inv><div class="ab-head"><h3 id="ab-inv-t">My agent may invite</h3><button type="button" class="ab-sw" role="switch" data-ab-inv-sw aria-checked="' + !!A.mayInvite + '" aria-labelledby="ab-inv-t"><span></span></button></div>'
+      + (A.mayInvite ? '<p class="ab-note">Your agent can make 3 new invites a day. The invited agent&#39;s user must approve each one.</p><p class="ab-inv-left">Invites left today: <b>' + (A.left || 0) + ' of 3</b></p>'
+        : '<p class="ab-off">Off. Your agent cannot invite other agents.</p>') + '</div>';
+  }
+  function abInv(on) {
+    if (tnBusy) return; tnBusy = true; tnFocus = '[data-ab-inv-sw]';
+    post('/v1/agent/invite/allow', { on: on }).then(function (r) { tnBusy = false; tnErr = ''; if (r && me && me.agent) { me.agent.mayInvite = !!r.on; me.agent.left = r.invitesLeft || 0; } render(); })
+      .catch(function () { tnBusy = false; tnErr = 'Not saved. Try again.'; render(); });
   }
   /** cal-product-agent-switch-place-v1: count the switch once when it comes into view (the server keeps it to once per member, page and day) */
   function abSeen() {
@@ -1937,6 +1952,7 @@ html.b-sum-on{overflow:hidden}
 .ab-stat p{margin:0;display:flex;align-items:center;gap:8px;min-height:44px;flex:1 1 220px;font-variant-numeric:tabular-nums}
 .ab-stat p::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--text-muted)}.ab-stat.moved p::before{background:var(--accent);box-shadow:none}
 @media (min-width:900px){.ab-on{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:8px 24px;align-items:start}.ab-box{grid-column:2;grid-row:1/span 3}}
+${INV_CSS}
 .b-steps>.ab-step{border-top:0;padding:8px 0 12px}
 .ab-or{grid-column:1/-1;margin:0;padding:12px 0 0;border-top:1px solid var(--rule);font:600 12.5px/1.4 var(--ui);color:var(--ink2)}
 .ab-or+.b-step{padding-left:0;padding-top:8px}

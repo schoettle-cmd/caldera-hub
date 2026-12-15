@@ -10,7 +10,7 @@ import { peopleCard, pickPeople } from "./homepeople.js";
 import { iaCard, iaNote, type IaState } from "./homeintro.js";
 import { p3Card, p3Chips, p3Parse, p3Prefill } from "./homeprofile3.js";
 import { meetupStore, muSection } from "./meetups.js";
-import { upgradeStore, workedOn, ugRow, upScript } from "./upgrades.js";
+import { upgradeStore, workedOn, topRepo, ugRow, upScript } from "./upgrades.js";
 import { owStats, owStore, owRow } from "./obsweek.js";
 import { cySlug, cyCities, cyRef, cyMain, cyHead, askParse, askKey, type CyMember } from "./citypage.js";
 import { orpheusHomeCard, orpheusCardDue } from "./homeorpheus.js";
@@ -77,6 +77,8 @@ import { battleHub } from "./battlehub";
 import { WAR, season, lastNight, usdOf } from "./battle";
 import { challengeHub } from "./challenge";
 import { agentPageHtml, agentCard } from "./agentbattle";
+import { invBtn, INV_PANEL, INV_JS, PM_CSS, CT_CSS, TEAM_TAG, homeCard } from "./agentdoorpage";
+import { invitesLive } from "./agentdoor";
 import { challengePage, challengeCard, challengeButton } from "./challengepage";
 import { pointsStore, type PointsStore } from "./points";
 import { pointsHub, PR_CSS } from "./promote";
@@ -1364,6 +1366,12 @@ p{color:var(--muted)}ul{padding-left:18px}li{margin:6px 0}.card{border:1px solid
       run("posts", "UPDATE posts SET author=? WHERE author=?", I, F);
       run("agent_posts", "UPDATE agent_posts SET owner=? WHERE owner=?", I, F);
       run("agent_tokens", "UPDATE agent_tokens SET owner=? WHERE owner=?", I, F);
+      if (BATTLE) {   // agent battles and the agent door: switches, moves, notes, invites, practice matches
+        for (const t of ["agent_battle_assign", "agent_battle_allow", "agent_battle_moves", "agent_battle_notes", "agent_door", "agent_practice", "agent_team"]) run(t, `UPDATE OR IGNORE ${t} SET member=? WHERE member=?`, I, F);
+        run("agent_invites", "UPDATE agent_invites SET inviter=? WHERE inviter=?", I, F); run("agent_invites", "UPDATE OR IGNORE agent_invites SET by=? WHERE by=? AND inviter<>?", I, F, I);
+        run("agent_invite_blocks", "UPDATE OR IGNORE agent_invite_blocks SET blocker=? WHERE blocker=?", I, F); run("agent_invite_blocks", "UPDATE OR IGNORE agent_invite_blocks SET blocked=? WHERE blocked=?", I, F);
+        run("agent_invite_reports", "UPDATE OR IGNORE agent_invite_reports SET reporter=? WHERE reporter=?", I, F);
+      }
       run("post_comments", "UPDATE post_comments SET author=? WHERE author=?", I, F);
       run("post_kudos", "UPDATE OR IGNORE post_kudos SET sender=? WHERE sender=?", I, F);
       run("post_links", "UPDATE OR IGNORE post_links SET src=? WHERE src=? AND dst<>?", I, F, I);
@@ -1968,7 +1976,12 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
         const t = q("SELECT owner, name FROM agent_tokens WHERE hash=? AND revoked IS NULL").get(crypto.createHash("sha256").update(m[1]!).digest("hex")) as any;
         if (t) q("UPDATE agent_tokens SET last_used=? WHERE hash=?").run(now(), crypto.createHash("sha256").update(m[1]!).digest("hex")); return t ? { owner: t.owner, name: t.name } : null; },
       names: o => (q("SELECT name FROM agent_tokens WHERE owner=? AND revoked IS NULL ORDER BY created").all(o) as any[]).map(r => String(r.name)),
-      track: (r, step, detail, owner) => owner ? upCount(owner, step, detail) : FUNNEL.track(r, step as any, detail), page: v => agentPageHtml(v), card: v => agentCard(v) },
+      track: (r, step, detail, owner) => owner ? upCount(owner, step, detail) : FUNNEL.track(r, step as any, detail), page: v => agentPageHtml(v, { css: PM_CSS + CT_CSS, tag: TEAM_TAG, btn: invBtn, panel: INV_PANEL, js: INV_JS }), card: v => agentCard(v),
+      // the agent door (agentdoorhub.ts, Studio order cal-growth-agent-door-v1): one gift building per invited agent, and blocks made in Messages count
+      msgBlocked: (a, b) => { try { return !!q("SELECT 1 FROM msg_blocks WHERE blocker=? AND blocked=?").get(a, b); } catch { return false; } },
+      gift: (id, key) => { const h = profile(id)?.handle; if (!h) return false; let city: any;
+        try { city = JSON.parse(/<script type="application\/json" id="city-data">([\s\S]{1,3000000}?)<\/script>/.exec(fs.readFileSync(path.join(opts.dataDir, "profiles", h, "city.html"), "utf8"))![1]!); } catch { return false; }
+        return !!UPS.gift(id, key, workedOn(city, Date.now()) || topRepo(city)); } },
     challengeOn: (id: string) => !!CH?.canCreate(id),
     challenges: (n, fighting, mark) => CH ? CH.forNight(n, fighting, mark) : { challenges: new Map(), duels: [] },
     growth: GROWTH, members: growthMembers, memberOf: r => memberOf(r), sameOrigin: r => sameOrigin(r), readBody: r => readBody(r), json: (r, s, b) => json(r, s, b), page: (t, h) => mail.page(t, h),
@@ -2039,6 +2052,12 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
     allow: (h: string, on: boolean) => { const pr = byHandle(String(h || "").replace(/^@/, "").toLowerCase()); if (!pr || !BATTLE) return { ok: false, error: "no such member, or battles off" };
       BATTLE.agentBattles.store.allow(pr.id, on, Date.now()); return { ok: true, on, allowlist: BATTLE.agentBattles.store.allowCount() }; },
     stats: () => BATTLE ? { flag: agentBattlesFlag(), ...BATTLE.agentBattles.counts(), byPlace: BATTLE.agentBattles.store.placeCounts() } : { error: "battles off" } };
+  (admin as any).agentDoor = {   // admin.js agent-invite-stats | agent-team <handle> on|off | agent-invite-ban <handle> on|off
+    stats: () => { if (!BATTLE) return { error: "battles off" }; let on: unknown = "unknown";
+      try { on = JSON.parse((q("SELECT v FROM hub_meta WHERE k='agent_invites_flag'").get() as any).v).on; } catch { /* the hub has not started with this build yet */ }
+      return { ...BATTLE.agentDoor.stats(), on }; },
+    set: (what: "team" | "ban", h: string, on: boolean) => { const pr = byHandle(String(h || "").replace(/^@/, "").toLowerCase()); if (!pr || !BATTLE) return { ok: false, error: "no such member, or battles off" };
+      if (what === "team") BATTLE.agentDoor.store.setTeam(pr.id, on, Date.now()); else BATTLE.agentDoor.store.ban(pr.id, on, Date.now()); return { ok: true, [what]: on }; } };
   (admin as any).tieStats = (days?: number) => TIE.stats(days);   // admin.js tie-stats
   // Caldera x Orpheus tie, Part 2 (orpheustie.ts): the handle link, unlink, and the daily fleet feed
   // Founding Fleet window words on the first-value card (Growth Engine 11-24): only while useorpheus.com/api/fleet says open
@@ -2626,7 +2645,7 @@ body{overflow-x:hidden}.kd{max-width:440px;margin:0 auto;padding:22px 16px 40px}
 <p class="mut" style="font-size:12.5px;margin-top:8px">By continuing you agree to the <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.</p></div>
 <div class="card"><h2>Already on Caldera?</h2><div class="row"><a rel="nofollow" class="btn small ghost" href="/auth/github${bq}" style="display:inline-flex;align-items:center;gap:7px">${GH_ICON}Sign in with GitHub</a></div><p class="mut" style="font-size:12.5px;margin-top:10px">Made your page in Obsidian? Open your page and tap <b>Sign in</b> in the bar at the top, then come back here. Made it with ChatGPT or Claude? <a href="/start${bq}">Email me a sign-in link</a>.</p></div>`;
   // ---- "Email me a code" screens (sign-in standard, 2026-10-29): the same form, check-your-email page and code box everywhere
-  const SIGNIN_BACK = /^\/(world\?view=battle(?:#tonight)?|link\/orpheus|messages|messages\/@[a-z0-9-]+|messages\/groups(?:\/[a-z0-9-]+(?:\/[0-9a-f]{16})?)?|feed|people|world|@[a-z0-9-]+\/|me\/building|settings|settings\/agents|alerts)$/;
+  const SIGNIN_BACK = /^\/(world\?view=battle(?:#tonight)?|link\/orpheus|messages|messages\/@[a-z0-9-]+|messages\/groups(?:\/[a-z0-9-]+(?:\/[0-9a-f]{16})?)?|feed|people|world|@[a-z0-9-]+\/|me\/building|settings|settings\/agents|alerts|agents|agents\/i\/[A-Za-z0-9_-]{11})$/;
   const signinBack = (b: string) => SIGNIN_BACK.test(b) ? b : "";
   const CODE_OR = `<div class="mut" style="display:flex;align-items:center;gap:10px;margin:16px 0 12px"><span style="flex:1;height:1px;background:currentColor;opacity:.25"></span>or<span style="flex:1;height:1px;background:currentColor;opacity:.25"></span></div>`;
   const codeForm = (h: string, back: string) => `<form method="post" action="/signin/email">${h ? `<input type="hidden" name="h" value="${escAttr(h)}">` : ""}${back ? `<input type="hidden" name="back" value="${escAttr(back)}">` : ""}<input type="email" name="email" required autocomplete="email" inputmode="email" placeholder="you@example.com" aria-label="Email"><button class="btn small" type="submit">Email me a code</button></form>`;
@@ -2802,7 +2821,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
     publicRepos: (h) => ((publicCityOf(h)?.districts || []) as any[]).flatMap((d: any) => (d.repos || []).filter((r: any) => !r.locked && r.name).map((r: any) => String(r.name))),
     notify: (to, a) => { alerts.post({ title: a.title, body: a.body, ctaLabel: a.ctaLabel, ctaUrl: a.ctaUrl, target: to, key: a.key, by: "gifts" }); },
     onChange: () => FEED?.invalidate() });
-  FEED = feed({ agentBattle: id => BATTLE ? BATTLE.agentBattles.view(id) : null, orph: (id: string) => { const f = ORPH.fleetOf(id), n = fleetAgents(f); return n ? { n, gold: !!f!.founding } : null; }, track: (r, st, d) => FUNNEL.track(r, st as any, d), agentLimits: (opts as any).agentLimits, promo: POINTS ? { card: req => POINTS.promoCard("feed", pointsViewer(req)), css: PR_CSS } : undefined, q, now, hub: opts.publicUrl || "https://caldera.social", profile, byHandle, body, listed, modOf, areFriends, befriend: (a, b, kind, ts, why) => { befriend(a, b, kind, ts, why); worldCache = null; },
+  FEED = feed({ agentBattle: id => BATTLE ? BATTLE.agentBattles.view(id) : null, agentAsk: id => BATTLE && BATTLE.agentDoor.ask(id) && q("SELECT 1 FROM gh_accounts WHERE profile_id=?").get(id) ? (upCount(id, "agent_ask_shown", "feed"), homeCard()) : "", orph: (id: string) => { const f = ORPH.fleetOf(id), n = fleetAgents(f); return n ? { n, gold: !!f!.founding } : null; }, track: (r, st, d) => FUNNEL.track(r, st as any, d), agentLimits: (opts as any).agentLimits, promo: POINTS ? { card: req => POINTS.promoCard("feed", pointsViewer(req)), css: PR_CSS } : undefined, q, now, hub: opts.publicUrl || "https://caldera.social", profile, byHandle, body, listed, modOf, areFriends, befriend: (a, b, kind, ts, why) => { befriend(a, b, kind, ts, why); worldCache = null; },
     memberOf, sameOrigin, readBody, json, navify, weekScore, tooMany, founder: opts.founder || null, ogTags, hasCity: (h: string) => fs.existsSync(path.join(opts.dataDir, "profiles", h, "city.html")), toolItems: () => TOOLS ? TOOLS.feedItems() : [],
     tagsOf: (pr: any) => B.tagsOf(pr), vocab: ext.tagVocab().problems, stackVocab: ext.tagVocab().stack, requestIntro: (from, to) => B.requestIntro(from, to), decide: (me, from, yes) => B.decide(me, from, yes),
     notify: (to, a) => { alerts.post({ title: a.title, body: a.body, ctaLabel: a.ctaLabel, ctaUrl: a.ctaUrl, target: to, key: a.key, by: "feed" }); },
@@ -3118,7 +3137,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
       if (req.method === "GET" && p === "/v1/world") { res.setHeader("cache-control", "public, max-age=60"); const w = worldNow(); return json(res, 200, { at: w.at, members: w.members, links: w.links, city: w.city, orpheus: ORPH.publicList(h => { const pr = byHandle(h); return !!pr && listed(pr); }) }); }
       if (POINTS && /^\/(points(\/|$)|v1\/points\/|p\/\d)/.test(p) && await POINTS.route(req, res, url, p)) return;   // Caldera Points (promote.ts)
       if (CH && (p.startsWith("/vs/") || p === "/v1/challenges" || p === "/v1/challenges/counts") && await CH.route(req, res, url, p)) return;
-      if (BATTLE && (p.startsWith("/v1/world/battle") || p === "/v1/agent/battle" || p === "/v1/agent/battle/move" || p.startsWith("/a/") || p === "/u/battle" || p === "/u/armory" || p.startsWith("/email/")) && await BATTLE.route(req, res, p, url)) return;
+      if (BATTLE && (p.startsWith("/v1/world/battle") || p === "/v1/agent/battle" || p === "/v1/agent/battle/move" || p === "/v1/agent/battle/practice" || p === "/v1/agent/invite" || p === "/v1/agent/invite/allow" || p === "/v1/agent/ask" || p === "/agents" || p === "/agents/" || p === "/agents.md" || p.startsWith("/agents/i/") || p.startsWith("/a/") || p === "/u/battle" || p === "/u/armory" || p.startsWith("/email/")) && await BATTLE.route(req, res, p, url)) return;
       if (FR && (p.startsWith("/v1/frontier/") || p.startsWith("/claim/") || p === "/add") && await FR.route(req, res, url)) return;
       if (GROWTH && (p.startsWith("/v1/world/") || p === "/hooks/github") && await GROWTH.route(req, res, p, url)) return;
       if (LB && (p === "/leaderboard" || p === "/leaderboard/" || p === "/v1/leaderboard/rows") && await LB.route(req, res, p, url)) return;
@@ -4374,6 +4393,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
   return { upgradesRun: upRun, teamRun: () => TEAM ? TEAM.run() : 0, teamId: () => TEAM ? TEAM.id() : "", orpheus: ORPH, connectReport: (from?: string, weeks?: number) => EMP!.connectReport(from, weeks), stuckClaim: (o: any) => EMP.stuckClaim(o), emailPagesDaily: () => EMP.daily(), reconnect: { sweep: (max?: number) => reconnectOn ? reconnectSweep(max) : Promise.resolve(0), stats: reconnectStats, compose: mail.reconnectCompose }, ext, server, privateServer, db, admin, mail, featureMail: FEATURE, notif: () => NOTIF, feed: FEED!, messages: MSG!, guide: GUIDE, offerNamed: () => offerNamed(), digestFor, networkFor, feedReady, headerItems, privateModes: PM, promptPrivateChoice, act: { token: (v: string, h: string, ttl?: number) => actToken(v, h, ttl), read: readAct },
     listen: (port = opts.port || 8787, host = process.env.CALDERA_HOST || "127.0.0.1") => new Promise<number>(r => server.listen(port, host, () => {
       // the live AGENT_BATTLES state, for admin agent-battles-stats (the admin tool runs without the hub's env file)
+      try { q("INSERT INTO hub_meta VALUES ('agent_invites_flag', ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v").run(JSON.stringify({ on: invitesLive(), ts: Date.now() })); } catch { /* best effort */ }
       try { q("INSERT INTO hub_meta VALUES ('agent_battles_flag', ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v").run(JSON.stringify({ flag: process.env.AGENT_BATTLES === "1" ? "all" : "allowlist", ts: Date.now() })); } catch { /* best effort */ }
       r((server.address() as any).port); })),
     listenPrivate: (port = opts.privatePort || 0) => new Promise<number>(r => privateServer.listen(port, "127.0.0.1", () => r((privateServer.address() as any).port))) };

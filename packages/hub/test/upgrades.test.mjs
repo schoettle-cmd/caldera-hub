@@ -49,7 +49,7 @@ test("store: one a day, at most 7 waiting, kinds rotate, a page key claims once"
   const k = s.token("a", () => "k".repeat(24));
   assert.deepEqual(s.claim(k), { owner: "a", n: 7 }); assert.equal(s.claim(k), null, "single use");
   assert.equal(s.pending("a").length, 0); assert.equal(s.claimed("a").length, 7);
-  assert.match(U.upScript(s.claimed("a")), /^<script>window\.CALDERA_UPGRADES=\{"floors":\{"r":4\},"trees":\{"r":2\},"lights":\{"r":1\}\}<\/script>$/);
+  assert.match(U.upScript(s.claimed("a")), /^<script>window\.CALDERA_UPGRADES=\{"floors":\{"r":4\},"trees":\{"r":2\},"lights":\{"r":1\},"buildings":\{\}\}<\/script>$/);
 });
 test("ugRow: the words of each state", () => {
   const p = [{ id: 1, kind: "floor", repo: "caldera-hub", district: "Caldera", day: "" }, { id: 2, kind: "tree", repo: "x", district: "Caldera", day: "" }, { id: 3, kind: "light", repo: "y", district: "Orpheus", day: "" }, { id: 4, kind: "floor", repo: "z", district: "Z", day: "" }];
