@@ -1519,6 +1519,7 @@ html.w-board .b-play,html.w-board .b-pu,html.w-board .b-puret,html.w-board .b-pu
 @media (prefers-reduced-motion:reduce){html.w-board .b-play,html.w-board .b-pu{transition:none}}
 html.w-replay .b-chip{display:none}   /* the replay bar says the same (strike, cities, last hit) and the chip would sit on the Labels chip at the top left */
 .w-main .c-stage.c-full{height:100%;min-height:0}
+@media (max-width:599px){html.w-battle .c-heli{display:none!important}}   /* look-check 12-16: the replay button covered the viewers pill on phones */
 .w-battle-only{display:none}html.w-battle .w-battle-only{display:revert}html.w-battle .w-now-only,html.w-battle .w-grow-only{display:none}
 @media (max-width:600px){.b-chip{top:52px;bottom:auto;left:12px}.c-stage.c-full .b-play{bottom:calc(10px + env(safe-area-inset-bottom,0px))}.c-stage.c-full .b-chip{top:calc(52px + env(safe-area-inset-top,0px))}}   /* BATTLE.md U2: on small panes the chip sits under the World | Battle switch; the bottom edge is for Replay */
 .b-un{flex:none;font:600 10px/1 var(--font-mono,'IBM Plex Mono',monospace);letter-spacing:.06em;text-transform:uppercase;padding:3px 5px;border-radius:4px;border:1px dashed rgba(201,210,230,.55);color:#C9D2E6}
