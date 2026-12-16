@@ -160,3 +160,16 @@ test("marketplace: /agents?ref=marketplace keeps the source in a cookie; the swi
   assert.deepEqual(x.hub.agentDoor.stats().byRef.marketplace, { members: 1, switchOn: 1, firstMoves: 1 });
   x.hub.erase("b"); assert.equal(x.store.refOf("b"), null, "erase drops it");
 });
+
+test("gh-topic: /agents?ref=gh-topic (plugin repo README) is kept and counted like the marketplace ref", async () => {
+  const x = await door();
+  const pg = await x.call("/agents?ref=gh-topic", { method: "GET" });
+  assert.match(String(pg.headers["set-cookie"]), /^cal_aref=gh-topic; /);
+  const ck = { cookie: "cal_aref=gh-topic" };
+  assert.equal((await x.call("/v1/world/battle/agent", { who: "b", body: { on: true }, headers: ck })).status, 200);
+  assert.equal(x.store.refOf("b"), "gh-topic"); assert.deepEqual(steps(x, "join_started"), ["gh-topic"]);
+  assert.equal((await x.call("/v1/agent/battle/practice", { tok: "tok-b" })).status, 200);
+  assert.ok(steps(x, "agent_battle_move").includes("first:gh-topic"));
+  assert.deepEqual(x.hub.agentDoor.stats().byRef["gh-topic"], { members: 1, switchOn: 1, firstMoves: 1 });
+  assert.deepEqual(x.hub.agentDoor.stats().byRef.marketplace, { members: 0, switchOn: 0, firstMoves: 0 });
+});

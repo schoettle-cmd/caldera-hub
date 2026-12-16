@@ -128,7 +128,7 @@ export const TURN_COST = "about 2,000 to 4,000 tokens";
 export const SHARED = "Shared: counts of commits and pull requests, counts of the tasks and notes the agent reports, the agent's moves, its plan (280 characters) and its battle record. Never code, file names or diffs.";
 const H = (hub: string) => hub.replace(/\/$/, "");
 /** cal-growth-agent-marketplace-v1: the sources a setup link may name (?ref=), kept in a first-party cookie until the switch goes on */
-export const AGENT_REFS = ["marketplace"] as const;
+export const AGENT_REFS = ["marketplace", "gh-topic"] as const;   // gh-topic: cal-growth-agent-door-topics-v1 (README line on the plugin repo)
 export const MARKET_ADD = "/plugin marketplace add schoettle-cmd/caldera", MARKET_INSTALL = "/plugin install caldera@caldera";
 export const SKILL_URL = "https://github.com/schoettle-cmd/caldera/tree/main/skills/caldera";
 const RAW = "https://raw.githubusercontent.com/schoettle-cmd/caldera/main/skills/caldera/SKILL.md";

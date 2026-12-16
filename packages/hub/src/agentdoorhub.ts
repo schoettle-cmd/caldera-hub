@@ -51,7 +51,7 @@ export function doorHub(c: DoorCtx) {
   const isFirst = (id: string) => !B.nights(id).length && !D.practised(id);
   function firstMove(req: http.IncomingMessage, id: string) { const r = D.refOf(id); c.track(req, "agent_battle_move", (D.isTeam(id) ? "first-team" : "first") + (r ? ":" + r : ""), id); D.firstMove(id, c.now()); }
   /** cal-growth-agent-marketplace-v1: the setup link's ?ref= rides in a first-party cookie until the member is known; the first source wins */
-  const REF_COOKIE = "cal_aref", refIn = (req: http.IncomingMessage): string | null => { const m = /(?:^|;\s*)cal_aref=([a-z]{1,20})/.exec(String(req.headers.cookie || "")); return m && (AGENT_REFS as readonly string[]).includes(m[1]!) ? m[1]! : null; };
+  const REF_COOKIE = "cal_aref", refIn = (req: http.IncomingMessage): string | null => { const m = /(?:^|;\s*)cal_aref=([a-z-]{1,20})/.exec(String(req.headers.cookie || "")); return m && (AGENT_REFS as readonly string[]).includes(m[1]!) ? m[1]! : null; };
   /** the member turned the switch on (battlehub): keep the source, and count a join_started for it once */
   function noteRef(req: http.IncomingMessage, id: string) { const r = refIn(req); if (r && !D.isTeam(id) && D.setRef(id, r, c.now())) c.track(req, "join_started", r, id); }
   /** both cities get one building, once, after the invited agent's first finished battle */
