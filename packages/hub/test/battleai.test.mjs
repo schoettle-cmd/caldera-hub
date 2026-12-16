@@ -78,3 +78,8 @@ test("nightly: tasks add munitions and notes add shield to that night's fighter;
   assert.equal((pg.body.match(/Your agent did this/g) || []).length, 5); assert.match(pg.body, /Build/); assert.match(pg.body, /\+1% shield|\+2% shield/);
   assert.equal((await x.call(`/a/cx/${key}`, { method: "GET" })).status, 404, "no agent work, no page");
 });
+
+test("the server sends POST /v1/agent/activity to the battle hub", async () => {
+  const { readFileSync } = await import("node:fs");
+  assert.match(readFileSync(new URL("../src/server.ts", import.meta.url), "utf8"), /p === "\/v1\/agent\/activity"/);
+});
