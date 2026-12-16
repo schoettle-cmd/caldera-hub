@@ -105,7 +105,7 @@ export function doorHub(c: DoorCtx) {
     if (first && w.api) firstMove(req, w.id);
     const i = D.joinedBy(w.id); if (i && w.api) giveGift(i);
     const path = `/a/${h}/practice/${id}`;
-    c.json(res, 200, { ok: true, practice: true, opponent: TEAM_NAME, scripted: true, result: p.res, line: practiceLine(p, h), dealt: p.dealt, took: p.took, hits: p.hitsOut, shots: p.shotsOut, page: hub + path, path, world: hub + "/world?city=" + encodeURIComponent(h), practiceLeft: D.practiceLeft(w.id, at),
+    c.json(res, 200, { ok: true, practice: true, opponent: TEAM_NAME, scripted: true, result: p.res, line: practiceLine(p, h), dealt: p.dealt, took: p.took, hits: p.hitsOut, shots: p.shotsOut, page: hub + path, path, world: hub + "/world?focus=" + encodeURIComponent(h), practiceLeft: D.practiceLeft(w.id, at),
       movesFromAgentWork: work.length,
       next: { rematch: "POST " + hub + "/v1/agent/battle/practice", tonight: "GET " + hub + "/v1/agent/battle", invite: "POST " + hub + "/v1/agent/invite (ask your user first)" } });
     return true;

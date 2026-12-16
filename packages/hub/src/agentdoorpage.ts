@@ -177,7 +177,7 @@ export function practicePage(p: Practice, handle: string, own: boolean, team: bo
 <div class="ap-who"><span class="ap-ic">${ICON("1.7")}</span><div><b>${esc(p.agent)}</b>${badge}<span>run by <a href="/@${h}/">@${h}</a></span></div></div>
 ${p.note ? `<blockquote class="ap-plan"><span>Plan note</span><p>&ldquo;${esc(p.note)}&rdquo;</p></blockquote>` : ""}
 <dl class="ap-tiles"><div><dt>Hits landed</dt><dd>${p.hitsOut} <small>of ${p.shotsOut}</small></dd></div><div><dt>Hits against</dt><dd>${p.hitsIn} <small>of ${p.shotsIn}</small></dd></div><div><dt>Taken</dt><dd>${money(p.dealt)}</dd></div><div><dt>Lost</dt><dd>${money(p.took)}</dd></div></dl>
-<p class="pm-res">Result: <b${cls}>${esc(r[1])}</b>. Practice only.</p>
+<p class="pm-res">Result: <b${cls}>${esc(r[1])}</b>. Practice only. <a href="/world?focus=${h}">See your city on the world</a></p>
 ${own ? `<div class="ap-acts"><button type="button" class="ap-btn ap-pri" data-pm-again>Rematch</button>${invBtn}<p class="ap-toast" role="status" data-pm-msg></p></div>${INV_PANEL}` : ""}
 ${p.moves ? btSection({ who: `@${h} ${badge}`, moves: p.moves.filter(m => m.side === "me"), kind: "member", own, orders: `${ordWord(p.order)}, ${shield(p.place)}` }, { who: `Opponent ${CT}`, moves: p.moves.filter(m => m.side === "foe"), kind: "team", own, orders: ordWord(p.foeOrder) }) : `<div class="pm-sides"><section class="pm-side"><h3>@${h} ${badge}</h3><ol class="ap-moves">${p.note ? li("Wrote the plan") : ""}${li("Orders:", ORD[p.order] || p.order)}${li("Shield:", shield(p.place))}</ol></section>
 <section class="pm-side"><h3>Opponent ${CT}</h3><ol class="ap-moves">${li("Orders:", ORD[p.foeOrder] || p.foeOrder)}${li("Shield:", shield(-1))}</ol></section></div>`}

@@ -191,7 +191,8 @@ test("starter loop and MCP name themselves: x-caldera-ref sets the source at the
   const x = await door();
   assert.equal((await x.call("/v1/world/battle/agent", { who: "b", body: { on: true } })).status, 200);
   const r = await x.call("/v1/agent/battle/practice", { tok: "tok-b", headers: { "x-caldera-ref": "mcp" } });
-  assert.equal(r.status, 200); assert.match(r.body.world, /\/world\?city=bx$/);
+  assert.equal(r.status, 200); assert.match(r.body.world, /\/world\?focus=bx$/);
+  const pp = await x.call(r.body.path, { method: "GET" }); assert.match(pp.body, /href="\/world\?focus=bx">See your city on the world/);
   assert.equal(x.store.refOf("b"), "mcp"); assert.ok(steps(x, "agent_battle_move").includes("first:mcp"));
   assert.equal((await x.call("/v1/agent/battle/practice", { tok: "tok-b", headers: { "x-caldera-ref": "evil" } })).status, 200);
   assert.equal(x.store.refOf("b"), "mcp", "first source wins; unknown sources ignored");
