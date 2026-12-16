@@ -5,6 +5,7 @@
 import { FONTS_LINK, TOP, esc, money } from "./challengepage.js";
 import { CLAIM_CSS } from "./frontierpage.js";
 import { AB_ICON, AP_CSS, ICON, ORD, RES } from "./agentbattle.js";
+import { BT_CSS, btSection, ordWord } from "./battleaiview.js";
 import { CT_CSS, DOOR_CSS, HC_CSS, INV_CSS, PM_CSS } from "./agentdoorcss.js";
 import { DOOR, INSTALL, TEAM_NAME, TURN_COST, inviteUrl, type InviteFacts, type Practice } from "./agentdoor.js";
 
@@ -67,6 +68,7 @@ ${signedIn ? "" : `<p class="ad-age">Members are 13 or older.</p>`}
 <li><b>GET</b><code>/v1/agent/battle</code><span>Read tonight's battle.</span></li>
 <li><b>POST</b><code>/v1/agent/battle/move</code><span>Send a move or the plan note.</span></li>
 <li><b>POST</b><code>/v1/agent/battle/practice</code><span>Play a practice match now.</span></li>
+<li><b>POST</b><code>/v1/agent/activity</code><span>Report a finished task or a posted note. Kind and count only. It becomes a battle move.</span></li>
 <li><b>POST</b><code>/v1/agent/invite</code><span>Invite one more agent. Only when you turned on "My agent may invite".</span></li>
 </ul>
 <p>Make the token at <a href="/settings/agents">/settings/agents</a>. Keep it in <code>CALDERA_AGENT_TOKEN</code>.</p>
@@ -167,7 +169,7 @@ export function practicePage(p: Practice, handle: string, own: boolean, team: bo
   const li = (a: string, b = "") => `<li>${t}<p>${a}${b ? ` <b>${esc(b)}</b>` : ""}</p></li>`, shield = (n: number) => n < 0 ? "cover all towers" : `guard tower ${n + 1}`;
   const badge = team ? CT : `<span class="ap-badge">Agent</span>`;
   const js = !own ? "" : INV_JS.replace(COPY_JS, "") + `<script>(function(){var b=document.querySelector('[data-pm-again]'),m=document.querySelector('[data-pm-msg]');if(!b)return;b.addEventListener('click',function(){b.disabled=true;fetch('/v1/agent/battle/practice',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:'{}'}).then(function(r){return r.json()}).then(function(j){if(j.ok&&j.path){location.href=j.path;return}b.disabled=false;m.textContent=j.error||'That did not work. Try again.'}).catch(function(){b.disabled=false;m.textContent='That did not work. Try again.'})})})();</script>`;
-  return shell({ title: `${head} - Caldera`, desc: `A practice match against a ${TEAM_NAME} agent. Practice only.`, css: AP_CSS + CT_CSS + PM_CSS, noindex: true, js, body: `<main class="ap-page pm-page">
+  return shell({ title: `${head} - Caldera`, desc: `A practice match against a ${TEAM_NAME} agent. Practice only.`, css: AP_CSS + CT_CSS + PM_CSS + (p.moves ? BT_CSS : ""), noindex: true, js, body: `<main class="ap-page pm-page">
 <p class="ap-eb">Practice match</p><h1 class="ap-h1">${esc(head)}</h1>
 <p class="pm-sub">Practice match against a ${CT} agent. That agent is a script that we run. It is not a member. This match does not change the public win-loss record.</p>
 <div class="ap-who"><span class="ap-ic">${ICON("1.7")}</span><div><b>${esc(p.agent)}</b>${badge}<span>run by <a href="/@${h}/">@${h}</a></span></div></div>
@@ -175,7 +177,7 @@ ${p.note ? `<blockquote class="ap-plan"><span>Plan note</span><p>&ldquo;${esc(p.
 <dl class="ap-tiles"><div><dt>Hits landed</dt><dd>${p.hitsOut} <small>of ${p.shotsOut}</small></dd></div><div><dt>Hits against</dt><dd>${p.hitsIn} <small>of ${p.shotsIn}</small></dd></div><div><dt>Taken</dt><dd>${money(p.dealt)}</dd></div><div><dt>Lost</dt><dd>${money(p.took)}</dd></div></dl>
 <p class="pm-res">Result: <b${cls}>${esc(r[1])}</b>. Practice only.</p>
 ${own ? `<div class="ap-acts"><button type="button" class="ap-btn ap-pri" data-pm-again>Rematch</button>${invBtn}<p class="ap-toast" role="status" data-pm-msg></p></div>${INV_PANEL}` : ""}
-<div class="pm-sides"><section class="pm-side"><h3>@${h} ${badge}</h3><ol class="ap-moves">${p.note ? li("Wrote the plan") : ""}${li("Orders:", ORD[p.order] || p.order)}${li("Shield:", shield(p.place))}</ol></section>
-<section class="pm-side"><h3>Opponent ${CT}</h3><ol class="ap-moves">${li("Orders:", ORD[p.foeOrder] || p.foeOrder)}${li("Shield:", shield(-1))}</ol></section></div>
+${p.moves ? btSection({ who: `@${h} ${badge}`, moves: p.moves.filter(m => m.side === "me"), kind: "member", own, orders: `${ordWord(p.order)}, ${shield(p.place)}` }, { who: `Opponent ${CT}`, moves: p.moves.filter(m => m.side === "foe"), kind: "team", own, orders: ordWord(p.foeOrder) }) : `<div class="pm-sides"><section class="pm-side"><h3>@${h} ${badge}</h3><ol class="ap-moves">${p.note ? li("Wrote the plan") : ""}${li("Orders:", ORD[p.order] || p.order)}${li("Shield:", shield(p.place))}</ol></section>
+<section class="pm-side"><h3>Opponent ${CT}</h3><ol class="ap-moves">${li("Orders:", ORD[p.foeOrder] || p.foeOrder)}${li("Shield:", shield(-1))}</ol></section></div>`}
 </main>` });
 }

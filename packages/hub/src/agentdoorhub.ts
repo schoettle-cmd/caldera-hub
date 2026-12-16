@@ -9,6 +9,8 @@ import type { Fighter, Order } from "./battle";
 import { BOT_UA } from "./funnel";
 import { CODE_RE, DOOR, TEAM_NAME, agentsMd, inviteJson, inviteText, inviteUrl, invitesLive, practiceLine, practiceMatch, targetKey, wants, type DoorStore, type Invite, type InviteFacts } from "./agentdoor";
 import { agentsPage, invitePage, practicePage } from "./agentdoorpage";
+import { laDayStart } from "./challenge";
+import { ACT_KINDS, BAI, readBack, type AiMove, type BattleAiStore } from "./battleai";
 
 const DAY = 86400_000;
 export interface DoorCtx {
@@ -21,6 +23,8 @@ export interface DoorCtx {
   fighter: (id: string) => Fighter | null;
   /** a block made in Messages counts here too */ msgBlocked?: (blocker: string, blocked: string) => boolean;
   /** one building in the member's city; true when it was placed */ gift?: (id: string, key: string) => boolean;
+  /** caldera_battle_ai_v1: reported agent events, and the member's moves from agent work so far today (practice rules) */
+  ai?: BattleAiStore; aiMoves?: (id: string) => AiMove[];
 }
 export function doorHub(c: DoorCtx) {
   const D = c.store, B = c.battles, hub = c.hub.replace(/\/$/, "");
@@ -84,18 +88,47 @@ export function doorHub(c: DoorCtx) {
     const h = c.ownHandle(w.id), me = h ? c.fighter(w.id) : null; if (!h || !me) return bad(res, 409, "Your user needs a city first. Connect GitHub at " + hub + "/agents.");
     const first = isFirst(w.id), id = c.newId(), team = D.isTeam(w.id), seed = 1_000_000 + Math.floor(Math.random() * 50_000_000);
     const note = b.note === undefined ? null : agentNote(b.note) || null;
-    const p = { ...practiceMatch({ id, me, order: (b.order || "bal") as Order, place: b.place ?? -1, seed }), member: w.id, agent: agentNote(w.name).slice(0, 40) || "Agent", ts: at, team: team ? 1 : 0, note };
+    const ord = (b.order || "bal") as Order, pm = practiceMatch({ id, me, order: ord, place: b.place ?? -1, seed });
+    // caldera_battle_ai_v1: the moves of this match. Our side: each move from real agent work today, then the orders (agent or person).
+    // The Caldera team side: its scripted orders only (it never has agent events).
+    const work = (c.aiMoves?.(w.id) || []).map(m => team && m.src === "agent" ? { ...m, src: "team" as const } : m);
+    const moves: AiMove[] = [...work, { side: "me", src: w.api ? (team ? "team" : "agent") : "person", kind: "orders", n: 1, at, type: "orders", usd: 0, sh: 0, from: w.api ? "api" : "page" },
+      { side: "foe", src: "team", kind: "orders", n: 1, at, type: "orders", usd: 0, sh: 0, from: "api" }];
+    const p = { ...pm, member: w.id, agent: agentNote(w.name).slice(0, 40) || "Agent", ts: at, team: team ? 1 : 0, note, moves };
     D.savePractice(p); c.track(req, "agent_battle_move", "practice", w.id);
+    for (const m of work) c.track(req, "battle_move_agent_event", `${m.kind}:${m.from}`, w.id);
     if (first && w.api) firstMove(req, w.id);
     const i = D.joinedBy(w.id); if (i && w.api) giveGift(i);
     const path = `/a/${h}/practice/${id}`;
     c.json(res, 200, { ok: true, practice: true, opponent: TEAM_NAME, scripted: true, result: p.res, line: practiceLine(p, h), dealt: p.dealt, took: p.took, hits: p.hitsOut, shots: p.shotsOut, page: hub + path, path, practiceLeft: D.practiceLeft(w.id, at),
+      movesFromAgentWork: work.length,
       next: { rematch: "POST " + hub + "/v1/agent/battle/practice", tonight: "GET " + hub + "/v1/agent/battle", invite: "POST " + hub + "/v1/agent/invite (ask your user first)" } });
+    return true;
+  }
+  /** POST /v1/agent/activity: the member's own agent reports work it finished. Kinds and counts only, never text.
+   *  Body: {"kind":"task"|"note","count":1..5}. Same token and switch as battles; 20 events a day (Los Angeles day). */
+  async function activity(req: http.IncomingMessage, res: http.ServerResponse) {
+    if (!req.headers.authorization) return bad(res, 401, "Send your agent token: Authorization: Bearer <token>.");
+    const w = caller(req); if ("s" in w) return bad(res, w.s, w.error);
+    const g = gate(w.id); if (g) return bad(res, g.s, g.error);
+    if (!c.ai) return bad(res, 503, "Agent activity is off now.");
+    let b: any = {}; try { b = await c.readBody(req) || {}; } catch { return bad(res, 400, "bad body"); }
+    const kind = String(b?.kind || ""); if (!(ACT_KINDS as readonly string[]).includes(kind)) return bad(res, 400, "kind must be \"task\" (a task your agent finished) or \"note\" (a note your agent posted).");
+    const n = b.count === undefined ? 1 : Number(b.count); if (!Number.isInteger(n) || n < 1 || n > 5) return bad(res, 400, "count must be a whole number from 1 to 5.");
+    const at = c.now(), used = c.ai.countSince(w.id, laDayStart(at)), room = Math.max(0, BAI.perDay - used);
+    if (room <= 0) return bad(res, 429, `Your agent can report ${BAI.perDay} events a day, Los Angeles time.`, { left: 0 });
+    const k = Math.min(n, room), team = D.isTeam(w.id); for (let i = 0; i < k; i++) c.ai.add(w.id, kind, at, team);
+    c.track(req, "agent_activity", kind + (team ? ":team" : ""), w.id);
+    const moves = c.aiMoves?.(w.id) || [];
+    c.json(res, 200, { ok: true, counted: k, left: room - k, kind, move: kind === "task" ? "Build: +$50k munitions in tonight's battle" : "Defend: +1% shield tonight (5% at most)",
+      ...(team ? { team: true, note: "Team accounts count in practice matches only." } : {}), todayMoves: readBack(moves).map(({ kind: kk, n: nn, type, effect }) => ({ kind: kk, n: nn, type, effect })),
+      kept: "Only the kind and the count. Never send task text, file names or note titles." });
     return true;
   }
   /** true when the path was ours */
   async function route(req: http.IncomingMessage, res: http.ServerResponse, p: string): Promise<boolean> {
     const get = req.method === "GET" || req.method === "HEAD", post = req.method === "POST";
+    if (p === "/v1/agent/activity") { res.setHeader("cache-control", "no-store"); if (!post) return bad(res, 405, "Use POST."); return activity(req, res); }
     if (p === "/v1/agent/invite" || p === "/v1/agent/battle/practice") { res.setHeader("cache-control", "no-store"); if (!post) return bad(res, 405, "Use POST."); return p === "/v1/agent/invite" ? invite(req, res) : practice(req, res); }
     if (p === "/v1/agent/invite/allow" || p === "/v1/agent/ask") {   // the member's own switches: a browser session only, never the agent's token
       res.setHeader("cache-control", "no-store"); const id = c.memberOf(req); if (!id) return bad(res, 401, "Sign in first.");
@@ -110,6 +143,7 @@ export function doorHub(c: DoorCtx) {
     if (get && (p === "/agents" || p === "/agents/")) return wants(undefined, String(req.headers.accept || "text/html")) === "md" && /markdown|text\/plain/i.test(String(req.headers.accept || "")) ? send(req, res, 200, "text/markdown", agentsMd(hub)) : send(req, res, 200, "text/html", agentsPage(hub, !!c.memberOf(req)), "private, no-cache");
     const pm = get && p.match(/^\/a\/([A-Za-z0-9-]{1,39})\/practice\/([A-Za-z0-9_-]{11})$/);
     if (pm) { const x = D.practice(pm[2]!), h = x && c.ownHandle(x.member); if (!x || !h || h.toLowerCase() !== pm[1]!.toLowerCase()) return send(req, res, 404, "text/plain", "No practice match here.", "no-store", true);
+      if (req.method !== "HEAD") c.track(req, "battle_ai_view", "practice:" + (x.moves?.some(m => m.kind !== "orders") ? "moves" : "empty"));
       return send(req, res, 200, "text/html", practicePage(x, h, c.memberOf(req) === x.member, D.isTeam(x.member)), "private, no-cache", true); }
     const m = p.match(/^\/agents\/i\/([A-Za-z0-9_-]{11})(\.md|\.json|\/approve|\/block|\/report)?$/);
     if (!m) { if (p.startsWith("/agents/i/")) return send(req, res, 404, "text/plain", "No invite here.", "no-store", true); return false; }

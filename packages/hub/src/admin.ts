@@ -9,7 +9,7 @@
  *                                  email sign-in and website keys into <into>, erase <from>, and redirect /@from/ to /@into/
  *   ... merges | aliases           past merges / merged-away handles that redirect
  *   ... ref-stats [days]          member links: first visits and sign-ups by source per LA day, and the viral factor (counts only)
- *   ... agent-invite-stats   agent invites made / opened / joins / first moves and K, team left out | agent-team <handle> on|off (our own agent, never counted) | agent-invite-ban <handle> on|off
+ *   ... agent-invite-stats   agent invites made / opened / joins / first moves and K, team left out | battle-ai-stats [practice id | YYYY-MM-DD] moves from agent events, counts only | agent-team <handle> on|off (our own agent, never counted) | agent-invite-ban <handle> on|off
  *   ... agent-battles-allow <handle> | agent-battles-deny <handle> | agent-battles-stats   agent-run battles allowlist and counts
  *   ... gh-remove | gh-restore <login>  take a non-member's caldera.social/gh/<login> preview down (removal request) or back
  *   ... stuck-claim [--send] [backup.sqlite ...]  unconfirmed sign-ups: counts, or email each a claim link once
@@ -82,6 +82,7 @@ try {
     out(pt.admin.queue()); process.exit(0);
   }
   if (cmd === "agent-battles-allow" || cmd === "agent-battles-deny") { out(a.agentBattles.allow(argv[1], cmd.endsWith("allow"))); process.exit(0); }
+  if (cmd === "battle-ai-stats") { out(argv[1] ? a.battleAi.stats(argv[1]) : a.battleAi.week()); process.exit(0); }   // caldera_battle_ai_v1: one battle's moves with their source kind, or the week's reported events
   if (cmd === "agent-invite-stats") { out(a.agentDoor.stats()); process.exit(0); }
   if (cmd === "agent-team" || cmd === "agent-invite-ban") {
     if (argv[2] !== "on" && argv[2] !== "off") { out({ error: cmd + " <handle> on|off" }); process.exit(1); }

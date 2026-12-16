@@ -2053,6 +2053,8 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
     allow: (h: string, on: boolean) => { const pr = byHandle(String(h || "").replace(/^@/, "").toLowerCase()); if (!pr || !BATTLE) return { ok: false, error: "no such member, or battles off" };
       BATTLE.agentBattles.store.allow(pr.id, on, Date.now()); return { ok: true, on, allowlist: BATTLE.agentBattles.store.allowCount() }; },
     stats: () => BATTLE ? { flag: agentBattlesFlag(), ...BATTLE.agentBattles.counts(), byPlace: BATTLE.agentBattles.store.placeCounts() } : { error: "battles off" } };
+  (admin as any).battleAi = {   // admin.js battle-ai-stats <practice id | YYYY-MM-DD> (caldera_battle_ai_v1): moves and their source event kind, counts only
+    stats: (bid: string) => BATTLE ? BATTLE.battleAi.stats(String(bid || "")) : { error: "battles off" }, week: () => BATTLE ? BATTLE.battleAi.week() : { error: "battles off" } };
   (admin as any).agentDoor = {   // admin.js agent-invite-stats | agent-team <handle> on|off | agent-invite-ban <handle> on|off
     stats: () => { if (!BATTLE) return { error: "battles off" }; let on: unknown = "unknown";
       try { on = JSON.parse((q("SELECT v FROM hub_meta WHERE k='agent_invites_flag'").get() as any).v).on; } catch { /* the hub has not started with this build yet */ }

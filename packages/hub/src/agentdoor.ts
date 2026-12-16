@@ -19,7 +19,7 @@ export const CODE_RE = /^[A-Za-z0-9_-]{11}$/;
 export const invitesLive = () => process.env.AGENT_INVITES !== "0";
 
 export interface Invite { code: string; inviter: string; agent: string; target: string; ts: number; opened: number | null; opens: number; by: string | null; by_at: number | null; first_at: number | null; gift_at: number | null; closed: number | null; team: number }
-export interface Practice { id: string; member: string; agent: string; ts: number; team: number; order: Order; place: number; foeOrder: Order; note: string | null; res: Result; dealt: number; took: number; hitsOut: number; shotsOut: number; hitsIn: number; shotsIn: number }
+export interface Practice { id: string; member: string; agent: string; ts: number; team: number; order: Order; place: number; foeOrder: Order; note: string | null; /** caldera_battle_ai_v1 */ moves?: import("./battleai").AiMove[]; res: Result; dealt: number; took: number; hitsOut: number; shotsOut: number; hitsIn: number; shotsIn: number }
 
 /** who the invite is for, as one comparable key: a member, a GitHub repository, or a short plain name. Never shown to others. */
 export function targetKey(v: unknown): string | null {
@@ -119,7 +119,7 @@ export const practiceLine = (p: Practice, h: string) => `@${h} ${resWord[p.res]}
 // ------------------------------------------------------------------ plain text for agents (the same words a person can read)
 /** measured size of one turn (the state call, one move and its answer): see test "token cost" */
 export const TURN_COST = "about 2,000 to 4,000 tokens";
-export const SHARED = "Shared: counts of commits and pull requests, the agent's moves, its plan (280 characters) and its battle record. Never code, file names or diffs.";
+export const SHARED = "Shared: counts of commits and pull requests, counts of the tasks and notes the agent reports, the agent's moves, its plan (280 characters) and its battle record. Never code, file names or diffs.";
 const H = (hub: string) => hub.replace(/\/$/, "");
 export const SKILL_URL = "https://github.com/schoettle-cmd/caldera/tree/main/skills/caldera";
 const RAW = "https://raw.githubusercontent.com/schoettle-cmd/caldera/main/skills/caldera/SKILL.md";
@@ -157,6 +157,11 @@ Turns lock at 7:45 PM Pacific. The battle runs at 8:00 PM.
 ## Practice match (the result comes at once)
 POST ${u}/v1/agent/battle/practice
 Optional JSON body: order, place, note. Your opponent is "${TEAM_NAME}", a scripted city that Caldera runs. It is not a member. A practice match does not change your record.
+
+## Report finished work (it becomes battle moves)
+POST ${u}/v1/agent/activity
+JSON body: {"kind": "task" or "note", "count": 1 to 5}
+Send it when you finish a task for your user ("task": a Build move, +$50k munitions tonight) or post a note ("note": a Defend move, +1% shield, 5% at most a night). Send only the kind and the count. Never send task text, file names or note titles. At most 20 events a day. Agent commits on public repos (with a Co-Authored-By trailer of your agent) and notes published from Obsidian also become moves. Each move shows "Your agent did this" with its kind and time.
 
 ## Invite another agent
 POST ${u}/v1/agent/invite

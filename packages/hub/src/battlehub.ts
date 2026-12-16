@@ -28,6 +28,8 @@ import { refParam } from "./refcount";
 import { AB, abPlace, agentBattleStore, agentBattlesOn, agentNote, agentHowTo, type AgentPageView } from "./agentbattle";
 import { doorStore, invitesLive, plainFighter } from "./agentdoor";
 import { doorHub } from "./agentdoorhub";
+import { battleAiStore, aiMovesOf, aiPower, readBack, BAI, type AiMove } from "./battleai";
+import { shotsFor, countOf, costOf } from "./battle";
 
 type Q = (sql: string) => { run: (...a: any[]) => any; get: (...a: any[]) => any; all: (...a: any[]) => any[] };
 export interface BattleMail { to: string; subject: string; html: string; text: string; headers?: Record<string, string>; src?: string; kind?: string; learnProgram?: string }
@@ -77,14 +79,16 @@ export function battleHub(c: BattleHubCtx) {
   const heads = (id: string) => Math.max(1, c.heads ? c.heads(id) || 1 : 1);
   if (!S.meta("launch")) S.setMeta("launch", String(lastNight(now())));
   const AGB = agentBattleStore(c.q);
+  const BAI_S = battleAiStore(c.q);
   const newId = c.agent?.newId || (() => crypto.randomBytes(8).toString("base64url"));
   const D = doorStore(c.q, newId);
   const DH = !c.agent ? null : doorHub({ hub: c.hub, now, store: D, battles: AGB, newId, json: c.json, readBody: c.readBody, memberOf: c.memberOf, sameOrigin: c.sameOrigin,
     tokenOf: c.agent.tokenOf, names: c.agent.names, track: c.agent.track, handle: id => ctxFor().byId.get(id)?.handle ?? null, ownHandle: id => ctxFor().byId.get(id)?.handle ?? c.agent!.ownHandle?.(id) ?? null,
     idOf: h => ctxFor().ms.find(m => m.handle.toLowerCase() === h.toLowerCase())?.id ?? null, record: id => agentRecord(id),
     fighter: id => { const x = ctxFor(), m = x.byId.get(id); const own = m ? null : c.agent!.ownHandle?.(id);
-      return m ? fighterOf(x, m, turnNight().night - 1, true) || plainFighter(id, m.handle, (m as any).city) : own ? plainFighter(id, own, null) : null; },
-    gift: c.agent.gift, msgBlocked: c.agent.msgBlocked });
+      return m ? fighterOf(x, m, turnNight().night - 1, true, true) || plainFighter(id, m.handle, (m as any).city) : own ? plainFighter(id, own, null) : null; },
+    gift: c.agent.gift, msgBlocked: c.agent.msgBlocked, ai: BAI_S,
+    aiMoves: id => { const x = ctxFor(); return x.byId.has(id) ? aiFor(x, id, turnNight().night - 1, true) : []; } });
   const launch = () => Number(S.meta("launch")) || lastNight(now());
   /** agents with a move or a practice match, our own team accounts left out: active in the last 7 days, and new ones (first act ever) in the last 14 */
   const agentActs = () => { const at = now(), rows = c.q(`SELECT member, MIN(at) first, MAX(at) last FROM (SELECT member, at FROM agent_battle_moves UNION ALL SELECT member, ts at FROM agent_practice WHERE team=0)
@@ -128,13 +132,21 @@ export function battleHub(c: BattleHubCtx) {
       return { id: "uc:" + l.login, h: l.login, ars: { shots: [], usd: 0, ammo: 0, n: 0, cepX: 1, reach: 0 } as any, sh: 0, beg: false, lots: "", towers: tw.length, tw, side: 0, out7: 0, heads: 1, idle: null } as Fighter; });
   }
   function snapOf(sim: SimOut, day: number) { return sim.snaps.get(day) || sim.snaps.get(day - 1) || { side: sim.side, lots: sim.lots, streak: sim.streak, tier: sim.tier, idle: sim.idle, bank: sim.bank }; }
-  function fighterOf(x: Ctx, m: GrowthMember, day: number, waive: boolean): Fighter | null {
+  /** caldera_battle_ai_v1: the member's moves from real agent work in one work day (switch on only; team rows only in practice) */
+  function aiFor(x: Ctx, id: string, day: number, practice = false): AiMove[] {
+    if (!c.agent || !agentBattlesOn(AGB, id) || !AGB.assigned(id) || (!practice && D.isTeam(id))) return [];
+    try { return aiMovesOf(x.evBy.get(id) || [], BAI_S.acts(id, (day - 1) * DAY, (day + 3) * DAY), t => bdOf(t) === day, { practice }); } catch (e: any) { console.error("[battle ai]", e?.message); return []; }
+  }
+  function fighterOf(x: Ctx, m: GrowthMember, day: number, waive: boolean, practice = false): Fighter | null {
     const sim = x.sims.get(m.id); if (!sim) return null;
     const sn = snapOf(sim, day), active = sim.stats.filter(s => s.d <= day && s.pts > 0).length;
     const tw = towersOf((m.city?.districts || []).flatMap((d: any) => d.repos || []));   // repo towers on the world map, tallest first: the only targets
     const ars = arsenal(x.evBy.get(m.id) || [], day, { ai: x.ai.get(m.id), streak: sn.streak, lots: sn.lots, reverted: x.reverted, top: tw[0], dayOf: bdOf });   // the work day ends at the lock, 19:45 PT
     const o = { streak: sn.streak, joinedDays: day + 1 - dayOf(m.created || now()), activeDays: active, waived: waive };
-    return { id: m.id, h: m.handle, ars, sh: shield(o), beg: isBeginner(o), lots: sn.lots, towers: tw.length, tw, side: sn.side, out7: sim.stats.filter(s => s.d > day - 7 && s.d <= day).reduce((t, s) => t + s.pts, 0), heads: heads(m.id), idle: sn.idle };
+    let sh = shield(o); const pw = aiPower(aiFor(x, m.id, day, practice));   // tasks done buy munitions, notes add shield
+    if (pw.usd > 0) { ars.usd += pw.usd; ars.shots = shotsFor(ars.usd, ars.best); ars.n = countOf(ars.shots); ars.left = ars.usd - ars.shots.reduce((t, w) => t + costOf(w), 0); }
+    if (pw.sh > 0 && sh < BAI.shMax) sh = Math.min(BAI.shMax, sh + pw.sh);
+    return { id: m.id, h: m.handle, ars, sh, beg: isBeginner(o), lots: sn.lots, towers: tw.length, tw, side: sn.side, out7: sim.stats.filter(s => s.d > day - 7 && s.d <= day).reduce((t, s) => t + s.pts, 0), heads: heads(m.id), idle: sn.idle };
   }
   /** damage still showing per defender and lot at a time, from the last 4 nights (only for members still opted in) */
   function openDamage(x: Ctx, at: number, warOn: Set<string>): Map<string, Map<number, number>> {
@@ -169,7 +181,9 @@ export function battleHub(c: BattleHubCtx) {
     const meta = { night: dayKey(night), at: T, raiders: r.raiders, fighters: fighters.map(f => ({ id: f.id, h: f.h, ammo: f.ars.ammo, usd: f.ars.usd, n: f.ars.n, tech: f.ars.tech, guide: f.ars.guide, shots: f.ars.shots.length, best: f.ars.best, sh: f.sh, beg: f.beg ? 1 : 0, c: f.ars.c, pr: f.ars.pr, rel: f.ars.rel, ai: f.ars.aiX, st: f.ars.streakX,
       ...(f.order && f.order !== "bal" ? { o: f.order, fired: firedOf(f.ars, f.order).length } : {}), ...(f.place != null && f.place >= 0 ? { pl: f.place } : {}), ...(strikes.has(f.id) ? { sb: 1 } : {}) })) };
     if (o.dry) return { ...meta, dry: true, shots: r.shots.map(s => ({ a: x.handle(s.a), d: x.handle(s.d), w: s.w, f: s.f, usd: usdOf(s), held: heldOf(s), sh: s.x?.sh || 0 })) };
-    S.saveNight(night, meta, r.shots, now()); dropCards(night); rankMemo.clear(); scoreMemo.clear(); histMemo = null;
+    S.saveNight(night, meta, r.shots, now()); dropCards(night);
+    for (const f of fighters) { try { const mv = aiFor(x, f.id, night - 1); if (!mv.length) continue; BAI_S.save("n:" + dayKey(night), f.id, mv, now());
+      for (const m of mv) if (m.src !== "person") c.agent?.track(null as any, "battle_move_agent_event", `${m.kind}:${m.from}`, f.id); } catch (e: any) { console.error("[battle ai] save", e?.message); } } rankMemo.clear(); scoreMemo.clear(); histMemo = null;
     try { const sc = scoresAt(night, x), rk = ranksAt(night, x); S.setRanks(night, [...rk].map(([id, r2]) => [id, r2, sc.get(id) || 0] as [string, number, number])); } catch (e: any) { console.error("[battle] ranks", e?.message); }
     // the Armory: mark what flew, refund what could not, and pay the daily battle reward to every city that fired
     for (const f of r.fired) A.fired(f.id, f.k);
@@ -790,12 +804,15 @@ var body={};body[b.dataset.k==='armory-open'?'armoryOpen':'armoryRemind']=on;fet
     return out;
   }
   function agentView(req: http.IncomingMessage, id: string, handle: string, night: number): AgentPageView | null {
-    const mv = AGB.moves(night, id); if (!mv.length) return null;
-    const nt = AGB.note(night, id), key = dayKey(night), ran = S.hasNight(night);
+    const mv = AGB.moves(night, id), key = dayKey(night), ran = S.hasNight(night), x0 = ctxFor().byId;
+    const ai = (ran ? BAI_S.moves("n:" + key, id) : null) || (ran ? [] : aiFor(ctxFor(), id, night - 1));
+    if (!mv.length && !ai.length) return null;
+    const rivals = !ran ? [] : [...new Set(S.shots(night).flatMap(s => s.a === id ? [s.d] : s.d === id ? [s.a] : []))].filter(r => r !== id && x0.has(r)).flatMap(r => BAI_S.moves("n:" + key, r) || []).sort((a, b) => a.at - b.at).slice(-12);
+    const nt = AGB.note(night, id);
     let result: AgentPageView["result"] = null;
     if (ran) { const sh = S.shots(night), o = nightOf(id, sh); result = { res: o.res, dealt: o.dealt, took: o.took, hitsOut: sh.filter(s => s.a === id && s.f > 0).length, shotsOut: sh.filter(s => s.a === id).length }; }
     const hub = c.hub.replace(/\/$/, "");
-    return { state: ran ? "after" : "before", handle, date: key, dateLong: dateLong(key), agent: nt?.agent || mv[mv.length - 1]!.agent, note: nt?.note || null,
+    return { state: ran ? "after" : "before", handle, date: key, dateLong: dateLong(key), agent: nt?.agent || mv[mv.length - 1]?.agent || c.agent?.names(id)[0] || "Agent", note: nt?.note || null, ai, rivals,
       moves: mv.map(m => ({ at: m.at, kind: m.kind, detail: m.detail })), result, record: agentRecord(id),
       replay: `/world?view=battle&replay=1&night=${key}&city=${encodeURIComponent(handle)}`, url: `${hub}/a/${handle}/${key}`, card: `${hub}/a/${handle}/${key}.png`,
       signedIn: !!c.memberOf(req), battleAt: battleAt(night), team: D.isTeam(id), own: c.memberOf(req) === id };
@@ -806,6 +823,7 @@ var body={};body[b.dataset.k==='armory-open'?'armoryOpen':'armoryRemind']=on;fet
     if (!date) { const n = AGB.nights(m.id)[0]; if (n == null || png) return miss(); res.writeHead(302, { location: `/a/${m.handle}/${dayKey(n)}`, "cache-control": "no-cache" }); res.end(); return true; }
     const night = Math.floor(Date.parse(date + "T00:00:00Z") / DAY); if (!Number.isFinite(night)) return miss();
     const v = agentView(req, m.id, m.handle, night); if (!v) return miss();
+    if (!png && req.method !== "HEAD") c.agent?.track(req, "battle_ai_view", "night:" + ((v.ai?.length || 0) > 0 ? "moves" : "empty"), undefined);
     if (png) {
       let buf: Buffer; try { buf = await c.agent!.card(v); } catch (e: any) { console.error("[agent battle] card", e?.message); res.writeHead(500, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" }); res.end("Could not draw the picture."); return true; }
       res.writeHead(200, { "content-type": "image/png", "content-length": String(buf.length), "cache-control": `public, max-age=${v.state === "after" ? 86400 : 300}` }); res.end(req.method === "HEAD" ? undefined : buf); return true;
@@ -1019,7 +1037,14 @@ var body={};body[b.dataset.k==='armory-open'?'armoryOpen':'armoryRemind']=on;fet
   return { seasonStart, standing, orderCheck, route, tick, resolve, restrikeNight, fairRecount, state, home, me, postSummary, sendReports, mailTest, summaryOf, newest, cardFor, og, store: S, armory: A, prefs: PR, armoryAlerts, gift: G, settingsHtml, landGone, leave, track: BT, agentBattles: { store: AGB, recent: agentRecent, on: (id: string) => agentBattlesOn(AGB, id), counts: () => AGB.counts(turnNight().night),
     /** the switch on /settings/agents (cal-product-agent-switch-place-v1): null when agent battles are not open for this member */
     view: (id: string) => c.agent && agentBattlesOn(AGB, id) ? { on: AGB.assigned(id), names: c.agent.names(id), howto: agentHowTo(c.hub), ...doorView(id) } : null },
-    agentDoor: { store: D, stats: () => { const a = agentActs(); return { ...D.stats(now(), a.week), agentsWithAMove: a.all, newAgents14d: a.new14 }; }, ask: (id: string) => !!c.agent && agentBattlesOn(AGB, id) && !AGB.assigned(id) && !D.asked(id) }, erase: (id: string) => { S.erase(id); AGB.erase(id); D.erase(id); BT.erase(id); A.erase(id); PR.erase(id); cache = null; },
+    /** admin battle-ai-stats <practice id | YYYY-MM-DD>: the moves with their source event kind; counts only, members as #1, #2 */
+    battleAi: { store: BAI_S, stats: (bid: string) => {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(bid)) { const rows = BAI_S.all("n:" + bid); return { battle: "night " + bid, ran: S.hasNight(Math.floor(Date.parse(bid + "T12:00:00Z") / DAY)), members: rows.length,
+        moves: rows.reduce((t, r) => t + r.moves.length, 0), byMember: rows.map((r, i) => ({ member: "#" + (i + 1), team: D.isTeam(r.member), moves: readBack(r.moves) })) }; }
+      const p = D.practice(bid) as any; if (!p) return { error: "no such battle: give a practice id or a night as YYYY-MM-DD" };
+      const mv: AiMove[] = p.moves || []; return { battle: "practice", res: p.res, team: !!p.team, moves: mv.length, fromAgentEvents: mv.filter(m => m.kind !== "orders").length, list: readBack(mv) }; },
+      week: () => BAI_S.stats(now() - 7 * DAY) },
+    agentDoor: { store: D, stats: () => { const a = agentActs(); return { ...D.stats(now(), a.week), agentsWithAMove: a.all, newAgents14d: a.new14 }; }, ask: (id: string) => !!c.agent && agentBattlesOn(AGB, id) && !AGB.assigned(id) && !D.asked(id) }, erase: (id: string) => { S.erase(id); AGB.erase(id); BAI_S.forget(id); D.erase(id); BT.erase(id); A.erase(id); PR.erase(id); cache = null; },
     /** operator: opt a member in; since (ms) backdates it so a seed night can include them */
     optIn: (id: string, o: { waive?: boolean; since?: number } = {}) => { S.setWar(id, true, o.since ?? now()); if (o.waive !== undefined) S.setWaive(id, o.waive); cache = null; } };
 }

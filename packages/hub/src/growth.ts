@@ -62,6 +62,11 @@ export function aiSignals(s: RepoSig | null | undefined, extra: { agents?: boole
   return { n: why.length, why };
 }
 
+// ---------------------------------------------------------------- agent commits (caldera_battle_ai_v1)
+/** true when a commit message carries a coding-agent trailer. We keep only this flag: never the message, the files or the trailer. */
+export const AGENT_TRAILER = /^\s*co-authored-by:\s*[^<\n]*\b(claude|codex|chatgpt|openai|copilot|cursor|aider|gemini|devin|jules|amp|windsurf|cline|opencode)\b/im;
+export const isAgentCommit = (msg: unknown) => { const m = String(msg || ""); return AGENT_TRAILER.test(m) || /generated with \[?(claude code|codex|aider|cursor)/i.test(m); };
+
 // ---------------------------------------------------------------- anti-gaming
 export const BOT = /\[bot\]$|^(dependabot|renovate|github-actions|greenkeeper|snyk-bot|imgbot|allcontributors|codecov|mergify|pre-commit-ci|semantic-release-bot|deepsource-autofix|web-flow|actions-user|copilot-swe-agent)$/i;
 export interface GhCommit { sha: string; commit?: { message?: string; tree?: { sha?: string }; author?: { email?: string; date?: string }; committer?: { date?: string; email?: string } }; author?: { login?: string } | null; committer?: { login?: string } | null; parents?: { sha: string }[]; stats?: { total?: number }; files?: unknown[] }
@@ -166,7 +171,7 @@ export function eligibleTier(t: TierIn): number {
 }
 
 // ---------------------------------------------------------------- the simulation
-export interface GEvent { id: string; p: string; k: Kind | string; repo: string; ts: number; seen: number; n: number; v: string; x?: { rv?: string; self?: 0 | 1; /** farm judge: the title template key */ tt?: string; /** the FARM.lines the size check used */ sl?: number; /** 1 = 4 lines or fewer in 1 file, 0 = bigger, absent = unknown */ sm?: 0 | 1 } }
+export interface GEvent { id: string; p: string; k: Kind | string; repo: string; ts: number; seen: number; n: number; v: string; x?: { rv?: string; self?: 0 | 1; /** caldera_battle_ai_v1: the commit carries a coding-agent trailer (Co-Authored-By: Claude, Codex, ...). Flag only, never the text */ ag?: 1; /** farm judge: the title template key */ tt?: string; /** the FARM.lines the size check used */ sl?: number; /** 1 = 4 lines or fewer in 1 file, 0 = bigger, absent = unknown */ sm?: 0 | 1 } }
 export interface Seed { p: string; day: number; side: number; lots: string; since?: number }
 export interface DayStat { d: number; pts: number; c: number; pr: number; rel: number; st: number; z: number; top: number; up: number; ring: number; ai: number; nc: number }
 export interface Snap { side: number; lots: string; bank: number; streak: number; tier: number; idle: number | null }
@@ -477,13 +482,14 @@ export function githubPoller(c: PollCtx) {
       for (const x of r.body as GhCommit[]) {
         if (!x?.sha) continue; head = head || x.sha;
         const ts = Date.parse(x.commit?.committer?.date || x.commit?.author?.date || "") || now(); days.add(dayOf(Math.min(ts, now())));
-        const id = "c:" + x.sha; if (c.S.has(id)) continue;
+        const id = "c:" + x.sha, ag = isAgentCommit(x.commit?.message);
+        if (c.S.has(id)) { if (ag) { const ev = c.S.get(id); if (ev && ev.p === p && !ev.x?.ag) c.S.setX(id, { ...(ev.x || {}), ag: 1 }); } continue; }
         let j = judgeCommit(x, login, { fork: meta?.fork, created: meta?.created }, trees), sm: 0 | 1 | undefined;
         if (!j.v && !backfill && budget.stats > 0 && !trees.has(x.parents?.[0]?.sha || "")) {   // is it empty? one call, at most 40 a member a poll
           budget.stats--; const d = await gh(token, `/repos/${repo}/commits/${x.sha}`); await wait();
           if (d.status === 200 && d.body) { const j2 = judgeCommit({ ...x, stats: d.body.stats, files: d.body.files }, login, { fork: meta?.fork, created: meta?.created }, trees); if (j2.v) j = j2; sm = smallOf(d.body); }
         }
-        const xx = { ...(j.reverts ? { rv: j.reverts } : {}), tt: ttKey(x.commit?.message || ""), ...(sm !== undefined ? { sm, sl: FARM.lines } : {}) };
+        const xx = { ...(j.reverts ? { rv: j.reverts } : {}), tt: ttKey(x.commit?.message || ""), ...(sm !== undefined ? { sm, sl: FARM.lines } : {}), ...(ag ? { ag: 1 as const } : {}) };
         if (c.S.add({ id, p, k: "commit", repo: repo.toLowerCase(), ts: Math.min(ts, now()), seen: backfill ? Math.min(ts, now()) : now(), n: 1, v: j.v, x: xx })) added++;
       }
       if (r.body.length < 100) break;
@@ -674,7 +680,7 @@ export function webhookEvents(kind: string, body: any, profileOfLogin: (login: s
       const msg = String(c.message || ""), rv = /^Revert ".*"/.test(msg) ? /This reverts commit ([0-9a-f]{7,40})/.exec(msg) : null;
       const changed = (c.added?.length || 0) + (c.removed?.length || 0) + (c.modified?.length || 0);
       const v = BOT.test(login) ? "bot" : rv ? "revert" : !c.distinct ? "dup" : changed === 0 ? "empty" : body.repository?.fork && Date.parse(c.timestamp) < Date.parse(body.repository?.created_at) ? "fork" : "";
-      out.push({ id: "c:" + c.id, p, k: "commit", repo, ts: Math.min(Date.parse(c.timestamp) || at, at), seen: at, n: 1, v, x: { ...(rv ? { rv: rv[1] } : {}), tt: ttKey(msg), ...(changed > 1 ? { sm: 0 as const } : {}) } });
+      out.push({ id: "c:" + c.id, p, k: "commit", repo, ts: Math.min(Date.parse(c.timestamp) || at, at), seen: at, n: 1, v, x: { ...(rv ? { rv: rv[1] } : {}), tt: ttKey(msg), ...(changed > 1 ? { sm: 0 as const } : {}), ...(isAgentCommit(msg) ? { ag: 1 as const } : {}) } });
     }
   } else if (kind === "pull_request" && body.action === "closed" && body.pull_request?.merged) {
     const pr = body.pull_request, login = String(pr.user?.login || ""), p = profileOfLogin(login);

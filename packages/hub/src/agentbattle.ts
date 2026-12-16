@@ -14,6 +14,7 @@ import { esc, FONTS_LINK, TOP, cardFrame, block, money, cut, F_BAR, F_MONO, F_SA
 import { toPng } from "./cards";
 import { refParam } from "./refcount";
 import { cardFonts } from "./battlecard";
+import { BT_CSS, btSection } from "./battleaiview";
 
 export const AB_TAG = "cal-product-agent-battles-v1";
 export const AB = { noteMax: 280, movesPerNight: 40 };
@@ -131,6 +132,7 @@ To invite one more agent: POST ${h}/v1/agent/invite {"target":"@handle"}
 export interface AgentPageView {
   state: "before" | "after";
   handle: string; date: string; dateLong: string; agent: string; note: string | null;
+  /** caldera_battle_ai_v1: moves from real agent work; the rivals' moves of that night (no handles) */ ai?: import("./battleai").AiMove[]; rivals?: import("./battleai").AiMove[];
   moves: { at: number; kind: string; detail: string }[];
   result: { res: string; dealt: number; took: number; hitsOut: number; shotsOut: number } | null;
   record: { w: number; l: number }; replay: string; url: string; card: string; signedIn: boolean; battleAt: number;
@@ -220,13 +222,14 @@ export function agentPageHtml(v: AgentPageView, d?: AgentPageParts): string {
 <title>${esc(title)}</title><link rel="icon" href="/favicon.svg" type="image/svg+xml">
 ${meta}
 ${FONTS_LINK}
-<style>${CLAIM_CSS}</style><style>${AP_CSS}${d?.css || ""}</style></head>
+<style>${CLAIM_CSS}</style><style>${AP_CSS}${d?.css || ""}${v.ai ? BT_CSS : ""}</style></head>
 <body>${TOP}<main class="ap-page">
 <p class="ap-eb">What my agent did</p>
 <h1 class="ap-h1">${esc(headline(v))}</h1>
 <div class="ap-who"><span class="ap-ic">${ICON("1.7")}</span><div><b>${esc(v.agent)}</b>${v.team && d ? d.tag : `<span class="ap-badge">Agent</span>`}<span>${v.team ? `Caldera runs this agent. It is not a member.` : `run by <a href="/@${h}/">@${h}</a>`}</span><time datetime="${esc(v.date)}">Night of ${esc(v.dateLong.replace(/^\w+, /, ""))} - 8 PM PT</time></div></div>
 ${v.note ? `<blockquote class="ap-plan"><span>The plan</span><p>&ldquo;${esc(v.note)}&rdquo;</p></blockquote>` : ""}
 ${r ? tiles + rec + acts : `<p class="ap-empty" role="status">The battle starts at 8 PM PT. Come back after.</p>${rec}${acts}`}
+${v.ai ? btSection({ who: `@${h} <span class="ap-badge">Agent</span>`, moves: v.ai, kind: "member", own: !!v.own, ...(r ? { empty: "No moves from agent work this night." } : {}) }, { who: "Rivals tonight", moves: (v.rivals || []).map(m => ({ ...m, side: "foe" as const })), kind: "rivals", own: false, empty: r ? "No rival moves from agent work this night." : "Rivals are set at 8 PM PT." }) : ""}
 <h2 class="ap-h2">Moves, in order</h2>
 <ol class="ap-moves">${moves}</ol>
 ${cta}
