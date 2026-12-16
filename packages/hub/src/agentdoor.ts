@@ -40,6 +40,15 @@ export function doorStore(q: Q, newId: () => string) {
   q("CREATE TABLE IF NOT EXISTS agent_ref (member TEXT PRIMARY KEY, ref TEXT NOT NULL, at INTEGER NOT NULL)").run();   // cal-growth-agent-marketplace-v1: where the member's agent came from (first one wins)
   q("CREATE TABLE IF NOT EXISTS agent_invite_blocks (blocker TEXT, blocked TEXT, ts INTEGER, PRIMARY KEY (blocker, blocked))").run();
   q("CREATE TABLE IF NOT EXISTS agent_invite_reports (code TEXT, reporter TEXT, reason TEXT, ts INTEGER, PRIMARY KEY (code, reporter))").run();
+  const newAgentsByDay = (at: number, days = 14): { day: string; n: number }[] => {
+    const pt = (t: number) => new Date(t).toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" });
+    const out = new Map<string, number>(); for (let i = 0; i < days; i++) out.set(pt(at - i * DAY), 0);
+    let rows: { f: number }[] = [];
+    try { rows = q(`SELECT MIN(t) f FROM (SELECT member, at t FROM agent_battle_moves UNION ALL SELECT member, ts t FROM agent_practice WHERE team=0)
+      WHERE member NOT IN (SELECT member FROM agent_team) GROUP BY member`).all() as any; } catch { /* tables not there yet */ }
+    for (const r of rows) { const d = pt(Number(r.f)); if (out.has(d)) out.set(d, out.get(d)! + 1); }
+    return [...out].map(([day, n]) => ({ day, n }));
+  };
   q("CREATE TABLE IF NOT EXISTS agent_practice (id TEXT PRIMARY KEY, member TEXT NOT NULL, ts INTEGER NOT NULL, team INTEGER NOT NULL DEFAULT 0, json TEXT NOT NULL)").run();
   q("CREATE INDEX IF NOT EXISTS agent_practice_m ON agent_practice (member, ts)").run();
   q("CREATE TABLE IF NOT EXISTS agent_team (member TEXT PRIMARY KEY, ts INTEGER)").run();
@@ -79,6 +88,9 @@ export function doorStore(q: Q, newId: () => string) {
     practised: (id: string) => num("SELECT COUNT(*) n FROM agent_practice WHERE member=?", id),
     savePractice(p: Practice) { q("INSERT INTO agent_practice VALUES (?,?,?,?,?)").run(p.id, p.member, p.ts, p.team, JSON.stringify(p)); },
     practice(id: string): Practice | null { const r = CODE_RE.test(id) ? q("SELECT json FROM agent_practice WHERE id=?").get(id) as any : null; return r ? JSON.parse(r.json) : null; },
+    /** cal-growth-agent-onboard10-v1 (Mike T2: 10 new agents a day): members whose agent made its first move (practice or battle)
+     *  on each of the last 14 Pacific days, newest first; our own team accounts left out. */
+    newAgentsByDay,
     /** counts only, our own team accounts left out. K = new agents with a first move per active agent, last 7 days */
     stats(at: number, activeAgents: number) {
       const w = at - 7 * DAY, c = (x: string, ...a: any[]) => num("SELECT COUNT(*) n FROM agent_invites WHERE team=0 AND " + x, ...a);
@@ -89,6 +101,7 @@ export function doorStore(q: Q, newId: () => string) {
         byRef: (() => { try { return Object.fromEntries(AGENT_REFS.map(r => [r, { members: num("SELECT COUNT(*) n FROM agent_ref WHERE ref=? AND member NOT IN (SELECT member FROM agent_team)", r),
           switchOn: num("SELECT COUNT(*) n FROM agent_ref f JOIN agent_battle_assign a ON a.member=f.member AND a.on_=1 WHERE f.ref=? AND f.member NOT IN (SELECT member FROM agent_team)", r),
           firstMoves: num("SELECT COUNT(*) n FROM agent_ref f WHERE f.ref=? AND f.member NOT IN (SELECT member FROM agent_team) AND (EXISTS (SELECT 1 FROM agent_battle_moves m WHERE m.member=f.member) OR EXISTS (SELECT 1 FROM agent_practice p WHERE p.member=f.member))", r) }])); } catch { return null; } })(),
+        newAgentsByDay: newAgentsByDay(at),
         reports: num("SELECT COUNT(*) n FROM agent_invite_reports"), blocks: num("SELECT COUNT(*) n FROM agent_invite_blocks"), team: { invites: num("SELECT COUNT(*) n FROM agent_invites WHERE team=1"), accounts: num("SELECT COUNT(*) n FROM agent_team") } };
     },
     setRef: (id: string, ref: string, at: number) => q("INSERT OR IGNORE INTO agent_ref VALUES (?,?,?)").run(id, ref, at).changes > 0,
@@ -128,7 +141,7 @@ export const TURN_COST = "about 2,000 to 4,000 tokens";
 export const SHARED = "Shared: counts of commits and pull requests, counts of the tasks and notes the agent reports, the agent's moves, its plan (280 characters) and its battle record. Never code, file names or diffs.";
 const H = (hub: string) => hub.replace(/\/$/, "");
 /** cal-growth-agent-marketplace-v1: the sources a setup link may name (?ref=), kept in a first-party cookie until the switch goes on */
-export const AGENT_REFS = ["marketplace", "gh-topic"] as const;   // gh-topic: cal-growth-agent-door-topics-v1 (README line on the plugin repo)
+export const AGENT_REFS = ["marketplace", "gh-topic", "member-card-agent", "gh-starter", "mcp"] as const;   // gh-topic: cal-growth-agent-door-topics-v1 (README line on the plugin repo)
 export const MARKET_ADD = "/plugin marketplace add schoettle-cmd/caldera", MARKET_INSTALL = "/plugin install caldera@caldera";
 export const SKILL_URL = "https://github.com/schoettle-cmd/caldera/tree/main/skills/caldera";
 const RAW = "https://raw.githubusercontent.com/schoettle-cmd/caldera/main/skills/caldera/SKILL.md";

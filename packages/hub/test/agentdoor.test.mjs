@@ -173,3 +173,16 @@ test("gh-topic: /agents?ref=gh-topic (plugin repo README) is kept and counted li
   assert.deepEqual(x.hub.agentDoor.stats().byRef["gh-topic"], { members: 1, switchOn: 1, firstMoves: 1 });
   assert.deepEqual(x.hub.agentDoor.stats().byRef.marketplace, { members: 0, switchOn: 0, firstMoves: 0 });
 });
+
+test("newAgentsByDay: 14 Pacific days, a member counts once on the day of the agent's first move, team left out", async () => {
+  const x = await door();
+  const s0 = x.hub.agentDoor.stats().newAgentsByDay;
+  assert.equal(s0.length, 14); assert.ok(s0.every(d => d.n === 0));
+  assert.equal((await x.call("/v1/world/battle/agent", { who: "b", body: { on: true } })).status, 200);
+  assert.equal((await x.call("/v1/agent/battle/practice", { tok: "tok-b" })).status, 200);
+  assert.equal((await x.call("/v1/agent/battle/practice", { tok: "tok-b" })).status, 200);
+  const s1 = x.hub.agentDoor.stats().newAgentsByDay;
+  assert.equal(s1[0].day, new Date(T0).toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" }));
+  assert.equal(s1.reduce((a, d) => a + d.n, 0), 1, "once per member");
+  assert.deepEqual(Object.keys(x.hub.agentDoor.stats().byRef), ["marketplace", "gh-topic", "member-card-agent", "gh-starter", "mcp"]);
+});
