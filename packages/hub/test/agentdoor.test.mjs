@@ -186,3 +186,15 @@ test("newAgentsByDay: 14 Pacific days, a member counts once on the day of the ag
   assert.equal(s1.reduce((a, d) => a + d.n, 0), 1, "once per member");
   assert.deepEqual(Object.keys(x.hub.agentDoor.stats().byRef), ["marketplace", "gh-topic", "member-card-agent", "gh-starter", "mcp"]);
 });
+
+test("starter loop and MCP name themselves: x-caldera-ref sets the source at the first move; replies link the city on /world", async () => {
+  const x = await door();
+  assert.equal((await x.call("/v1/world/battle/agent", { who: "b", body: { on: true } })).status, 200);
+  const r = await x.call("/v1/agent/battle/practice", { tok: "tok-b", headers: { "x-caldera-ref": "mcp" } });
+  assert.equal(r.status, 200); assert.match(r.body.world, /\/world\?city=bx$/);
+  assert.equal(x.store.refOf("b"), "mcp"); assert.ok(steps(x, "agent_battle_move").includes("first:mcp"));
+  assert.equal((await x.call("/v1/agent/battle/practice", { tok: "tok-b", headers: { "x-caldera-ref": "evil" } })).status, 200);
+  assert.equal(x.store.refOf("b"), "mcp", "first source wins; unknown sources ignored");
+  const md = await x.call("/agents.md", { method: "GET" }); assert.match(md.body, /npx -y github:schoettle-cmd\/caldera-agent-starter/); assert.match(md.body, /github\.com\/schoettle-cmd\/caldera-agent-starter/);
+  const pg = await x.call("/agents", { method: "GET" }); assert.match(pg.body, /claude mcp add caldera/);
+});

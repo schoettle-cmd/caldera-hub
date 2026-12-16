@@ -49,9 +49,10 @@ export function doorHub(c: DoorCtx) {
 
   /** first move of this member's agent ever, over the nightly battle and practice. Call it before the move is saved. */
   const isFirst = (id: string) => !B.nights(id).length && !D.practised(id);
-  function firstMove(req: http.IncomingMessage, id: string) { const r = D.refOf(id); c.track(req, "agent_battle_move", (D.isTeam(id) ? "first-team" : "first") + (r ? ":" + r : ""), id); D.firstMove(id, c.now()); }
+  function firstMove(req: http.IncomingMessage, id: string) { noteRef(req, id); const r = D.refOf(id); c.track(req, "agent_battle_move", (D.isTeam(id) ? "first-team" : "first") + (r ? ":" + r : ""), id); D.firstMove(id, c.now()); }
   /** cal-growth-agent-marketplace-v1: the setup link's ?ref= rides in a first-party cookie until the member is known; the first source wins */
-  const REF_COOKIE = "cal_aref", refIn = (req: http.IncomingMessage): string | null => { const m = /(?:^|;\s*)cal_aref=([a-z-]{1,20})/.exec(String(req.headers.cookie || "")); return m && (AGENT_REFS as readonly string[]).includes(m[1]!) ? m[1]! : null; };
+  const REF_COOKIE = "cal_aref", refIn = (req: http.IncomingMessage): string | null => { const hd = String(req.headers["x-caldera-ref"] || ""); if ((AGENT_REFS as readonly string[]).includes(hd)) return hd;   // the starter loop and the MCP server name themselves
+    const m = /(?:^|;\s*)cal_aref=([a-z-]{1,20})/.exec(String(req.headers.cookie || "")); return m && (AGENT_REFS as readonly string[]).includes(m[1]!) ? m[1]! : null; };
   /** the member turned the switch on (battlehub): keep the source, and count a join_started for it once */
   function noteRef(req: http.IncomingMessage, id: string) { const r = refIn(req); if (r && !D.isTeam(id) && D.setRef(id, r, c.now())) c.track(req, "join_started", r, id); }
   /** both cities get one building, once, after the invited agent's first finished battle */
@@ -104,7 +105,7 @@ export function doorHub(c: DoorCtx) {
     if (first && w.api) firstMove(req, w.id);
     const i = D.joinedBy(w.id); if (i && w.api) giveGift(i);
     const path = `/a/${h}/practice/${id}`;
-    c.json(res, 200, { ok: true, practice: true, opponent: TEAM_NAME, scripted: true, result: p.res, line: practiceLine(p, h), dealt: p.dealt, took: p.took, hits: p.hitsOut, shots: p.shotsOut, page: hub + path, path, practiceLeft: D.practiceLeft(w.id, at),
+    c.json(res, 200, { ok: true, practice: true, opponent: TEAM_NAME, scripted: true, result: p.res, line: practiceLine(p, h), dealt: p.dealt, took: p.took, hits: p.hitsOut, shots: p.shotsOut, page: hub + path, path, world: hub + "/world?city=" + encodeURIComponent(h), practiceLeft: D.practiceLeft(w.id, at),
       movesFromAgentWork: work.length,
       next: { rematch: "POST " + hub + "/v1/agent/battle/practice", tonight: "GET " + hub + "/v1/agent/battle", invite: "POST " + hub + "/v1/agent/invite (ask your user first)" } });
     return true;

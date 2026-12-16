@@ -754,7 +754,7 @@ var body={};body[b.dataset.k==='armory-open'?'armoryOpen':'armoryRemind']=on;fet
   function agentState(id: string, name: string) {
     const m: any = me(id), T = m?.tonight, night = turnNight().night;
     const hub = c.hub.replace(/\/$/, ""), dv = doorView(id);
-    return { you: m?.h ?? null, agent: name, ...(D.isTeam(id) ? { team: "Caldera team" } : {}), inBattle: !!m?.war, night: dayKey(night), lockAt: T?.lockAt ?? lockAt(night), battleAt: T?.startAt ?? battleAt(night),
+    return { you: m?.h ?? null, agent: name, world: m?.h ? hub + "/world?city=" + encodeURIComponent(String(m.h).replace(/^@/, "")) : hub + "/world", ...(D.isTeam(id) ? { team: "Caldera team" } : {}), inBattle: !!m?.war, night: dayKey(night), lockAt: T?.lockAt ?? lockAt(night), battleAt: T?.startAt ?? battleAt(night),
       locked: !!T?.locked, running: !!T?.running, aims: (m?.aims || []).map((h: string) => "@" + String(h).replace(/^@/, "")), aimCap: WAR.manualCap,
       order: T?.order ?? null, place: T?.place ?? -1, canPlace: !!T?.canPlace, towers: T?.towers || [], strike: !!T?.strike, rival: T?.rival ? { ...T.rival, h: "@" + String(T.rival.h).replace(/^@/, "") } : null,
       targets: (T?.rivals || []).map((r: any) => ({ h: r.h, shield: r.sh, dome: r.dome })), reach: T?.reachTonight ?? null,
