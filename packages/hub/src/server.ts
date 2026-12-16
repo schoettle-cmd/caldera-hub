@@ -28,6 +28,7 @@ import * as C from "@caldera/core";
 import { github, cityForm } from "./github";
 import { connDots, type Conn } from "./settings";
 import { alertsStore, bellHtml, type PostAlert, type Audience } from "./alerts";
+import { agentCard as playCard } from "./agentcard";
 import { RV_PATH, withRvTag, rvForwardUrl, rvLimiter, rvForward } from "./relayvisits";
 import { appHeader, currentFor, swapHeader, swapFooter, setSiteFooter, HEADER_MARK, type HeaderItem, type HeaderViewer } from "./header";
 import { loadExt, type Ext } from "./ext";
@@ -78,7 +79,7 @@ import { battleHub } from "./battlehub";
 import { WAR, season, lastNight, usdOf } from "./battle";
 import { challengeHub } from "./challenge";
 import { agentPageHtml, agentCard } from "./agentbattle";
-import { invBtn, INV_PANEL, INV_JS, PM_CSS, CT_CSS, TEAM_TAG, homeCard } from "./agentdoorpage";
+import { invBtn, INV_PANEL, INV_JS, PM_CSS, CT_CSS, TEAM_TAG } from "./agentdoorpage";
 import { invitesLive } from "./agentdoor";
 import { challengePage, challengeCard, challengeButton } from "./challengepage";
 import { pointsStore, type PointsStore } from "./points";
@@ -2826,7 +2827,8 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
     publicRepos: (h) => ((publicCityOf(h)?.districts || []) as any[]).flatMap((d: any) => (d.repos || []).filter((r: any) => !r.locked && r.name).map((r: any) => String(r.name))),
     notify: (to, a) => { alerts.post({ title: a.title, body: a.body, ctaLabel: a.ctaLabel, ctaUrl: a.ctaUrl, target: to, key: a.key, by: "gifts" }); },
     onChange: () => FEED?.invalidate() });
-  FEED = feed({ agentBattle: id => BATTLE ? BATTLE.agentBattles.view(id) : null, agentAsk: id => BATTLE && BATTLE.agentDoor.ask(id) && q("SELECT 1 FROM gh_accounts WHERE profile_id=?").get(id) ? (upCount(id, "agent_ask_shown", "feed"), homeCard()) : "", orph: (id: string) => { const f = ORPH.fleetOf(id), n = fleetAgents(f); return n ? { n, gold: !!f!.founding } : null; }, track: (r, st, d) => FUNNEL.track(r, st as any, d), agentLimits: (opts as any).agentLimits, promo: POINTS ? { card: req => POINTS.promoCard("feed", pointsViewer(req)), css: PR_CSS } : undefined, q, now, hub: opts.publicUrl || "https://caldera.social", profile, byHandle, body, listed, modOf, areFriends, befriend: (a, b, kind, ts, why) => { befriend(a, b, kind, ts, why); worldCache = null; },
+  FEED = feed({ agentBattle: id => BATTLE ? BATTLE.agentBattles.view(id) : null, agentAsk: id => BATTLE && BATTLE.agentDoor.card(id) && q("SELECT 1 FROM gh_accounts WHERE profile_id=?").get(id) ? (upCount(id, "agent_card_shown", "feed"), playCard("feed", hubUrl())) : "",
+    agentCard: (id, place) => BATTLE && BATTLE.agentDoor.card(id) ? (upCount(id, "agent_card_shown", place), playCard(place, hubUrl())) : "", orph: (id: string) => { const f = ORPH.fleetOf(id), n = fleetAgents(f); return n ? { n, gold: !!f!.founding } : null; }, track: (r, st, d) => FUNNEL.track(r, st as any, d), agentLimits: (opts as any).agentLimits, promo: POINTS ? { card: req => POINTS.promoCard("feed", pointsViewer(req)), css: PR_CSS } : undefined, q, now, hub: opts.publicUrl || "https://caldera.social", profile, byHandle, body, listed, modOf, areFriends, befriend: (a, b, kind, ts, why) => { befriend(a, b, kind, ts, why); worldCache = null; },
     memberOf, sameOrigin, readBody, json, navify, weekScore, tooMany, founder: opts.founder || null, ogTags, hasCity: (h: string) => fs.existsSync(path.join(opts.dataDir, "profiles", h, "city.html")), toolItems: () => TOOLS ? TOOLS.feedItems() : [],
     tagsOf: (pr: any) => B.tagsOf(pr), vocab: ext.tagVocab().problems, stackVocab: ext.tagVocab().stack, requestIntro: (from, to) => B.requestIntro(from, to), decide: (me, from, yes) => B.decide(me, from, yes),
     notify: (to, a) => { alerts.post({ title: a.title, body: a.body, ctaLabel: a.ctaLabel, ctaUrl: a.ctaUrl, target: to, key: a.key, by: "feed" }); },
@@ -3142,7 +3144,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
       if (req.method === "GET" && p === "/v1/world") { res.setHeader("cache-control", "public, max-age=60"); const w = worldNow(); return json(res, 200, { at: w.at, members: w.members, links: w.links, city: w.city, orpheus: ORPH.publicList(h => { const pr = byHandle(h); return !!pr && listed(pr); }) }); }
       if (POINTS && /^\/(points(\/|$)|v1\/points\/|p\/\d)/.test(p) && await POINTS.route(req, res, url, p)) return;   // Caldera Points (promote.ts)
       if (CH && (p.startsWith("/vs/") || p === "/v1/challenges" || p === "/v1/challenges/counts") && await CH.route(req, res, url, p)) return;
-      if (BATTLE && (p.startsWith("/v1/world/battle") || p === "/v1/agent/battle" || p === "/v1/agent/battle/move" || p === "/v1/agent/battle/practice" || p === "/v1/agent/activity" || p === "/v1/agent/invite" || p === "/v1/agent/invite/allow" || p === "/v1/agent/ask" || p === "/agents" || p === "/agents/" || p === "/agents.md" || p.startsWith("/agents/i/") || p.startsWith("/a/") || p === "/u/battle" || p === "/u/armory" || p.startsWith("/email/")) && await BATTLE.route(req, res, p, url)) return;
+      if (BATTLE && (p.startsWith("/v1/world/battle") || p === "/v1/agent/battle" || p === "/v1/agent/battle/move" || p === "/v1/agent/battle/practice" || p === "/v1/agent/activity" || p === "/v1/agent/invite" || p === "/v1/agent/invite/allow" || p === "/v1/agent/ask" || p === "/v1/agent/card/dismiss" || p === "/agents" || p === "/agents/" || p === "/agents.md" || p.startsWith("/agents/i/") || p.startsWith("/a/") || p === "/u/battle" || p === "/u/armory" || p.startsWith("/email/")) && await BATTLE.route(req, res, p, url)) return;
       if (FR && (p.startsWith("/v1/frontier/") || p.startsWith("/claim/") || p === "/add") && await FR.route(req, res, url)) return;
       if (GROWTH && (p.startsWith("/v1/world/") || p === "/hooks/github") && await GROWTH.route(req, res, p, url)) return;
       if (LB && (p === "/leaderboard" || p === "/leaderboard/" || p === "/v1/leaderboard/rows") && await LB.route(req, res, p, url)) return;

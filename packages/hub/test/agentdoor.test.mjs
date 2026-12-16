@@ -198,3 +198,24 @@ test("starter loop and MCP name themselves: x-caldera-ref sets the source at the
   const md = await x.call("/agents.md", { method: "GET" }); assert.match(md.body, /npx -y github:schoettle-cmd\/caldera-agent-starter/); assert.match(md.body, /github\.com\/schoettle-cmd\/caldera-agent-starter/);
   const pg = await x.call("/agents", { method: "GET" }); assert.match(pg.body, /claude mcp add caldera/);
 });
+
+test("Let your agent play card: due until the agent's first move; Not now hides it 14 days, at most twice; dismiss is session-only", async () => {
+  const C = await load("agentcard.ts");
+  assert.equal(C.cardDue(null, T0), true);
+  assert.equal(C.cardDue({ n: 1, at: T0 }, T0 + 13 * DAY), false);
+  assert.equal(C.cardDue({ n: 1, at: T0 }, T0 + 14 * DAY), true);
+  assert.equal(C.cardDue({ n: 2, at: T0 }, T0 + 99 * DAY), false);
+  const html = C.agentCard("feed", "https://hub.test");
+  assert.match(html, /Let your agent play/); assert.match(html, /settings\/agents\?ref=member-card-agent/); assert.ok(!/token=|Bearer/.test(html), "never a token");
+  assert.match(C.agentCard("settings", "https://hub.test"), /Go to the switch/);
+  assert.match(C.CARD_TEXT, /^Let your agent play\n1\. /);
+  const x = await door();
+  assert.equal(x.hub.agentDoor.card("b"), true);
+  assert.equal((await x.call("/v1/agent/card/dismiss", { who: "b", body: {} })).status, 200);
+  assert.equal(x.hub.agentDoor.card("b"), false, "hidden after Not now");
+  assert.equal((await x.call("/v1/agent/card/dismiss", { tok: "tok-b", body: {} })).status, 401, "never by token");
+  assert.equal(x.hub.agentDoor.card("a"), true);
+  assert.equal((await x.call("/v1/world/battle/agent", { who: "a", body: { on: true } })).status, 200);
+  assert.equal((await x.call("/v1/agent/battle/practice", { tok: "tok-a" })).status, 200);
+  assert.equal(x.hub.agentDoor.card("a"), false, "gone after the first move");
+});

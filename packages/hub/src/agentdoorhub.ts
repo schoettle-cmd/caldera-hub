@@ -135,11 +135,12 @@ export function doorHub(c: DoorCtx) {
     const get = req.method === "GET" || req.method === "HEAD", post = req.method === "POST";
     if (p === "/v1/agent/activity") { res.setHeader("cache-control", "no-store"); if (!post) return bad(res, 405, "Use POST."); return activity(req, res); }
     if (p === "/v1/agent/invite" || p === "/v1/agent/battle/practice") { res.setHeader("cache-control", "no-store"); if (!post) return bad(res, 405, "Use POST."); return p === "/v1/agent/invite" ? invite(req, res) : practice(req, res); }
-    if (p === "/v1/agent/invite/allow" || p === "/v1/agent/ask") {   // the member's own switches: a browser session only, never the agent's token
+    if (p === "/v1/agent/invite/allow" || p === "/v1/agent/ask" || p === "/v1/agent/card/dismiss") {   // the member's own switches: a browser session only, never the agent's token
       res.setHeader("cache-control", "no-store"); const id = c.memberOf(req); if (!id) return bad(res, 401, "Sign in first.");
       if (!post) return bad(res, 405, "Use POST."); if (!c.sameOrigin(req)) return bad(res, 403, "Use your own Caldera page for this.");
       let b: any = {}; try { b = await c.readBody(req) || {}; } catch { return bad(res, 400, "bad body"); }
       if (p === "/v1/agent/ask") { D.askOff(id, c.now()); c.json(res, 200, { ok: true }); return true; }
+      if (p === "/v1/agent/card/dismiss") { D.cardDismiss(id, c.now()); c.track(req, "agent_card", "dismiss", id); c.json(res, 200, { ok: true }); return true; }
       if (typeof b.on !== "boolean") return bad(res, 400, "on must be true or false");
       const g = gate(id); if (b.on && g) return bad(res, g.s, g.error);
       D.allowInvite(id, b.on, c.now()); c.json(res, 200, { ok: true, on: D.mayInvite(id), invitesLeft: left(id) }); return true;

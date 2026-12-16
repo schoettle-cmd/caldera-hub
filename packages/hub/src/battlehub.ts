@@ -10,6 +10,7 @@
  * Kill switches (in the hub's environment, then restart it): CALDERA_BATTLE=0 turns battles off (no view, no nights);
  * the report email only sends with CALDERA_BATTLE_EMAIL=1 (off until Mike approves sending).
  */
+import { cardDue } from "./agentcard.js";
 import crypto from "node:crypto";
 import type http from "node:http";
 import { DAY, dayOf, dayKey, type GEvent, type SimOut } from "./growth";
@@ -1048,7 +1049,8 @@ var body={};body[b.dataset.k==='armory-open'?'armoryOpen':'armoryRemind']=on;fet
       const p = D.practice(bid) as any; if (!p) return { error: "no such battle: give a practice id or a night as YYYY-MM-DD" };
       const mv: AiMove[] = p.moves || []; return { battle: "practice", res: p.res, team: !!p.team, moves: mv.length, fromAgentEvents: mv.filter(m => m.kind !== "orders").length, list: readBack(mv) }; },
       week: () => BAI_S.stats(now() - 7 * DAY) },
-    agentDoor: { store: D, stats: () => { const a = agentActs(); return { ...D.stats(now(), a.week), agentsWithAMove: a.all, newAgents14d: a.new14 }; }, ask: (id: string) => !!c.agent && agentBattlesOn(AGB, id) && !AGB.assigned(id) && !D.asked(id) }, erase: (id: string) => { S.erase(id); AGB.erase(id); BAI_S.forget(id); D.erase(id); BT.erase(id); A.erase(id); PR.erase(id); cache = null; },
+    agentDoor: { store: D, stats: () => { const a = agentActs(); return { ...D.stats(now(), a.week), agentsWithAMove: a.all, newAgents14d: a.new14 }; }, ask: (id: string) => !!c.agent && agentBattlesOn(AGB, id) && !AGB.assigned(id) && !D.asked(id),
+      /** "Let your agent play" (agentcard.ts): no agent move yet, not hidden by "Not now" */ card: (id: string) => !!c.agent && agentBattlesOn(AGB, id) && !D.isTeam(id) && !D.hasMove(id) && cardDue(D.cardState(id), now()) }, erase: (id: string) => { S.erase(id); AGB.erase(id); BAI_S.forget(id); D.erase(id); BT.erase(id); A.erase(id); PR.erase(id); cache = null; },
     /** operator: opt a member in; since (ms) backdates it so a seed night can include them */
     optIn: (id: string, o: { waive?: boolean; since?: number } = {}) => { S.setWar(id, true, o.since ?? now()); if (o.waive !== undefined) S.setWaive(id, o.waive); cache = null; } };
 }

@@ -49,6 +49,7 @@ export function doorStore(q: Q, newId: () => string) {
     for (const r of rows) { const d = pt(Number(r.f)); if (out.has(d)) out.set(d, out.get(d)! + 1); }
     return [...out].map(([day, n]) => ({ day, n }));
   };
+  q("CREATE TABLE IF NOT EXISTS agent_card (member TEXT PRIMARY KEY, n INTEGER NOT NULL, at INTEGER NOT NULL)").run();   // "Let your agent play" dismissals (agentcard.ts)
   q("CREATE TABLE IF NOT EXISTS agent_practice (id TEXT PRIMARY KEY, member TEXT NOT NULL, ts INTEGER NOT NULL, team INTEGER NOT NULL DEFAULT 0, json TEXT NOT NULL)").run();
   q("CREATE INDEX IF NOT EXISTS agent_practice_m ON agent_practice (member, ts)").run();
   q("CREATE TABLE IF NOT EXISTS agent_team (member TEXT PRIMARY KEY, ts INTEGER)").run();
@@ -104,10 +105,13 @@ export function doorStore(q: Q, newId: () => string) {
         newAgentsByDay: newAgentsByDay(at),
         reports: num("SELECT COUNT(*) n FROM agent_invite_reports"), blocks: num("SELECT COUNT(*) n FROM agent_invite_blocks"), team: { invites: num("SELECT COUNT(*) n FROM agent_invites WHERE team=1"), accounts: num("SELECT COUNT(*) n FROM agent_team") } };
     },
+    cardState: (id: string): { n: number; at: number } | null => (q("SELECT n, at FROM agent_card WHERE member=?").get(id) as any) ?? null,
+    cardDismiss: (id: string, at: number) => { q("INSERT INTO agent_card VALUES (?,1,?) ON CONFLICT(member) DO UPDATE SET n=n+1, at=excluded.at").run(id, at); },
+    hasMove: (id: string) => num("SELECT COUNT(*) n FROM agent_practice WHERE member=?", id) > 0 || (() => { try { return num("SELECT COUNT(*) n FROM agent_battle_moves WHERE member=?", id) > 0; } catch { return false; } })(),
     setRef: (id: string, ref: string, at: number) => q("INSERT OR IGNORE INTO agent_ref VALUES (?,?,?)").run(id, ref, at).changes > 0,
     refOf: (id: string): string | null => (q("SELECT ref FROM agent_ref WHERE member=?").get(id) as any)?.ref ?? null,
     erase(id: string) {
-      q("DELETE FROM agent_ref WHERE member=?").run(id); q("DELETE FROM agent_door WHERE member=?").run(id); q("DELETE FROM agent_practice WHERE member=?").run(id); q("DELETE FROM agent_team WHERE member=?").run(id);
+      q("DELETE FROM agent_ref WHERE member=?").run(id); q("DELETE FROM agent_card WHERE member=?").run(id); q("DELETE FROM agent_door WHERE member=?").run(id); q("DELETE FROM agent_practice WHERE member=?").run(id); q("DELETE FROM agent_team WHERE member=?").run(id);
       q("DELETE FROM agent_invite_blocks WHERE blocker=? OR blocked=?").run(id, id); q("DELETE FROM agent_invite_reports WHERE reporter=? OR code IN (SELECT code FROM agent_invites WHERE inviter=?)").run(id, id);
       q("DELETE FROM agent_invites WHERE inviter=?").run(id); q("UPDATE agent_invites SET by=NULL, closed=COALESCE(closed, by_at) WHERE by=?").run(id); },
   };

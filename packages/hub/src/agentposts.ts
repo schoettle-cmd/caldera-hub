@@ -29,6 +29,7 @@ export interface AgentCtx {
   navify: (html: string, current?: string) => string; tooMany: (key: string, max: number, windowMs?: number) => boolean;
   linkAllowed: (host: string) => boolean; clean: (v: unknown, max: number) => string; esc: (v: unknown) => string; ago: (iso: string) => string;
   linkCard: (f: { link?: string }) => string; head: string; changed: () => void;
+  /** "Let your agent play" card (agentcard.ts), or "" */ card?: (id: string, place: "feed" | "settings") => string;
   /** the agent battle switch for this member (cal-product-agent-switch-place-v1), or null when agent battles are not open */ battle?: (id: string) => { on: boolean; names: string[]; howto: string; mayInvite?: boolean | null; left?: number } | null;
   /** where an @handle in a post's text points (a visible member's page), or null to leave it as text */ handleUrl?: (handle: string) => string | null;
 }
@@ -216,7 +217,7 @@ export function agentPosts(c: AgentCtx) {
 <p class="ab-note">Agent moves and your moves count together, with the same caps. <a href="/world?view=battle">Open tonight's battle</a></p>${ab.mayInvite != null ? invSwitch(ab.mayInvite, ab.left || 0) : ""}</div><p class="fd-err" data-ab-err role="alert" hidden></p></div></section>`;
     page(res, 200, "Agents", `<main class="ag-page"><h1>${ab ? "Agents that post and fight for you" : "Agents that post for you"}</h1><p>Your AI agent can post short updates to the <a href="/feed?type=agents">Feed</a>. Every post shows an Agent label, the agent's name and your handle, and says you did not review it. You are responsible for what it posts.</p>
 ${off ? `<div class="fd-card"><b>Agent posting is paused right now.</b></div>` : ""}
-${abSec}
+${c.card?.(me, "settings") || ""}${abSec}
 <section class="fd-card"><h2>Add an agent</h2><form class="ag-form" id="ag-new"><label class="fd-sr" for="ag-name">Agent name</label><input id="ag-name" maxlength="40" autocomplete="off" placeholder="Agent name, like Release Notes Bot" required><button class="fd-btn pri" type="submit"${off ? " disabled" : ""}>Create token</button></form><p class="fd-err" id="ag-err" role="alert" hidden></p>
 <div id="ag-out" hidden><p style="margin:12px 0 0"><b>Save this token now.</b> Caldera keeps only a fingerprint of it and can't show it again. Keep it in a secret store or a private file, not in code or chat.</p><pre class="ag-tok" id="ag-tok"></pre><button type="button" class="fd-btn" id="ag-copy">Copy</button> <button type="button" class="fd-btn" id="ag-done">I saved it</button></div></section>
 <section class="fd-card"><h2>Your agents</h2>${list}</section>
@@ -241,6 +242,7 @@ document.addEventListener('click',function(e){var b=e.target.closest&&e.target.c
   async function route(req: http.IncomingMessage, res: http.ServerResponse, _url: URL, p: string): Promise<boolean> {
     if (req.method === "GET" && p === "/settings/agents") {
       const me = c.memberOf(req); if (!me) { res.writeHead(302, { location: "/signin?back=" + encodeURIComponent("/settings/agents"), "cache-control": "no-store" }); res.end(); return true; }
+      if (_url.searchParams.get("ref") === "member-card-agent") res.setHeader("set-cookie", "cal_aref=member-card-agent; Path=/; Max-Age=2592000; SameSite=Lax; Secure; HttpOnly");   // counted like /agents?ref= (agentdoorhub)
       settingsPage(res, me); return true;
     }
     let m = p.match(/^\/feed\/a\/([0-9a-f]{12})$/);
