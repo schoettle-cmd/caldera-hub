@@ -28,6 +28,7 @@ import * as C from "@caldera/core";
 import { github, cityForm } from "./github";
 import { connDots, type Conn } from "./settings";
 import { alertsStore, bellHtml, type PostAlert, type Audience } from "./alerts";
+import { RV_PATH, withRvTag, rvForwardUrl, rvLimiter, rvForward } from "./relayvisits";
 import { appHeader, currentFor, swapHeader, swapFooter, setSiteFooter, HEADER_MARK, type HeaderItem, type HeaderViewer } from "./header";
 import { loadExt, type Ext } from "./ext";
 export { fallbacks as publicExt, type Ext } from "./ext";
@@ -1240,7 +1241,7 @@ p{color:var(--muted)}ul{padding-left:18px}li{margin:6px 0}.card{border:1px solid
     else html = html.replace(/<body[^>]*>/i, b => b + head);
     if (!html.includes("/assets/site.css")) html = html.replace(/<head>/i, `<head><link rel="stylesheet" href="/assets/theme.css"><link rel="stylesheet" href="/assets/site.css">`);
     if (!html.includes("/assets/site.js")) html = html.replace(/<\/body>/i, `<script src="/assets/site.js" defer></script></body>`);
-    return withLive(html);
+    return withLive(withRvTag(html));
   }
   async function worldPreview(): Promise<Buffer> {
     if (worldPng && Date.now() - worldPng.at < 10 * 60_000) return worldPng.png;
@@ -1775,6 +1776,7 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
   // up together (with a per-minute burst cap) while bots are held back by the GitHub account checks.
   const L = { perMinute: 3000, writesPerMinute: 400, newProfilesPerDay: 300, newProfilesPerMinute: 20, ...(opts.limits || {}) };
   // Behind nginx, X-Real-IP is set by the proxy from the TCP peer (clients cannot spoof it); X-Forwarded-For is not trusted.
+  const rvAllow = rvLimiter(30);
   const ipOf = (req: http.IncomingMessage) => (opts.trustProxy ? String(req.headers["x-real-ip"] || "").trim() : "") || req.socket.remoteAddress || "?";
   function limited(req: http.IncomingMessage): boolean {
     const ip = ipOf(req), t = Date.now(); let b = buckets.get(ip);
@@ -3315,6 +3317,12 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
       if (req.method === "GET" && (p === "/t.js" || p === "/t/1.js")) {
         res.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "cache-control": p === "/t.js" ? "public, max-age=3600" : "public, max-age=31536000, immutable", "access-control-allow-origin": "*", "cross-origin-resource-policy": "cross-origin" });
         return res.end(TRACK_JS);
+      }
+      // Relay AI-visit count (relayvisits.ts): answer at once, no cookie; forward s/r/h/p server-to-server, capped per IP
+      if (req.method === "GET" && p === RV_PATH) {
+        res.writeHead(204, { "cache-control": "no-store" }); res.end();
+        if (rvAllow(ipOf(req))) rvForward(rvForwardUrl(url.searchParams));
+        return;
       }
       // RFC 9116: where to report a security problem. Expires is always about six months out, so it never goes stale.
       if (req.method === "GET" && (p === "/.well-known/security.txt" || p === "/security.txt")) {
