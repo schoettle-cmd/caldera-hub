@@ -72,6 +72,14 @@ export const BOT = /\[bot\]$|^(dependabot|renovate|github-actions|greenkeeper|sn
 export interface GhCommit { sha: string; commit?: { message?: string; tree?: { sha?: string }; author?: { email?: string; date?: string }; committer?: { date?: string; email?: string } }; author?: { login?: string } | null; committer?: { login?: string } | null; parents?: { sha: string }[]; stats?: { total?: number }; files?: unknown[] }
 /** Judge one commit: "" when it earns, else why not. trees: sha -> tree sha for the commits fetched alongside (an empty
  *  commit has its parent's tree). repo: is it a fork, and when was it created (a fork's commits before that are upstream's). */
+/** The commits list of one repo since a time. On the member's own repo, no ?author= filter: GitHub's filter matches by the
+ *  account's emails and can return 0 for commits whose author IS the member (agent commits made with another git email). */
+export const ownRepo = (repo: string, login: string) => !!login && repo.split("/")[0]!.toLowerCase() === login.toLowerCase();
+export const commitsUrl = (repo: string, login: string, since: number, page: number) =>
+  `/repos/${repo}/commits?${ownRepo(repo, login) ? "" : `author=${encodeURIComponent(login)}&`}since=${new Date(since).toISOString()}&per_page=100&page=${page}`;
+/** keep a listed commit? Off the member's own repo GitHub filtered already; on it, only the member's commits and bots (judged void) */
+export const byMember = (x: GhCommit, repo: string, login: string) => { if (!ownRepo(repo, login)) return true;
+  const who = String(x.author?.login || ""); return !!who && (who.toLowerCase() === login.toLowerCase() || BOT.test(who)); };
 export function judgeCommit(c: GhCommit, login: string, repo: { fork?: boolean; created?: number } = {}, trees: Map<string, string> = new Map()): { v: string; reverts?: string } {
   const who = String(c.author?.login || "");
   const msg = String(c.commit?.message || "");
@@ -476,11 +484,11 @@ export function githubPoller(c: PollCtx) {
   async function commits(p: string, login: string, token: string | null, repo: string, meta: RepoMeta | undefined, since: number, backfill: boolean, budget: { stats: number; farm?: number }) {
     let added = 0, head: string | null = null; const days = new Set<number>();
     for (let page = 1; page <= (backfill ? 4 : 1); page++) {
-      const r = await gh(token, `/repos/${repo}/commits?author=${encodeURIComponent(login)}&since=${new Date(since).toISOString()}&per_page=100&page=${page}`); await wait();
+      const r = await gh(token, commitsUrl(repo, login, since, page)); await wait();
       if (r.status !== 200 || !Array.isArray(r.body) || !r.body.length) break;
       const trees = new Map<string, string>(); for (const x of r.body as GhCommit[]) if (x.sha && x.commit?.tree?.sha) trees.set(x.sha, x.commit.tree.sha);
       for (const x of r.body as GhCommit[]) {
-        if (!x?.sha) continue; head = head || x.sha;
+        if (!x?.sha || !byMember(x, repo, login)) continue; head = head || x.sha;
         const ts = Date.parse(x.commit?.committer?.date || x.commit?.author?.date || "") || now(); days.add(dayOf(Math.min(ts, now())));
         const id = "c:" + x.sha, ag = isAgentCommit(x.commit?.message);
         if (c.S.has(id)) { if (ag) { const ev = c.S.get(id); if (ev && ev.p === p && !ev.x?.ag) c.S.setX(id, { ...(ev.x || {}), ag: 1 }); } continue; }
@@ -519,7 +527,7 @@ export function githubPoller(c: PollCtx) {
     for (const repo of repos) {
       const days = new Set<number>();
       for (let page = 1; page <= 40; page++) {
-        const r = await gh(token, `/repos/${repo}/commits?author=${encodeURIComponent(m.login)}&since=${new Date(since).toISOString()}&per_page=100&page=${page}`); await wait();
+        const r = await gh(token, commitsUrl(repo, m.login, since, page)); await wait();
         if (r.status !== 200 || !Array.isArray(r.body) || !r.body.length) break;
         for (const x of r.body as GhCommit[]) {
           if (!x?.sha) continue; const id = "c:" + x.sha;

@@ -1039,8 +1039,12 @@ var body={};body[b.dataset.k==='armory-open'?'armoryOpen':'armoryRemind']=on;fet
     view: (id: string) => c.agent && agentBattlesOn(AGB, id) ? { on: AGB.assigned(id), names: c.agent.names(id), howto: agentHowTo(c.hub), ...doorView(id) } : null },
     /** admin battle-ai-stats <practice id | YYYY-MM-DD>: the moves with their source event kind; counts only, members as #1, #2 */
     battleAi: { store: BAI_S, stats: (bid: string) => {
-      if (/^\d{4}-\d{2}-\d{2}$/.test(bid)) { const rows = BAI_S.all("n:" + bid); return { battle: "night " + bid, ran: S.hasNight(Math.floor(Date.parse(bid + "T12:00:00Z") / DAY)), members: rows.length,
-        moves: rows.reduce((t, r) => t + r.moves.length, 0), byMember: rows.map((r, i) => ({ member: "#" + (i + 1), team: D.isTeam(r.member), moves: readBack(r.moves) })) }; }
+      if (/^\d{4}-\d{2}-\d{2}$/.test(bid)) {   // the Pacific date of the 8 PM battle; its night key is the next UTC day (battleAt)
+        const night = Math.floor(Date.parse(bid + "T12:00:00Z") / DAY) + 1, key = dayKey(night), rows = BAI_S.all("n:" + key), x = ctxFor();
+        const inputs = x.ms.filter(m => AGB.assigned(m.id) && agentBattlesOn(AGB, m.id)).map((m, i) => { const mv = aiFor(x, m.id, night - 1);
+          return { member: "#" + (i + 1), team: D.isTeam(m.id), movesFromWorkDay: mv.length, kinds: mv.reduce((o: any, v) => (o[v.kind] = (o[v.kind] || 0) + v.n, o), {}) }; });
+        return { battle: bid + " 20:00 PT", nightKey: key, ran: S.hasNight(night), members: rows.length,
+          moves: rows.reduce((t, r) => t + r.moves.length, 0), byMember: rows.map((r, i) => ({ member: "#" + (i + 1), team: D.isTeam(r.member), moves: readBack(r.moves) })), assignedNow: inputs }; }
       const p = D.practice(bid) as any; if (!p) return { error: "no such battle: give a practice id or a night as YYYY-MM-DD" };
       const mv: AiMove[] = p.moves || []; return { battle: "practice", res: p.res, team: !!p.team, moves: mv.length, fromAgentEvents: mv.filter(m => m.kind !== "orders").length, list: readBack(mv) }; },
       week: () => BAI_S.stats(now() - 7 * DAY) },

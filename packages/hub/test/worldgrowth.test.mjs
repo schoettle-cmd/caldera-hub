@@ -199,7 +199,7 @@ test("the live system: page loads never call GitHub; the tick backfills, simulat
     assert.equal((await fetch(base + "/v1/world/state?window=year")).status, 400);
 
     await h.admin.growth.tick({ maxPolls: 5, maxBackfills: 5 });
-    assert.ok(calls.some(u => u.includes("/repos/rae/app/commits?author=rae")), "commits by the member, from public GitHub");
+    assert.ok(calls.some(u => /\/repos\/rae\/app\/commits\?(?!.*author=)/.test(u)) || (console.error(calls.filter(u => u.includes("/commits")).slice(0, 3)), false), "commits by the member, from public GitHub (own repo: no author filter, matched by login here)");
     const n = h.db.prepare("SELECT COUNT(*) n FROM growth_events WHERE kind='commit' AND void=''").get().n;
     assert.equal(n, 60, "60 earning commits; the bot's commit and the merge commit earn nothing");
     assert.equal(h.db.prepare("SELECT void FROM growth_events WHERE id='c:bot1'").get().void, "bot");

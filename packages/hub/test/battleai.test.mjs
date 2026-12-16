@@ -71,7 +71,9 @@ test("nightly: tasks add munitions and notes add shield to that night's fighter;
   const dry = x.hub.resolve(night, { dry: true }), fa = dry.fighters.find(f => f.id === "a"), fb = dry.fighters.find(f => f.id === "b");
   assert.equal(fa.usd, usd0 + 200_000); assert.equal(fb.usd, dry0.fighters.find(f => f.id === "b").usd, "team rows: practice only");
   x.clock.t = BT.battleAt(night) + 60_000; const log = console.log; console.log = () => {}; try { x.hub.resolve(night); } finally { console.log = log; }
-  const st = x.hub.battleAi.stats(new Date(night * DAY).toISOString().slice(0, 10));
+  const st = x.hub.battleAi.stats(new Date((night - 1) * DAY).toISOString().slice(0, 10));   // the Pacific date of the 8 PM battle
+  assert.equal(st.nightKey, new Date(night * DAY).toISOString().slice(0, 10)); assert.equal(st.ran, true);
+  assert.equal(x.hub.battleAi.stats(new Date(night * DAY).toISOString().slice(0, 10)).ran, false, "the next evening has not run");
   assert.equal(st.members, 1); assert.equal(st.moves, 5); assert.ok(!JSON.stringify(st).includes("ax"), "no handles");
   const key = new Date(night * DAY).toISOString().slice(0, 10), pg = await x.call(`/a/ax/${key}`, { method: "GET", who: "a" });
   assert.equal(pg.status, 200, "a night with agent work has a record page"); assert.match(pg.body, /Moves from agent work/); assert.match(pg.body, /Rivals tonight/);
@@ -82,4 +84,16 @@ test("nightly: tasks add munitions and notes add shield to that night's fighter;
 test("the server sends POST /v1/agent/activity to the battle hub", async () => {
   const { readFileSync } = await import("node:fs");
   assert.match(readFileSync(new URL("../src/server.ts", import.meta.url), "utf8"), /p === "\/v1\/agent\/activity"/);
+});
+
+test("own repo commits: no GitHub author filter, kept by author login (agent commits with another git email)", async () => {
+  const { commitsUrl, byMember, isAgentCommit } = G;
+  assert.ok(!commitsUrl("Rae/app", "rae", 0, 1).includes("author="), "own repo: no filter");
+  assert.ok(commitsUrl("other/app", "rae", 0, 1).includes("author=rae"), "other repo: filter stays");
+  const c = (login) => ({ sha: "a", author: login ? { login } : null, commit: { message: "x\n\nCo-Authored-By: Claude <noreply@anthropic.com>" } });
+  assert.equal(byMember(c("RAE"), "rae/app", "rae"), true);
+  assert.equal(byMember(c("someone"), "rae/app", "rae"), false, "a collaborator's commit is not the member's");
+  assert.equal(byMember(c(null), "rae/app", "rae"), false, "unlinked author: not counted");
+  assert.equal(byMember(c("dependabot[bot]"), "rae/app", "rae"), true, "bots pass to the judge (void)");
+  assert.ok(isAgentCommit(c("rae").commit.message));
 });
