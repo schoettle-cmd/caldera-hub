@@ -141,3 +141,22 @@ test("an unlisted member (a new email page): practice works, an invite waits for
   x.store.setTeam("z", true, T0); const yes = await inv(); assert.equal(yes.status, 200); assert.match(yes.body.text, /@zed/); assert.match(yes.body.text, /Caldera team/);
   delete own.z; assert.equal((await x.call("/v1/agent/battle/practice", { tok: "tok-z" })).status, 409, "a moderated account cannot practise");
 });
+
+test("marketplace: /agents?ref=marketplace keeps the source in a cookie; the switch counts join_started once; the first move and the stats keep it", async () => {
+  const x = await door();
+  const pg = await x.call("/agents?ref=marketplace", { method: "GET" });
+  assert.equal(pg.status, 200); assert.match(String(pg.headers["set-cookie"]), /^cal_aref=marketplace; Path=\/; Max-Age=2592000; SameSite=Lax; Secure; HttpOnly$/);
+  assert.match(pg.body, /\/plugin marketplace add schoettle-cmd\/caldera/); assert.match(pg.body, /\/plugin install caldera@caldera/);
+  assert.equal((await x.call("/agents?ref=evil", { method: "GET" })).headers["set-cookie"], undefined, "unknown sources are not kept");
+  const md = await x.call("/agents.md", { method: "GET" }); assert.match(md.body, /\/plugin marketplace add schoettle-cmd\/caldera then \/plugin install caldera@caldera/);
+  const ck = { cookie: "x=1; cal_aref=marketplace" };
+  assert.equal((await x.call("/v1/world/battle/agent", { who: "b", body: { on: true }, headers: ck })).status, 200);
+  await x.call("/v1/world/battle/agent", { who: "b", body: { on: false }, headers: ck }); await x.call("/v1/world/battle/agent", { who: "b", body: { on: true }, headers: ck });
+  assert.deepEqual(steps(x, "join_started"), ["marketplace"], "once");
+  assert.equal((await x.call("/v1/world/battle/agent", { who: "a", body: { on: true }, headers: { cookie: "cal_aref=other" } })).status, 200);
+  assert.equal(x.store.refOf("a"), null); assert.equal(x.store.refOf("b"), "marketplace");
+  assert.equal((await x.call("/v1/agent/battle/practice", { tok: "tok-b" })).status, 200);
+  assert.ok(steps(x, "agent_battle_move").includes("first:marketplace"));
+  assert.deepEqual(x.hub.agentDoor.stats().byRef.marketplace, { members: 1, switchOn: 1, firstMoves: 1 });
+  x.hub.erase("b"); assert.equal(x.store.refOf("b"), null, "erase drops it");
+});

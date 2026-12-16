@@ -7,7 +7,7 @@ import type http from "node:http";
 import { agentNote, agentBattlesOn, type AgentBattleStore } from "./agentbattle";
 import type { Fighter, Order } from "./battle";
 import { BOT_UA } from "./funnel";
-import { CODE_RE, DOOR, TEAM_NAME, agentsMd, inviteJson, inviteText, inviteUrl, invitesLive, practiceLine, practiceMatch, targetKey, wants, type DoorStore, type Invite, type InviteFacts } from "./agentdoor";
+import { AGENT_REFS, CODE_RE, DOOR, TEAM_NAME, agentsMd, inviteJson, inviteText, inviteUrl, invitesLive, practiceLine, practiceMatch, targetKey, wants, type DoorStore, type Invite, type InviteFacts } from "./agentdoor";
 import { agentsPage, invitePage, practicePage } from "./agentdoorpage";
 import { laDayStart } from "./challenge";
 import { ACT_KINDS, BAI, readBack, type AiMove, type BattleAiStore } from "./battleai";
@@ -49,7 +49,11 @@ export function doorHub(c: DoorCtx) {
 
   /** first move of this member's agent ever, over the nightly battle and practice. Call it before the move is saved. */
   const isFirst = (id: string) => !B.nights(id).length && !D.practised(id);
-  function firstMove(req: http.IncomingMessage, id: string) { c.track(req, "agent_battle_move", D.isTeam(id) ? "first-team" : "first", id); D.firstMove(id, c.now()); }
+  function firstMove(req: http.IncomingMessage, id: string) { const r = D.refOf(id); c.track(req, "agent_battle_move", (D.isTeam(id) ? "first-team" : "first") + (r ? ":" + r : ""), id); D.firstMove(id, c.now()); }
+  /** cal-growth-agent-marketplace-v1: the setup link's ?ref= rides in a first-party cookie until the member is known; the first source wins */
+  const REF_COOKIE = "cal_aref", refIn = (req: http.IncomingMessage): string | null => { const m = /(?:^|;\s*)cal_aref=([a-z]{1,20})/.exec(String(req.headers.cookie || "")); return m && (AGENT_REFS as readonly string[]).includes(m[1]!) ? m[1]! : null; };
+  /** the member turned the switch on (battlehub): keep the source, and count a join_started for it once */
+  function noteRef(req: http.IncomingMessage, id: string) { const r = refIn(req); if (r && !D.isTeam(id) && D.setRef(id, r, c.now())) c.track(req, "join_started", r, id); }
   /** both cities get one building, once, after the invited agent's first finished battle */
   function giveGift(i: Invite) {
     if (!i.by || i.gift_at || i.team) return;
@@ -126,7 +130,7 @@ export function doorHub(c: DoorCtx) {
     return true;
   }
   /** true when the path was ours */
-  async function route(req: http.IncomingMessage, res: http.ServerResponse, p: string): Promise<boolean> {
+  async function route(req: http.IncomingMessage, res: http.ServerResponse, p: string, url?: URL): Promise<boolean> {
     const get = req.method === "GET" || req.method === "HEAD", post = req.method === "POST";
     if (p === "/v1/agent/activity") { res.setHeader("cache-control", "no-store"); if (!post) return bad(res, 405, "Use POST."); return activity(req, res); }
     if (p === "/v1/agent/invite" || p === "/v1/agent/battle/practice") { res.setHeader("cache-control", "no-store"); if (!post) return bad(res, 405, "Use POST."); return p === "/v1/agent/invite" ? invite(req, res) : practice(req, res); }
@@ -140,6 +144,8 @@ export function doorHub(c: DoorCtx) {
       D.allowInvite(id, b.on, c.now()); c.json(res, 200, { ok: true, on: D.mayInvite(id), invitesLeft: left(id) }); return true;
     }
     if (get && p === "/agents.md") return send(req, res, 200, "text/markdown", agentsMd(hub), "public, max-age=300");
+    if (get && (p === "/agents" || p === "/agents/")) { const r = (url || new URL(req.url || "/", hub)).searchParams.get("ref");
+      if (r && (AGENT_REFS as readonly string[]).includes(r)) { res.setHeader("set-cookie", `${REF_COOKIE}=${r}; Path=/; Max-Age=${30 * 86400}; SameSite=Lax; Secure; HttpOnly`); if (req.method !== "HEAD") c.track(req, "agent_door_ref", r); } }
     if (get && (p === "/agents" || p === "/agents/")) return wants(undefined, String(req.headers.accept || "text/html")) === "md" && /markdown|text\/plain/i.test(String(req.headers.accept || "")) ? send(req, res, 200, "text/markdown", agentsMd(hub)) : send(req, res, 200, "text/html", agentsPage(hub, !!c.memberOf(req)), "private, no-cache");
     const pm = get && p.match(/^\/a\/([A-Za-z0-9-]{1,39})\/practice\/([A-Za-z0-9_-]{11})$/);
     if (pm) { const x = D.practice(pm[2]!), h = x && c.ownHandle(x.member); if (!x || !h || h.toLowerCase() !== pm[1]!.toLowerCase()) return send(req, res, 404, "text/plain", "No practice match here.", "no-store", true);
@@ -170,7 +176,7 @@ export function doorHub(c: DoorCtx) {
     if (as === "json") return send(req, res, 200, "application/json", JSON.stringify(inviteJson(hub, f)), "no-store", true);
     return send(req, res, 200, "text/html", invitePage(hub, f, own ? "own" : mine ? "approved" : me ? "in" : "out"), "private, no-cache", true);
   }
-  return { route, isFirst, firstMove, settle, left, store: D,
+  return { route, isFirst, firstMove, noteRef, settle, left, store: D,
     view: (id: string) => ({ mayInvite: D.mayInvite(id), left: left(id) }) };
 }
 export type DoorHub = ReturnType<typeof doorHub>;

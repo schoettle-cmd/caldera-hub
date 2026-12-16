@@ -11,6 +11,7 @@ export const DOOR_CSS = `.ad-page,.ai-page,.hc-card{--bg-raised:var(--raised);--
 .ai-box pre.ai-wrap{white-space:pre-wrap;overflow-wrap:anywhere}
 .ad-box-f,.ai-box-f{margin:0;padding:8px 14px 10px;border-top:1px solid var(--line);font-size:12.5px;color:var(--text-muted)}
 .ad-page{max-width:1040px;margin:0 auto;padding:32px 16px 56px}
+.ad-box-f code{overflow-wrap:anywhere;font-size:12px;color:var(--text)}
 .ad-box-f a,.ad-page p a:not(.ad-go),.ad-page li a:not(.ad-go){color:var(--accent-text)}
 .ad-hero{display:grid;gap:24px;padding-bottom:32px;border-bottom:1px solid var(--line)}
 .ad-eb{margin:0 0 12px;font:500 12.5px var(--font-mono);color:var(--text-muted)}

@@ -880,7 +880,7 @@ var body={};body[b.dataset.k==='armory-open'?'armoryOpen':'armoryRemind']=on;fet
       if (row) PR.set(row.p, { mail: false });
       res.end(c.page("You're unsubscribed", "<p>No more Armory emails. The alert in your bell stays. You can turn the email back on in Settings.</p>")); return true;
     }
-    if (DH && (p.startsWith("/agents") || p.startsWith("/v1/agent/") || p.includes("/practice/")) && await DH.route(req, res, p)) return true;
+    if (DH && (p.startsWith("/agents") || p.startsWith("/v1/agent/") || p.includes("/practice/")) && await DH.route(req, res, p, url)) return true;
     if (c.agent && (p === "/v1/agent/battle" || p === "/v1/agent/battle/move")) return agentApi(req, res, p);
     const ma = c.agent && (req.method === "GET" || req.method === "HEAD") ? p.match(/^\/a\/([A-Za-z0-9-]{1,39})(?:\/(\d{4}-\d{2}-\d{2}))?(\.png)?$/) : null;
     if (ma) return agentPage(req, res, ma[1]!, ma[2], !!ma[3]);
@@ -928,7 +928,7 @@ var body={};body[b.dataset.k==='armory-open'?'armoryOpen':'armoryRemind']=on;fet
       if (!c.agent || !agentBattlesOn(AGB, id)) { c.json(res, 403, { error: "Agent battles are not open for this account yet." }); return true; }
       if (typeof b.on !== "boolean") { c.json(res, 400, { error: "on must be true or false" }); return true; }
       const place = abPlace(b.place);
-      AGB.assign(id, b.on, now(), place); c.agent.track(req, "agent_battle_assign", `${b.on ? "on" : "off"}:${place}`); c.json(res, 200, me(id)); return true;
+      AGB.assign(id, b.on, now(), place); c.agent.track(req, "agent_battle_assign", `${b.on ? "on" : "off"}:${place}`); if (b.on) DH?.noteRef(req, id); c.json(res, 200, me(id)); return true;
     }
     if (p === "/v1/world/battle/agent/seen") {   // cal-product-agent-switch-place-v1: the switch came into view (once per member, page, day)
       if (!c.agent || !agentBattlesOn(AGB, id)) { c.json(res, 403, { error: "Agent battles are not open for this account yet." }); return true; }

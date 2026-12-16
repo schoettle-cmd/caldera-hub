@@ -24,6 +24,6 @@ export function hubAt(t0, agent = {}) {
       track: (req, step, detail, owner) => events.push([step, detail, owner || null]), page: v => AG.agentPageHtml(v), card: async v => Buffer.from(AG.agentCardSvg(v)), ...agent } });
   hub.store.setMeta("launch", String(SW - 20));
   const res = () => { const r = { status: 0, body: null, headers: {}, setHeader(k, v) { r.headers[k] = v; }, writeHead(s, h) { r.status = s; Object.assign(r.headers, h || {}); }, end(b) { if (b !== undefined) r.body = b; } }; return r; };
-  const call = async (path, o = {}) => { const r = res(); const done = await hub.route({ method: o.method || "POST", who: o.who, body: o.body, headers: o.tok ? { authorization: "Bearer " + o.tok, ...o.headers } : { ...o.headers } }, r, path, new URL("https://hub.test" + path)); return { done, ...r }; };
+  const call = async (path, o = {}) => { const r = res(); const done = await hub.route({ method: o.method || "POST", who: o.who, body: o.body, headers: o.tok ? { authorization: "Bearer " + o.tok, ...o.headers } : { ...o.headers } }, r, path.split("?")[0], new URL("https://hub.test" + path)); return { done, ...r }; };
   return { hub, clock, ticks, call, events, db };
 }
