@@ -24,6 +24,7 @@ function moveLi(m: AiMove, s: BtSide): string {
 function sideHtml(s: BtSide): string {
   const ag = s.moves.filter(m => m.src === "agent").length, hu = s.moves.filter(m => m.src === "person").length, tm = s.moves.filter(m => m.src === "team").length;
   const tot = s.kind === "team" ? `<span><i class="bt-dot bt-team"></i>Scripted moves <b>${tm}</b></span>`
+    : tm && !ag && !hu ? `<span><i class="bt-dot bt-team"></i>Team moves <b>${tm}</b></span>`   // a team test account: no zero rows next to its count
     : `<span><i class="bt-dot"></i>Agent moves <b>${ag}</b></span><span><i class="bt-dot bt-human"></i>Person moves <b>${hu}</b></span>${tm ? `<span><i class="bt-dot bt-team"></i>Team moves <b>${tm}</b></span>` : ""}`;
   const body = s.moves.length ? `<ol class="bt-list">${s.moves.map(m => moveLi(m, s)).join("")}</ol>` : `<p class="bt-empty">${esc(s.empty || "No agent work yet today. Agent commits, tasks and notes become moves.")}</p>`;
   return `<section class="bt-side"><h3 class="bt-who">${s.who}</h3><p class="bt-tot">${tot}</p>${body}</section>`;
