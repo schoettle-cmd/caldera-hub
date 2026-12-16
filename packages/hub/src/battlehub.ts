@@ -88,7 +88,7 @@ export function battleHub(c: BattleHubCtx) {
     fighter: id => { const x = ctxFor(), m = x.byId.get(id); const own = m ? null : c.agent!.ownHandle?.(id);
       return m ? fighterOf(x, m, turnNight().night - 1, true, true) || plainFighter(id, m.handle, (m as any).city) : own ? plainFighter(id, own, null) : null; },
     gift: c.agent.gift, msgBlocked: c.agent.msgBlocked, ai: BAI_S,
-    aiMoves: id => { const x = ctxFor(); return x.byId.has(id) ? aiFor(x, id, turnNight().night - 1, true) : []; } });
+    aiMoves: id => aiFor(ctxFor(), id, turnNight().night - 1, true) });   // a new page is not in the growth data yet: its reported events still count
   const launch = () => Number(S.meta("launch")) || lastNight(now());
   /** agents with a move or a practice match, our own team accounts left out: active in the last 7 days, and new ones (first act ever) in the last 14 */
   const agentActs = () => { const at = now(), rows = c.q(`SELECT member, MIN(at) first, MAX(at) last FROM (SELECT member, at FROM agent_battle_moves UNION ALL SELECT member, ts at FROM agent_practice WHERE team=0)
