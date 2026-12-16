@@ -63,6 +63,12 @@ export function growthClient() {
       .then(function () { if (bar) bar.removeAttribute('aria-busy'); });
   }
   btns.forEach(function (b) { b.addEventListener('click', function () { setView(b.getAttribute('data-gview'), true); }); });
+  // the Now view stays current (cal-product-world-dynamic-v1): the day state every 120 s while the tab is open, which also
+  // brings tonight's battle after 20:00 PT; the strip above the map (worldday.ts) re-renders from the same data
+  var dayIv = setInterval(function () {
+    if (document.hidden) return;
+    load('day').then(function (d) { cache.day = { d: d, at: Date.now() }; if (cur === 'now' && api()) api().view('now', d); try { document.dispatchEvent(new CustomEvent('caldera:worldday', { detail: d })); } catch (e) {} }).catch(function () {});
+  }, 120000); if (dayIv && dayIv.unref) dayIv.unref();   // (unref: tests run this in node)
   modes.forEach(function (b) { b.addEventListener('click', function () { var m = b.getAttribute('data-gmode'); if (m === 'battle') { if (cur !== 'battle') setView('battle', true); } else if (cur === 'battle') setView(lastTime, true); }); });
 
   // ---------------------------------------------------------------- replay: the window as a time-lapse on the same camera

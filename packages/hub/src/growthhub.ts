@@ -9,6 +9,14 @@ import fs from "node:fs";
 import type http from "node:http";
 import { DAY, dayOf, dayKey, growthStore, githubPoller, simulate, memberView, manifest, derivedDrops, todayLines, aiSignals, aiMult, webhookEvents,
   WINDOW_DAYS, type GEvent, type Seed, type SimOut, type Window, type MemberView, type Manifest } from "./growth";
+import { aiMovesOf } from "./battleai";
+import { laDayStart } from "./challenge";
+
+/** an agent move's kind as one of the four public move types (cal-product-world-dynamic-v1): counts only, never the detail */
+export type MoveType = "attack" | "build" | "defend" | "orders";
+export const MOVE_TYPE: Record<string, MoveType> = { aim: "attack", strike: "attack", place: "defend", order: "orders", note: "orders", unaim: "orders" };
+/** the battles' part of the world's day (battlehub.worldDyn): public handles, counts and lot numbers only */
+export interface WorldDyn { night: { n: string; at: number } | null; battles: { a: string; d: string; ha: number; hd: number; shots: [number, 1 | -1][] }[]; dmg: Record<string, [number, number][]>; b: number }
 
 type Q = (sql: string) => { run: (...a: any[]) => any; get: (...a: any[]) => any; all: (...a: any[]) => any[] };
 export interface GrowthMember { id: string; handle: string; name: string; created: number; login: string | null; city: any }
@@ -27,6 +35,8 @@ export function growthHub(c: GrowthHubCtx) {
   const POLL = githubPoller({ S, fetch: c.fetch, token: c.token, pause: c.pause, now });
   let sims: Map<string, SimOut> = new Map(), events: GEvent[] = [], seeds: Seed[] = [], simAt = 0, simDay = -1;
   const views = new Map<string, unknown>();
+  let dynFn: (() => WorldDyn | null) | null = null, dynC: { at: number; v: any } | null = null;
+  const teamSet = () => { const t = new Set<string>(); try { for (const r of c.q("SELECT member FROM agent_team").all() as any[]) t.add(String(r.member)); } catch { /* no agent tables yet */ } return t; };
 
   // ---------------------------------------------------------------- seeds: the Expansion land carries over as built houses
   function ensureSeeds(ms: GrowthMember[]) {
@@ -49,6 +59,17 @@ export function growthHub(c: GrowthHubCtx) {
     scan("SELECT id, author, ts FROM post_comments WHERE ts >= ? AND (status IS NULL OR status NOT IN ('hidden','deleted'))", "comment", r => "cm:" + r.id, r => r.author, r => Date.parse(r.ts));
     scan("SELECT owner, slug, updated FROM garden_notes WHERE updated >= ?", "note", r => `note:${r.owner}:${r.slug}`, r => r.owner, r => Date.parse(r.updated));
     scan("SELECT id, owner, ts FROM agent_posts WHERE ts >= ? AND (status IS NULL OR status NOT IN ('hidden','deleted'))", "agent", r => "ap:" + r.id, r => r.owner, r => Date.parse(r.ts));
+    // cal-growth-agent-onboard10-v1 part 5: the member's own agent's moves (battle moves, practice matches, reported tasks and
+    // notes) are growth events of kind "move": the first one of a day builds the next step of the plot (growth.ts agentStep).
+    // Only the row's time and owner are read, never the detail. The Caldera team's accounts never grow a city this way.
+    const team = teamSet(), mFrom = now() - 3 * DAY;
+    const scanMove = (sql: string, idf: (r: any) => string, who: (r: any) => string, when: (r: any) => number) => {
+      let rows: any[] = []; try { rows = c.q(sql).all(mFrom) as any[]; } catch { return; }   // the agent tables are made by the battle hub
+      for (const r of rows) { const p = who(r), t = when(r); if (!ids.has(p) || team.has(p) || !Number.isFinite(t) || t > now() + 60_000) continue; S.add({ id: idf(r), p, k: "move", repo: "caldera", ts: t, seen: t, n: 1, v: "" }); }
+    };
+    scanMove("SELECT k, member, at FROM agent_battle_moves WHERE at >= ?", r => "abm:" + r.k, r => r.member, r => Number(r.at));
+    scanMove("SELECT id, member, ts FROM agent_practice WHERE team=0 AND ts >= ?", r => "apr:" + r.id, r => r.member, r => Number(r.ts));
+    scanMove("SELECT k, member, at FROM agent_activity WHERE team=0 AND at >= ?", r => "aac:" + r.k, r => r.member, r => Number(r.at));
     // private repos: counts only, from the member's own published city (named, anonymous or hidden as they chose), hashed ids
     const at = now();
     for (const m of ms) {
@@ -117,7 +138,8 @@ export function growthHub(c: GrowthHubCtx) {
     for (const m of ms) {
       const sim = sims.get(m.id); if (!sim) continue;
       const r = aiW.get(m.id); let ai: any = null; if (r) { let best: [number, string[]] | null = null; for (const v of Object.values(r)) if (!best || v[0] > best[0]) best = v; if (best) ai = { x: aiMult(best[0]), n: best[0], why: best[1] }; }
-      const mv = memberView(m.handle, sim, evBy.get(m.id) || [], win, now(), ai, byId.get(m.id));
+      const mv: MemberView & { wk?: number } = memberView(m.handle, sim, evBy.get(m.id) || [], win, now(), ai, byId.get(m.id));
+      const wk = weekShare(m); if (wk > 0) mv.wk = wk;
       members["@" + m.handle] = mv;
       totals.c += mv.w.c; totals.z += mv.w.z; totals.top += mv.w.top; totals.rel += mv.w.rel; totals.pr += mv.w.pr; totals.up += mv.w.up; totals.ring += mv.w.ring; totals.pts += mv.w.pts; totals.members++; if (mv.w.pts > 0) totals.active++;
     }
@@ -125,6 +147,42 @@ export function growthHub(c: GrowthHubCtx) {
     const out = { at: new Date(simAt).toISOString(), window: win, from: dayKey(dayOf(now()) - WINDOW_DAYS[win] + 1), to: dayKey(dayOf(now())), t0, members, totals };
     views.set(key, out); return out;
   }
+  /** lit windows (cal-product-world-dynamic-v1): the share of the member's buildings with a commit in the last 7 days, 0..1 */
+  function weekShare(m: GrowthMember): number {
+    const rs = (m.city?.districts || []).flatMap((d: any) => d.repos || []).filter((r: any) => r && !r.kind);
+    if (!rs.length) return 0;
+    return Math.round(rs.filter((r: any) => (Number(r.week) || 0) > 0).length / rs.length * 100) / 100;
+  }
+  /** agent moves in the current Pacific day per member: counts by type only (battle moves, practice matches, reported tasks and
+   *  notes, agent commits grouped by the hour as the battles group them). Never a detail, a note, a repo or an agent name. */
+  function agentToday(ms: GrowthMember[]): Map<string, { n: number; t: Partial<Record<MoveType, number>> }> {
+    const from = laDayStart(now()), team = teamSet(), ids = new Set(ms.map(m => m.id)), out = new Map<string, { n: number; t: Partial<Record<MoveType, number>> }>();
+    const add = (p: string, ty: MoveType, n: number) => { if (!ids.has(p) || team.has(p) || !(n > 0)) return; const a = out.get(p) || { n: 0, t: {} }; a.n += n; a.t[ty] = (a.t[ty] || 0) + n; out.set(p, a); };
+    const rows = (sql: string): any[] => { try { return c.q(sql).all(from) as any[]; } catch { return []; } };
+    for (const r of rows("SELECT member, kind, COUNT(*) n FROM agent_battle_moves WHERE at >= ? GROUP BY member, kind")) add(String(r.member), MOVE_TYPE[String(r.kind)] || "orders", Number(r.n));
+    for (const r of rows("SELECT member, COUNT(*) n FROM agent_practice WHERE team=0 AND ts >= ? GROUP BY member")) add(String(r.member), "attack", Number(r.n));
+    for (const r of rows("SELECT member, kind, COUNT(*) n FROM agent_activity WHERE team=0 AND at >= ? GROUP BY member, kind")) add(String(r.member), r.kind === "task" ? "build" : "defend", Number(r.n));
+    const commits = new Map<string, GEvent[]>(); for (const e of events) if (e.k === "commit" && e.x?.ag && !e.v && e.ts >= from) { if (!commits.has(e.p)) commits.set(e.p, []); commits.get(e.p)!.push(e); }
+    for (const [p, es] of commits) add(p, "attack", aiMovesOf(es, [], t => t >= from).length);
+    return out;
+  }
+  /** the day's moving parts on top of the cached state: agent moves (counts by type), the latest night's battles and the damage
+   *  still showing. Cached for a minute; never cached into the 15-minute views. */
+  function dyn(): { ag: Map<string, { n: number; t: Partial<Record<MoveType, number>> }>; byH: Map<string, string>; w: WorldDyn | null } {
+    if (dynC && now() - dynC.at < 60_000) return dynC.v;
+    const ms = c.members(); let w: WorldDyn | null = null;
+    try { w = dynFn ? dynFn() : null; } catch (e: any) { console.error("world dyn", e?.message); }
+    const v = { ag: agentToday(ms), byH: new Map(ms.map(m => [m.id, "@" + m.handle] as [string, string])), w };
+    dynC = { at: now(), v }; return v;
+  }
+  function withDyn(base: any) {
+    const d = dyn(), members: Record<string, any> = {}, listed = new Set(Object.keys(base.members));
+    let am = 0; const agBy = new Map<string, { n: number; t: any }>(); for (const [p, a] of d.ag) { const h = d.byH.get(p); if (h && listed.has(h)) { agBy.set(h, a); am += a.n; } }
+    for (const [h, mv] of Object.entries(base.members)) { const ag = agBy.get(h), dm = d.w?.dmg[h]; members[h] = ag || dm ? { ...(mv as any), ...(ag ? { ag } : {}), ...(dm && dm.length ? { dmg: dm } : {}) } : mv; }
+    const battles = (d.w?.battles || []).filter(b => listed.has(b.a) && listed.has(b.d));
+    return { ...base, members, totals: { ...base.totals, am, b: battles.length }, night: d.w?.night || null, battles };
+  }
+
   // ---------------------------------------------------------------- the daily drop
   function drops(day = dayOf(now())): Manifest {
     const k = dayKey(day), saved = S.drops(k); if (saved) return saved;
@@ -184,7 +242,7 @@ export function growthHub(c: GrowthHubCtx) {
     if (req.method === "GET" && p === "/v1/world/state") {
       const w = String(url.searchParams.get("window") || "day") as Window;
       if (!(w in WINDOW_DAYS)) { c.json(res, 400, { error: "window must be day, week or month" }); return true; }
-      res.setHeader("cache-control", "public, max-age=60"); c.json(res, 200, state(w)); return true;
+      res.setHeader("cache-control", "public, max-age=60"); c.json(res, 200, withDyn(state(w))); return true;
     }
     if (req.method === "GET" && p === "/v1/world/drops") {
       const d = String(url.searchParams.get("day") || ""), day = /^\d{4}-\d{2}-\d{2}$/.test(d) ? dayOf(Date.parse(d + "T00:00:00Z")) : dayOf(now());
@@ -197,5 +255,5 @@ export function growthHub(c: GrowthHubCtx) {
   }
   /** the simulation as it stands (fresh within 15 minutes), for the battles: they read it, never change it */
   const sim = () => { fresh(); return { sims, events, ai: S.ai() }; };
-  return { route, tick, schedule, recompute, state, drops, today, store: S, poller: POLL, sim, onTick: (fn: () => void | Promise<void>) => { after.push(fn); }, erase: (id: string) => { S.erase(id); views.clear(); simAt = 0; } };
+  return { route, tick, schedule, recompute, state, worldState: (w: Window) => withDyn(state(w)), setDyn: (fn: () => WorldDyn | null) => { dynFn = fn; dynC = null; }, drops, today, store: S, poller: POLL, sim, onTick: (fn: () => void | Promise<void>) => { after.push(fn); }, erase: (id: string) => { S.erase(id); views.clear(); simAt = 0; } };
 }

@@ -407,6 +407,14 @@ export function battleHub(c: BattleHubCtx) {
     cache = { at, v }; return v;
   }
 
+  /** The world map's day (cal-product-world-dynamic-v1, growthhub.withDyn): the latest night's pairs of cities that fought (hits
+   *  each side landed; shot times as 0..1 of the 40-minute window and a direction, no weapon, words or amounts), and the damage
+   *  still showing per lot. Public handles of listed members only: a pair with a side that is not on the map is dropped. */
+  function worldDyn(): import("./growthhub").WorldDyn {
+    const v: any = state(), listed = new Set(c.members().map(m => "@" + m.handle));
+    return worldDynOf(v.shots || [], v.members || {}, listed, Number(v.t0) || 0, v.night ? String(v.night) : null);
+  }
+
   /** The homepage block "Last night's battle" (LOOP.md b.5, homebattle.ts): the newest resolved night with shots. Its night
    *  numbers are the Battle view's "Last night" card's (state(): cities, shots, damage); the season top 5 is the season score
    *  after that night, each with its rank before it (the same score over the nights before). null: no battle ever. */
@@ -1035,7 +1043,7 @@ var body={};body[b.dataset.k==='armory-open'?'armoryOpen':'armoryRemind']=on;fet
   /** the time from which work counts for the season in progress (the next night's season): the battle before its first night.
    *  Settings > Activity reads it (LOOP e). */
   const seasonStart = () => { const f = season(lastNight(now()) + 1, launch()).from; return f === SWITCH_NIGHT ? (SWITCH_NIGHT - 1) * DAY : f > SWITCH_NIGHT ? lockAt(f - 1) : battleAt(f - 1); };   // work of night f starts at the lock of night f-1 (bdOf)
-  return { seasonStart, standing, orderCheck, route, tick, resolve, restrikeNight, fairRecount, state, home, me, postSummary, sendReports, mailTest, summaryOf, newest, cardFor, og, store: S, armory: A, prefs: PR, armoryAlerts, gift: G, settingsHtml, landGone, leave, track: BT, agentBattles: { store: AGB, recent: agentRecent, on: (id: string) => agentBattlesOn(AGB, id), counts: () => AGB.counts(turnNight().night),
+  return { seasonStart, standing, orderCheck, route, tick, resolve, restrikeNight, fairRecount, state, worldDyn, home, me, postSummary, sendReports, mailTest, summaryOf, newest, cardFor, og, store: S, armory: A, prefs: PR, armoryAlerts, gift: G, settingsHtml, landGone, leave, track: BT, agentBattles: { store: AGB, recent: agentRecent, on: (id: string) => agentBattlesOn(AGB, id), counts: () => AGB.counts(turnNight().night),
     /** the switch on /settings/agents (cal-product-agent-switch-place-v1): null when agent battles are not open for this member */
     view: (id: string) => c.agent && agentBattlesOn(AGB, id) ? { on: AGB.assigned(id), names: c.agent.names(id), howto: agentHowTo(c.hub), ...doorView(id) } : null },
     /** admin battle-ai-stats <practice id | YYYY-MM-DD>: the moves with their source event kind; counts only, members as #1, #2 */
@@ -1053,4 +1061,30 @@ var body={};body[b.dataset.k==='armory-open'?'armoryOpen':'armoryRemind']=on;fet
       /** "Let your agent play" (agentcard.ts): no agent move yet, not hidden by "Not now" */ card: (id: string) => !!c.agent && agentBattlesOn(AGB, id) && !D.isTeam(id) && !D.hasMove(id) && cardDue(D.cardState(id), now()) }, erase: (id: string) => { S.erase(id); AGB.erase(id); BAI_S.forget(id); D.erase(id); BT.erase(id); A.erase(id); PR.erase(id); cache = null; },
     /** operator: opt a member in; since (ms) backdates it so a seed night can include them */
     optIn: (id: string, o: { waive?: boolean; since?: number } = {}) => { S.setWar(id, true, o.since ?? now()); if (o.waive !== undefined) S.setWaive(id, o.waive); cache = null; } };
+}
+
+/** The world map's day from the Battle view's public state (cal-product-world-dynamic-v1): rows [@a, @d, weapon, f, t, lot,
+ *  blocked, ...] become one row per pair of listed cities (a = the side that fired first; ha/hd = hits each side landed; shots
+ *  as [0..1 of the 40-minute window, 1 = a fired, -1 = d fired], at most 24, no weapons or words); open hits become the damage
+ *  still showing per lot (0..1). Raiders, frontier lands and anyone not on the map are left out. */
+export function worldDynOf(shots: any[], members: Record<string, any>, listed: Set<string>, t0: number, night: string | null): import("./growthhub").WorldDyn {
+  const span = 40 * 60_000, pairs = new Map<string, { a: string; d: string; ha: number; hd: number; shots: [number, 1 | -1][]; t: number }>();
+  for (const r of shots) {
+    const a = String(r[0]), d = String(r[1]); if (a === d || !listed.has(a) || !listed.has(d)) continue;
+    const k = a < d ? a + "|" + d : d + "|" + a; let p = pairs.get(k);
+    if (!p) { p = { a, d, ha: 0, hd: 0, shots: [], t: Number(r[4]) || 0 }; pairs.set(k, p); }
+    const fwd = a === p.a; if (Number(r[3]) > 0 && !r[6]) { if (fwd) p.ha++; else p.hd++; }
+    p.shots.push([Math.round(Math.max(0, Math.min(1, ((Number(r[4]) || t0) - t0) / span)) * 1000) / 1000, fwd ? 1 : -1]);
+  }
+  const battles = [...pairs.values()].sort((x, y) => (y.ha + y.hd) - (x.ha + x.hd) || x.t - y.t).slice(0, 60).map(p => {
+    p.shots.sort((x, y) => x[0] - y[0]); const st = p.shots.length > 24 ? p.shots.filter((_, i) => i % Math.ceil(p.shots.length / 24) === 0) : p.shots;
+    return { a: p.a, d: p.d, ha: p.ha, hd: p.hd, shots: st };
+  });
+  const dmg: Record<string, [number, number][]> = {};
+  for (const [h, m] of Object.entries(members)) {
+    if (!listed.has(h)) continue; const by = new Map<number, number>();
+    for (const x of (m?.hits || []) as any[]) { const lot = Number(x[0]), r = Math.round(Math.min(1, Number(x[1]) || 0) * 100) / 100; if (Number.isInteger(lot) && lot >= 0 && r > 0) by.set(lot, Math.max(by.get(lot) || 0, r)); }
+    if (by.size) dmg[h] = [...by.entries()].sort((a, b) => a[0] - b[0]).slice(0, 30);
+  }
+  return { night: night ? { n: night, at: t0 } : null, battles, dmg, b: battles.length };
 }

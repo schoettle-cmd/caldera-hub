@@ -25,9 +25,9 @@ export const RULES = {
   stageCost: 25, ringStep: 1.1, upgradeX: 2, dayCap: 60, commitCap: 40, repoSoft: 40, repoSoftW: 0.2,
   starCap: 20, issueCap: 5, calderaCap: 10, vaultCap: 10, bankDays: 14, bankDecay: 0.9, zoneAt: 0.6, neighbour: 1.05,
   privateW: 0.7, maxSide: 16, stormAt: 50, minSide: 2,
-  pts: { commit: 1, private: 1, pr: 6, pr_self: 2, release: 15, ci_green: 2, star: 0.5, newcontrib: 10, issue: 2, post: 3, comment: 1, note: 2, agent: 1, vault: 0.5, newrepo: 0, ci_red: 0 } as Record<string, number>,
+  pts: { commit: 1, private: 1, pr: 6, pr_self: 2, release: 15, ci_green: 2, star: 0.5, newcontrib: 10, issue: 2, post: 3, comment: 1, note: 2, agent: 1, move: 1, vault: 0.5, newrepo: 0, ci_red: 0 } as Record<string, number>,
 };
-export type Kind = "commit" | "private" | "pr" | "release" | "ci_green" | "ci_red" | "star" | "newcontrib" | "issue" | "post" | "comment" | "note" | "agent" | "vault" | "newrepo";
+export type Kind = "commit" | "private" | "pr" | "release" | "ci_green" | "ci_red" | "star" | "newcontrib" | "issue" | "post" | "comment" | "note" | "agent" | "move" | "vault" | "newrepo";
 const GITHUB_KINDS = new Set(["commit", "pr", "release", "ci_green", "star", "newcontrib", "issue"]);
 
 /** a commit today counts 1.0, a week old 0.7, a month old 0.3, older than 90 days 0 (linear in between) */
@@ -208,13 +208,26 @@ function nextBuy(m: MState): { i: number; cost: number; to: number; up?: 1 } | {
   if (m.side < RULES.maxSide) return { ring: 1, cost: 0 };
   return null;
 }
+function apply(m: MState, b: { i: number; to: number; up?: 1 }, t: number, st: DayStat) {
+  const was = m.lots[b.i]!; m.lots[b.i] = b.to; m.log.push([t, b.i, b.to]);
+  if (b.up) { st.up++; m.upNext = false; } else { if (was === 0) st.z++; if (b.to === 4) { st.top++; m.upNext = true; } }
+}
 function spend(m: MState, t: number, st: DayStat) {
   for (let guard = 0; guard < 400; guard++) {
     const b = nextBuy(m); if (!b) return;
     if ("ring" in b) { m.side++; while (m.lots.length < m.side * m.side) m.lots.push(0); m.log.push([t, -1, m.side]); st.ring++; continue; }
     if (bankSum(m) + 1e-9 < b.cost) return;
-    pay(m, b.cost); const was = m.lots[b.i]!; m.lots[b.i] = b.to; m.log.push([t, b.i, b.to]);
-    if (b.up) { st.up++; m.upNext = false; } else { if (was === 0) st.z++; if (b.to === 4) { st.top++; m.upNext = true; } }
+    pay(m, b.cost); apply(m, b, t, st);
+  }
+}
+/** cal-growth-agent-onboard10-v1 part 5: the member's agent made its first move of the day (a battle move, a practice match,
+ *  a reported task or note). That move builds: the next step of the plot (the same order and tier rules as bought steps), free.
+ *  One per member per day, and only from a real move row. */
+function agentStep(m: MState, t: number, st: DayStat) {
+  for (let guard = 0; guard < 3; guard++) {
+    const b = nextBuy(m); if (!b) return;
+    if ("ring" in b) { m.side++; while (m.lots.length < m.side * m.side) m.lots.push(0); m.log.push([t, -1, m.side]); st.ring++; continue; }
+    apply(m, b, t, st); return;
   }
 }
 const count = (days: number[], from: number, to: number) => { let n = 0; for (const d of days) if (d >= from && d <= to) n++; return n; };
@@ -250,7 +263,7 @@ export function simulate(seeds: Seed[], events: GEvent[], today: number, ctx: Si
       const nb = (ctx.neighbours?.get(s.p) || []).some(o => prevThriving.get(o)) ? RULES.neighbour : 1;
       const st: DayStat = { d, pts: 0, c: 0, pr: 0, rel: 0, st: 0, z: 0, top: 0, up: 0, ring: 0, ai: 0, nc: 0 };
       const list = byP.get(s.p) || []; let k = cursor.get(s.p) || 0;
-      const perRepo = new Map<string, number>(); let commitU = 0, stars = 0, issues = 0, cald = 0, vault = 0, dayPts = 0, active = false;
+      const perRepo = new Map<string, number>(); let commitU = 0, stars = 0, issues = 0, cald = 0, vault = 0, dayPts = 0, active = false, moved = false;
       const ai = ctx.ai?.get(s.p);
       while (k < list.length && dayOf(list[k]!.seen) <= d) {
         const e = list[k++]!;
@@ -267,10 +280,11 @@ export function simulate(seeds: Seed[], events: GEvent[], today: number, ctx: Si
           case "pr": base = e.x?.self ? RULES.pts.pr_self : RULES.pts.pr; break;
           case "star": { const u = Math.min(units || 1, Math.max(0, RULES.starCap - stars)); stars += u; base = u * RULES.pts.star; break; }
           case "issue": if (issues < RULES.issueCap) { issues++; base = RULES.pts.issue; } break;
-          case "post": case "comment": case "note": case "agent": { const b = Math.min(RULES.pts[e.k] || 0, Math.max(0, RULES.calderaCap - cald)); cald += b; base = b; break; }
+          case "post": case "comment": case "note": case "agent": case "move": { const b = Math.min(RULES.pts[e.k] || 0, Math.max(0, RULES.calderaCap - cald)); cald += b; base = b; break; }
           case "vault": { const u = Math.min(units || 1, Math.max(0, RULES.vaultCap - vault)); vault += u; base = u * RULES.pts.vault; break; }
           default: base = (RULES.pts[e.k] || 0) * (units || 1);
         }
+        if (e.k === "move" && !moved) { moved = true; agentStep(m, e.seen, st); }
         if (base <= 0) continue;
         if (!active) { active = true; m.streak = m.lastActive === d - 1 ? m.streak + 1 : m.lastActive === d ? m.streak : 1; m.lastActive = d; if (m.first === null) m.first = d; }
         const aiN = GITHUB_KINDS.has(e.k) && ai ? (ai.get(e.repo.toLowerCase()) || 0) : 0;
@@ -430,7 +444,7 @@ export function growthStore(q: Q) {
       const stats = new Map(sim.stats.map(s => [s.d, s] as [number, DayStat]));
       for (const [d, s] of sim.snaps) if (d >= fromDay) q("INSERT OR REPLACE INTO growth_snap VALUES (?,?,?,?,?,?)").run(p, d, s.side, s.lots, JSON.stringify({ ...stats.get(d), bank: s.bank, streak: s.streak, tier: s.tier, idle: s.idle }), JSON.stringify(logs.get(d) || []));
     },
-    prune: (beforeDay: number) => { q("DELETE FROM growth_snap WHERE day < ?").run(beforeDay); q("DELETE FROM growth_events WHERE seen < ? AND kind IN ('post','comment','note','agent','private')").run(beforeDay * DAY); },
+    prune: (beforeDay: number) => { q("DELETE FROM growth_snap WHERE day < ?").run(beforeDay); q("DELETE FROM growth_events WHERE seen < ? AND kind IN ('post','comment','note','agent','move','private')").run(beforeDay * DAY); },
     drops: (day: string): Manifest | null => { const r = q("SELECT json FROM growth_drops WHERE day=?").get(day) as any; try { return r ? JSON.parse(r.json) : null; } catch { return null; } },
     saveDrops: (m: Manifest) => q("INSERT OR REPLACE INTO growth_drops VALUES (?,?,?)").run(m.day, JSON.stringify(m), Date.now()),
     /** the farm judge's rows: one member's commits on one repo in [from, to) by commit time */
