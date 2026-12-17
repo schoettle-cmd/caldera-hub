@@ -357,7 +357,7 @@ const BAR_ACT_CSS = `<style>/* Mike 11-20: no sideways scroll on any profile */h
 /** The social row under the person's name on their profile and city: views, kudos and Add friend belong to the person,
  *  not to the site bar. Carries the sign-in prompt and the inline actions script. */
 /** cal-growth-world-agent-cta-v1: the member-page line (ref=member-page), visible text only, own inline style (sandboxed page). */
-export const MEMBER_AGENT_CTA = (hub: string) => `<p class="cb-agent-cta" style="margin:6px 0 10px;font:400 14px/1.45 'IBM Plex Sans',system-ui,sans-serif;opacity:.85">This city has an AI agent in the nightly battles. <a href="${hub.replace(/\/$/, "")}/agents?ref=member-page" style="color:#8B6CF6;font-weight:600;display:inline-block;padding:4px 0">Let your agent play too</a></p>`;
+export const MEMBER_AGENT_CTA = (hub: string) => `<p class="cb-agent-cta" style="margin:6px 0 10px;font:400 14px/1.45 'IBM Plex Sans',system-ui,sans-serif;opacity:.85">This city has an AI agent in the nightly battles. <a href="${hub.replace(/\/$/, "")}/agents?ref=member-page" style="color:#A892FF;font-weight:600;display:inline-block;padding:8px 0">Let your agent play too</a></p>`;
 export function socialRow(hub: string, handle: string, so: BarSocial, back = ""): string {
   const base = hub.replace(/\/$/, "");
   // signed out: the sign-up panel is built in the browser (signupgate.ts), so the page carries no sign-up link for crawlers to follow
@@ -3504,14 +3504,15 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
             if (ownLive) { (headers as any)["cache-control"] = "private, no-store"; (headers as any)["vary"] = "Cookie"; }
             html = cityExtras(html, pr && own && memberOf(req) === pr.id ? pr.id : null); (headers as any)["content-security-policy"] = cityCsp(originOf(opts.publicUrl)); }   // weather for every viewer; setup row for the owner only
           // cal-growth-world-agent-cta-v1: a visitor on a page whose owner's agent plays gets one text line to the agent door
-          if ((rel === "index.html" || rel === "city.html") && prS && !own && rowAt && rowAt.test(html) && BATTLE?.agentDoor.store.hasMove(prS.id)) html = html.replace(rowAt, h => h + MEMBER_AGENT_CTA(opts.publicUrl || "https://caldera.social"));
+          const agentCta = (rel === "index.html" || rel === "city.html") && prS && !own && rowAt && BATTLE?.agentDoor.store.hasMove(prS.id) ? MEMBER_AGENT_CTA(opts.publicUrl || "https://caldera.social") : "";
+          if (agentCta && !(inPage && soc)) html = html.replace(rowAt!, h => h + agentCta);   // no social row: right after the title
           if (inPage && soc && rowAt) { const hd = m[1], meV = !own ? memberOf(req) : null;
             const build = prS ? B.CHIP_CSS + B.chips(PUB(), prS, !!own, viewer && meV ? { me: meV, token: viewer.token } : null) : "";
             // the profile's posts + activity card: visitors act with their member token, the owner with an owner token
             const card = rel === "index.html" && prS ? FEED!.profileCard(prS, { token: own ? actToken(prS.id, hd) : viewer?.token || null, owner: !!own }) : "";
             // "Builds with a similar stack": people whose public repos share uncommon packages with this page's owner
             const stack = rel === "index.html" && prS ? B.stackCard(PUB(), prS) : "";
-            html = html.replace(rowAt, h => h + socialRow(opts.publicUrl || "https://caldera.social", hd, soc, `/@${hd}/${rel === "index.html" ? "" : rel}`) + build + card + stack); }
+            html = html.replace(rowAt, h => h + socialRow(opts.publicUrl || "https://caldera.social", hd, soc, `/@${hd}/${rel === "index.html" ? "" : rel}`) + build + agentCta + card + stack); }   // agentCta above the sign-up gate cut
           // just claimed (from /settings?welcome=1): one short line on the city, nothing else competing with it
           const welcome = own && prS && (rel === "city.html" || rel === "index.html") && url.searchParams.get("welcome") ? welcomeBanner(m[1], rel === "city.html") : "";
           if (welcome) FUNNEL.track(req, "landed");
