@@ -664,13 +664,13 @@ export function battleClient() {
     if ((b = t.closest('[data-pop]'))) { var pk = b.getAttribute('data-pop'); if (popKind === pk) popClose(true); else popOpen(pk, b); return; }
     if ((b = t.closest('[data-ball]'))) { e.preventDefault(); setTab('shots', false, true); var tb = q('[data-tab="shots"]'); if (tb) { try { tb.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); } catch (e2) {} try { tb.focus({ preventScroll: true }); } catch (e2) {} } return; }
     if ((b = t.closest('.b-share'))) {
-      var u = location.origin + '/world?view=battle&replay=1', lb = b.querySelector('span') || b, done = function () { lb.textContent = 'Copied'; setTimeout(function () { lb.textContent = 'Copy link'; }, 2000); };
+      var u = location.origin + '/world?view=battle&replay=1' + (me && me.ref ? '&' + me.ref : ''), lb = b.querySelector('span') || b, done = function () { lb.textContent = 'Copied'; setTimeout(function () { lb.textContent = 'Copy link'; }, 2000); };
       try { navigator.clipboard.writeText(u).then(done, function () { prompt('Link to last night', u); }); } catch (e3) { prompt('Link to last night', u); } return; }
     if ((b = t.closest('[data-tab]'))) { setTab(b.getAttribute('data-tab'), false, true); return; }
     if ((b = t.closest('[data-more]'))) { more[b.getAttribute('data-more')] = true; lists(); return; }
     if ((b = t.closest('[data-rps]'))) { var ri = +b.getAttribute('data-rps'); if (rpNow() === ri) { rpToMap(); return; } rpStart([ri], b); return; }
     if ((b = t.closest('[data-rpall]'))) { var ro = rpOrder(); if (ro.length) rpStart(ro, b); return; }
-    if ((b = t.closest('[data-rplink]'))) { var lu = location.origin + '/world?view=battle&replay=1' + (data.night ? '&night=' + encodeURIComponent(data.night) : '') + '&shot=' + b.getAttribute('data-rplink'), ll = b.querySelector('span') || b,
+    if ((b = t.closest('[data-rplink]'))) { var lu = location.origin + '/world?view=battle&replay=1' + (data.night ? '&night=' + encodeURIComponent(data.night) : '') + '&shot=' + b.getAttribute('data-rplink') + (me && me.ref ? '&' + me.ref : ''), ll = b.querySelector('span') || b,
         lok = function () { ll.textContent = 'Link copied'; b.classList.add('ok'); setTimeout(function () { ll.textContent = 'Copy link to this hit'; b.classList.remove('ok'); }, 2000); };
       try { navigator.clipboard.writeText(lu).then(lok, function () { prompt('Link to this hit', lu); }); } catch (e5) { prompt('Link to this hit', lu); } return; }
     if ((b = t.closest('[data-shot]'))) { var i = +b.getAttribute('data-shot'); openShot = openShot === i ? -1 : i; lists(); var nb = q('[data-shot="' + i + '"]'); if (nb) try { nb.focus({ preventScroll: true }); } catch (e4) {} return; }

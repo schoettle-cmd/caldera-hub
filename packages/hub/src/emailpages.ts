@@ -130,7 +130,7 @@ export interface EmailCtx {
   /** remember the confirmed address so message alerts and the daily summary can reach them */
   rememberEmail: (owner: string, email: string) => void;
   /** count a sign-up funnel step (funnel.ts) */
-  track?: (req: http.IncomingMessage, step: "confirm-open" | "form-submit" | "email-created" | "google-signin" | "gh-return" | "ghe-open" | "ghe-sent" | "typed-form" | "typed-sent" | "typed-bot" | "connect_source_card_shown" | "connect_source_card_click" | "google_start" | "google_return" | "door-email" | "door-designer" | "door-business", detail?: string) => void;
+  track?: (req: http.IncomingMessage, step: "confirm-open" | "form-submit" | "email-created" | "google-signin" | "gh-return" | "ghe-open" | "ghe-sent" | "typed-form" | "typed-sent" | "typed-bot" | "connect_source_card_shown" | "connect_source_card_click" | "google_start" | "google_return" | "door-email" | "door-designer" | "door-business", detail?: string, owner?: string) => void;
   /** delete the member and everything tied to them (the hub's own erase) */
   eraseProfile: (id: string) => void;
   onPublished?: (id: string, created: boolean) => void;
@@ -354,7 +354,7 @@ ${(o => o ? `${SETTINGS_CSS}<div class="conn" id="connections">${fleetSettingsRo
       try { publish(acct); } catch (e: any) { c.page(res, 500, "Not yet", `${STYLE}<main class="ep"><h1>We couldn't publish your page</h1><p class="mut">${esc(e.message)}</p><p><a class="btn" href="/start">Try again</a></p></main>`); return true; }
       c.onPublished?.(acct.profile_id, created);
       c.flows?.ok(req, opts.keepPage ? "google" : "email", acct.profile_id, created);
-      if (created) c.track?.(req, "email-created", opts.keepPage ? "google" + (pr.ghPublic ? "-gh" : pr.kind ? "-" + pr.kind : "") : pr.kind || (pr.ghPublic ? "gh" : inv ? "invite" : ""));
+      if (created) c.track?.(req, "email-created", opts.keepPage ? "google" + (pr.ghPublic ? "-gh" : pr.kind ? "-" + pr.kind : "") : pr.kind || (pr.ghPublic ? "gh" : inv ? "invite" : ""), acct.profile_id);
       if (created && opts.keepPage) q("UPDATE email_accounts SET nudge_off=1 WHERE profile_id=?").run(acct.profile_id);   // never asked for the weekly email; Settings can turn it on
       // joined from someone's invite (e.g. their Message button): credit them, and the new member follows them
       if (created && inv && inv !== acct.handle) try {

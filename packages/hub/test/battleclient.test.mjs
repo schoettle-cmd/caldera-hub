@@ -397,3 +397,13 @@ test("replay end join (11-27, caldera-replay-end-join): signed-out viewers get '
   const jsrc = (await import("node:fs")).readFileSync(new URL("../src/join.ts", import.meta.url), "utf8");
   assert.ok(jsrc.includes('"replay_end"') && jsrc.includes("cal_tp=([a-z0-9_-]+)"), "the touchpoint is counted and its cookie keeps the underscore");
 });
+
+test("cal-growth-share-ref-fix-v1: both battle Copy link buttons add the member's ref; signed out, the link stays plain", () => {
+  const js = M.BATTLE_CLIENT_JS;
+  const expr = [...js.matchAll(/location\.origin \+ (["'])\/world\?view=battle&replay=1\1([^;]*?), l[bl] = /g)].map(m => `location.origin + "/world?view=battle&replay=1"${m[2]}`);
+  assert.equal(expr.length, 2);
+  const run = (e, me) => new Function("location", "me", "data", "b", "return " + e)({ origin: "https://caldera.social" }, me, { night: "2026-12-16" }, { getAttribute: () => "3" });
+  const me = { h: "@ana", ref: "ref=0123456789ab" }, W = "https://caldera.social/world?view=battle&replay=1";
+  assert.deepEqual(expr.map(e => run(e, me)), [W + "&ref=0123456789ab", W + "&night=2026-12-16&shot=3&ref=0123456789ab"]);
+  assert.deepEqual(expr.map(e => run(e, null)), [W, W + "&night=2026-12-16&shot=3"]);
+});

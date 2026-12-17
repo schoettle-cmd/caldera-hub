@@ -328,13 +328,14 @@ function manual(){inp.value=u;inp.hidden=false;inp.focus();inp.select();ok.textC
 if(navigator.share&&mo){mo.hidden=false;mo.addEventListener('click',function(){beacon('sheet');try{navigator.share({title:'My city on Caldera',text:${JSON.stringify(SHARE_CITY_X)},url:u}).catch(function(){})}catch(x){}})}})})();`;
 const SHARE_JS = `(function(){function go(){document.querySelectorAll('.cb-shb').forEach(function(b){if(b.dataset.wired)return;b.dataset.wired='1';var pop=b.parentNode.querySelector('.cb-shp'),u=b.getAttribute('data-url'),nm=b.getAttribute('data-nm'),e=encodeURIComponent,t='Check out '+nm+' on Caldera';
 function close(){pop.hidden=true;b.setAttribute('aria-expanded','false')}
-function item(label,href,fn){var a=document.createElement(href?'a':'button');a.textContent=label;a.setAttribute('role','menuitem');if(href){a.href=href;a.target='_blank';a.rel='noopener noreferrer';a.addEventListener('click',close)}else{a.type='button';a.addEventListener('click',fn)}pop.appendChild(a);return a}
+function tap(n){try{new Image().src=new URL(u).origin+'/go/share-menu?n='+n}catch(x){}}
+function item(n,label,href,fn){var a=document.createElement(href?'a':'button');a.textContent=label;a.setAttribute('role','menuitem');if(href){a.href=href;a.target='_blank';a.rel='noopener noreferrer';a.addEventListener('click',close)}else{a.type='button';a.addEventListener('click',fn)}a.addEventListener('click',function(){tap(n)});pop.appendChild(a);return a}
 function build(){pop.textContent='';
-var cp=item('Copy link',null,function(){function ok(){cp.textContent='Link copied';setTimeout(close,900)}function manual(){var f=pop.querySelector('input')||document.createElement('input');f.readOnly=true;f.value=u;f.setAttribute('aria-label','Profile link');if(!f.parentNode)pop.insertBefore(f,pop.firstChild);f.focus();f.select();cp.textContent='Press copy on the selected link'}
+var cp=item('copy','Copy link',null,function(){function ok(){cp.textContent='Link copied';setTimeout(close,900)}function manual(){var f=pop.querySelector('input')||document.createElement('input');f.readOnly=true;f.value=u;f.setAttribute('aria-label','Profile link');if(!f.parentNode)pop.insertBefore(f,pop.firstChild);f.focus();f.select();cp.textContent='Press copy on the selected link'}
 try{navigator.clipboard.writeText(u).then(ok,manual)}catch(x){manual()}});
-if(navigator.share)item('Share...',null,function(){try{navigator.share({title:nm+' on Caldera',text:t,url:u}).catch(function(){})}catch(x){}close()});
-item('Text message','sms:?&body='+e(t+': '+u));item('Email','mailto:?subject='+e(t)+'&body='+e(t+':\\n\\n'+u));item('WhatsApp','https://wa.me/?text='+e(t+': '+u));
-item('Post on X','https://twitter.com/intent/tweet?text='+e(t)+'&url='+e(u));item('Share on LinkedIn','https://www.linkedin.com/sharing/share-offsite/?url='+e(u))}
+if(navigator.share)item('sheet','Share...',null,function(){try{navigator.share({title:nm+' on Caldera',text:t,url:u}).catch(function(){})}catch(x){}close()});
+item('sms','Text message','sms:?&body='+e(t+': '+u));item('email','Email','mailto:?subject='+e(t)+'&body='+e(t+':\\n\\n'+u));item('whatsapp','WhatsApp','https://wa.me/?text='+e(t+': '+u));
+item('x','Post on X','https://twitter.com/intent/tweet?text='+e(t)+'&url='+e(u));item('linkedin','Share on LinkedIn','https://www.linkedin.com/sharing/share-offsite/?url='+e(u))}
 b.addEventListener('click',function(ev){ev.stopPropagation();if(!pop.hidden)return close();build();pop.style.left='0';pop.style.right='auto';pop.hidden=false;var rc=pop.getBoundingClientRect();if(rc.right>innerWidth-8){pop.style.left='auto';pop.style.right='0';rc=pop.getBoundingClientRect();if(rc.left<8){pop.style.right='auto';pop.style.left=(8-b.getBoundingClientRect().left)+'px'}}b.setAttribute('aria-expanded','true');var f=pop.querySelector('button,a');if(f)f.focus()});
 document.addEventListener('click',function(ev){if(!pop.hidden&&!b.parentNode.contains(ev.target))close()});document.addEventListener('keydown',function(ev){if(ev.key==='Escape'&&!pop.hidden){close();b.focus()}})})}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',go);else go()})();`;
@@ -613,6 +614,7 @@ export function createHub(opts: HubOptions) {
     const inv = byHandle(h); if (!inv || inv.id === invitee || modOf(inv.handle, inv.id)) return null;
     if (q("SELECT 1 FROM referrals WHERE invitee=?").get(invitee)) return null;
     q("INSERT INTO referrals VALUES (?,?,?,?)").run(invitee, inv.id, now(), via.slice(0, 20));
+    REFS.referred(invitee);
     const who = profile(invitee)?.handle;
     q("INSERT INTO ledger VALUES (?,?,?,?,?)").run(inv.id, INVITE_REWARD, `invited ${who ? "@" + who : "a friend"}`, invitee, now());
     // invited_signup (daily feature caldera-share-city-card): one row per new member, detail = the way in
@@ -2119,7 +2121,7 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
   const AUTH_OF: Record<string, "auth_start" | "auth_ok" | "auth_fail"> = { click: "auth_start", signin: "auth_ok", created: "auth_ok", fail: "auth_fail" };   // click-ext (scripts, crawlers, other sites) is not a start
   const GH = github({ battleSettings: id => { try { return BATTLE?.settingsHtml(id) || ""; } catch { return ""; } }, emailPrefs: id => { try { return NOTIF?.panel(id) || ""; } catch { return ""; } }, 
     // Settings > Activity (LOOP e): the season in progress (battle.ts season(); 42 days back when the battles are off)
-    activity: GROWTH ? (id => GROWTH.store.activity(id, BATTLE ? BATTLE.seasonStart() : Date.now() - WAR.seasonDays * DAY)) : undefined, firstValue: (o) => FLOWS.firstValue(o), listings: () => LISTINGS, track: (req, step, detail, owner) => { FUNNEL.track(req, step, detail); if (step === "created") { REFS.signup(req); JOIN?.signup(req); heroCreated(req); ghBtnCreated(req); }
+    activity: GROWTH ? (id => GROWTH.store.activity(id, BATTLE ? BATTLE.seasonStart() : Date.now() - WAR.seasonDays * DAY)) : undefined, firstValue: (o) => FLOWS.firstValue(o), listings: () => LISTINGS, track: (req, step, detail, owner) => { FUNNEL.track(req, step, detail); if (step === "created") { REFS.signup(req, owner); JOIN?.signup(req); heroCreated(req); ghBtnCreated(req); }
     if (step === "click") { let u: URL | undefined; try { u = new URL(req.url || "/", "http://x"); } catch { /* none */ } FLOWS.start(req, "github", doorOf(req, u)); } else if (step === "fail") FLOWS.fail(req, "github"); else if (step === "signin" || step === "created") { FLOWS.ok(req, "github", owner, step === "created"); if (step === "created") FLOWS.firstValue(owner); }
     const a = AUTH_OF[step]; if (a) FUNNEL.track(req, a, step === "fail" ? detail : "github"); }, accountOk: ext.githubAccountOk, privateMode: PM, searchPref: { on: searchable, set: (o: string, on: boolean) => q("INSERT OR REPLACE INTO search_prefs VALUES (?,?,?)").run(o, on ? 1 : 0, now()) }, cityPref: CITY_PREF, ppForm: (o: string) => { const pr = profile(o); if (!pr?.handle) return ""; const st = ppState(o); return ppSettings(ppData(pr), st.on, st.show, PUB()); }, q, seal, unseal, accept, erase, dataDir: opts.dataDir, publicUrl: opts.publicUrl || "https://caldera.social", privateUrl: opts.privateUrl,
     json, readBody, allowNewProfile, byHandle, reserved: TAKEN, fetch: opts.githubFetch,
@@ -2823,7 +2825,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
     rememberEmail: (owner, email) => { try { mail.suggest(owner, email, true, "email-signup"); } catch { /* fine */ } },
     memberByEmail: (email) => memberByEmail(email),
     mailExisting: async (member, email, back, inv) => mail.note({ to: email, ...existingMemberMail(member, email, back, back, inv), src: "signup-email" }),
-    eraseProfile: (id) => erase(id), track: (req, step, detail) => { FUNNEL.track(req, step, detail); if (step === "email-created") { REFS.signup(req); JOIN?.signup(req); heroCreated(req); } },
+    eraseProfile: (id) => erase(id), track: (req, step, detail, owner) => { FUNNEL.track(req, step, detail); if (step === "email-created") { REFS.signup(req, owner); JOIN?.signup(req); heroCreated(req); } },
     onPublished: () => { worldCache = null; }, recordReferral });
   EMP.schedule();
   GIFTS = gifts({ q, now, profile, byHandle, listed, modOf, memberOf, sameOrigin, readBody, json, tooMany, founder: opts.founder ? opts.founder.toLowerCase() : null,
@@ -3562,6 +3564,10 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
         if (url.searchParams.get("b") === "1" || (ok !== "x" && ok !== "linkedin")) { res.writeHead(204, { "cache-control": "no-store", "x-robots-tag": "noindex" }); res.end(); return; }
         const to = ok === "x" ? `https://twitter.com/intent/tweet?text=${encodeURIComponent(SHARE_CITY_X)}&url=${encodeURIComponent(link)}` : `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(link)}`;
         res.writeHead(302, { location: to, "cache-control": "no-store", "x-robots-tag": "noindex" }); res.end(); return;
+      }
+      if (req.method === "GET" && p === "/go/share-menu") {   // a tap on an item of the page's Share menu: counted only (cal-growth-share-ref-fix-v1)
+        const n = String(url.searchParams.get("n") || ""); if (/^(copy|sheet|sms|email|whatsapp|x|linkedin)$/.test(n)) FUNNEL.track(req, "share_menu_tap", n);
+        res.writeHead(204, { "cache-control": "no-store", "x-robots-tag": "noindex" }); res.end(); return;
       }
       if (req.method === "GET" && p === "/go/since") {   // a tap on a "Since you were here" row: counted, then the page
         const l = String(url.searchParams.get("l") || ""); FUNNEL.track(req, "since_strip_click", /^[fcm]$/.test(l) ? l : "?");
