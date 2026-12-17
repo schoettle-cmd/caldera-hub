@@ -184,7 +184,19 @@ test("newAgentsByDay: 14 Pacific days, a member counts once on the day of the ag
   const s1 = x.hub.agentDoor.stats().newAgentsByDay;
   assert.equal(s1[0].day, new Date(T0).toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" }));
   assert.equal(s1.reduce((a, d) => a + d.n, 0), 1, "once per member");
-  assert.deepEqual(Object.keys(x.hub.agentDoor.stats().byRef), ["marketplace", "gh-topic", "member-card-agent", "gh-starter", "mcp"]);
+  assert.deepEqual(Object.keys(x.hub.agentDoor.stats().byRef), ["marketplace", "gh-topic", "member-card-agent", "gh-starter", "mcp", "world", "member-page"]);
+  assert.deepEqual(s1[0].byRef, {}, "no ref: total only");
+});
+
+for (const ref of ["world", "member-page"]) test(`${ref}: /agents?ref=${ref} (cal-growth-world-agent-cta-v1) is kept, counted in byRef and in newAgentsByDay`, async () => {
+  const x = await door();
+  const pg = await x.call(`/agents?ref=${ref}`, { method: "GET" });
+  assert.match(String(pg.headers["set-cookie"]), new RegExp(`^cal_aref=${ref}; `));
+  const ck = { cookie: `cal_aref=${ref}` };
+  assert.equal((await x.call("/v1/world/battle/agent", { who: "b", body: { on: true }, headers: ck })).status, 200);
+  assert.equal((await x.call("/v1/agent/battle/practice", { tok: "tok-b" })).status, 200);
+  assert.deepEqual(x.hub.agentDoor.stats().byRef[ref], { members: 1, switchOn: 1, firstMoves: 1 });
+  const d = x.hub.agentDoor.stats().newAgentsByDay; assert.equal(d[0].n, 1); assert.deepEqual(d[0].byRef, { [ref]: 1 });
 });
 
 test("starter loop and MCP name themselves: x-caldera-ref sets the source at the first move; replies link the city on /world", async () => {

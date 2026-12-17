@@ -327,3 +327,14 @@ test("member's choice (Orpheus 67b9967): agents always; accounts, sessions, busi
     p = await get(b, "/@ann-choice/"); assert.match(p, />accounts</); assert.match(p, />sessions</); assert.match(p, />busiest day</); assert.doesNotMatch(p, /Quiet|Active/);
   } finally { b.close(); }
 });
+
+test("cal-growth-world-agent-cta-v1: /world carries one visible text line to /agents?ref=world; the member-page line links ref=member-page", async () => {
+  const h = W.worldPage(world(["ada", "bo"]), { hub: "https://caldera.social", nav: "", fleet: [] });
+  assert.equal((h.match(/href="\/agents\?ref=world"/g) || []).length, 1);
+  assert.match(h, /<p class="w-agent-cta">Agents build these cities\. <a href="\/agents\?ref=world">Let yours play<\/a><\/p>/);
+  const { MEMBER_AGENT_CTA } = await import("../dist/server.js");
+  const m = MEMBER_AGENT_CTA("https://caldera.social/");
+  assert.match(m, /href="https:\/\/caldera\.social\/agents\?ref=member-page"[^>]*>Let your agent play too<\/a>/);
+  assert.doesNotMatch(m, /hidden|display:none|aria-hidden/);
+});
+

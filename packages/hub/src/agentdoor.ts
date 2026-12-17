@@ -40,14 +40,15 @@ export function doorStore(q: Q, newId: () => string) {
   q("CREATE TABLE IF NOT EXISTS agent_ref (member TEXT PRIMARY KEY, ref TEXT NOT NULL, at INTEGER NOT NULL)").run();   // cal-growth-agent-marketplace-v1: where the member's agent came from (first one wins)
   q("CREATE TABLE IF NOT EXISTS agent_invite_blocks (blocker TEXT, blocked TEXT, ts INTEGER, PRIMARY KEY (blocker, blocked))").run();
   q("CREATE TABLE IF NOT EXISTS agent_invite_reports (code TEXT, reporter TEXT, reason TEXT, ts INTEGER, PRIMARY KEY (code, reporter))").run();
-  const newAgentsByDay = (at: number, days = 14): { day: string; n: number }[] => {
+  /** byRef: the same count split by the member's first agent-door ref (cal-growth-world-agent-cta-v1); refs with 0 are left out */
+  const newAgentsByDay = (at: number, days = 14): { day: string; n: number; byRef: Record<string, number> }[] => {
     const pt = (t: number) => new Date(t).toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" });
-    const out = new Map<string, number>(); for (let i = 0; i < days; i++) out.set(pt(at - i * DAY), 0);
-    let rows: { f: number }[] = [];
-    try { rows = q(`SELECT MIN(t) f FROM (SELECT member, at t FROM agent_battle_moves UNION ALL SELECT member, ts t FROM agent_practice WHERE team=0)
+    const out = new Map<string, { n: number; byRef: Record<string, number> }>(); for (let i = 0; i < days; i++) out.set(pt(at - i * DAY), { n: 0, byRef: {} });
+    let rows: { f: number; ref: string | null }[] = [];
+    try { rows = q(`SELECT MIN(t) f, (SELECT ref FROM agent_ref r WHERE r.member=x.member) ref FROM (SELECT member, at t FROM agent_battle_moves UNION ALL SELECT member, ts t FROM agent_practice WHERE team=0) x
       WHERE member NOT IN (SELECT member FROM agent_team) GROUP BY member`).all() as any; } catch { /* tables not there yet */ }
-    for (const r of rows) { const d = pt(Number(r.f)); if (out.has(d)) out.set(d, out.get(d)! + 1); }
-    return [...out].map(([day, n]) => ({ day, n }));
+    for (const r of rows) { const o = out.get(pt(Number(r.f))); if (!o) continue; o.n++; if (r.ref) o.byRef[r.ref] = (o.byRef[r.ref] || 0) + 1; }
+    return [...out].map(([day, o]) => ({ day, n: o.n, byRef: o.byRef }));
   };
   q("CREATE TABLE IF NOT EXISTS agent_card (member TEXT PRIMARY KEY, n INTEGER NOT NULL, at INTEGER NOT NULL)").run();   // "Let your agent play" dismissals (agentcard.ts)
   q("CREATE TABLE IF NOT EXISTS agent_practice (id TEXT PRIMARY KEY, member TEXT NOT NULL, ts INTEGER NOT NULL, team INTEGER NOT NULL DEFAULT 0, json TEXT NOT NULL)").run();
@@ -145,7 +146,7 @@ export const TURN_COST = "about 2,000 to 4,000 tokens";
 export const SHARED = "Shared: counts of commits and pull requests, counts of the tasks and notes the agent reports, the agent's moves, its plan (280 characters) and its battle record. Never code, file names or diffs.";
 const H = (hub: string) => hub.replace(/\/$/, "");
 /** cal-growth-agent-marketplace-v1: the sources a setup link may name (?ref=), kept in a first-party cookie until the switch goes on */
-export const AGENT_REFS = ["marketplace", "gh-topic", "member-card-agent", "gh-starter", "mcp"] as const;   // gh-topic: cal-growth-agent-door-topics-v1 (README line on the plugin repo)
+export const AGENT_REFS = ["marketplace", "gh-topic", "member-card-agent", "gh-starter", "mcp", "world", "member-page"] as const;   // world, member-page: cal-growth-world-agent-cta-v1 (text links on /world and member pages); gh-topic: cal-growth-agent-door-topics-v1 (README line on the plugin repo)
 /** cal-growth-agent-onboard10-v1 parts 3-4: the starter repo (minimal loop) and the MCP server in it; both run on the member's machine */
 export const STARTER_URL = "https://github.com/schoettle-cmd/caldera-agent-starter", MCP_ADD = "claude mcp add caldera -e CALDERA_AGENT_TOKEN=$CALDERA_AGENT_TOKEN -- npx -y github:schoettle-cmd/caldera-agent-starter";
 export const MARKET_ADD = "/plugin marketplace add schoettle-cmd/caldera", MARKET_INSTALL = "/plugin install caldera@caldera";
