@@ -322,13 +322,13 @@ const SHARE_CITY_CSS = `.sc.sc-done{display:block;padding:10px 12px}.sc-done .sc
 @media (max-width:519px){.sc-acts{display:grid;grid-template-columns:1fr 1fr}.sc-b{padding:0 10px}.sc-b1,.sc-more{grid-column:1/-1}}
 @media (pointer:coarse){.sc-b{min-height:44px}}`;
 const SHARE_CITY_JS = `(function(){document.querySelectorAll('.sc').forEach(function(c){if(c.dataset.wired)return;c.dataset.wired='1';var api=c.getAttribute('data-api'),h=c.getAttribute('data-h'),u=c.getAttribute('data-url'),ok=c.querySelector('.sc-ok'),inp=c.querySelector('.sc-in'),cp=c.querySelector('[data-n="copy"]'),mo=c.querySelector('.sc-more');
-function beacon(n){try{new Image().src=api+'/go/share?n='+n+'&h='+encodeURIComponent(h)+'&b=1'}catch(x){}}
+function beacon(n){try{fetch(api+'/go/share?n='+n+'&h='+encodeURIComponent(h)+'&b=1',{method:'POST',mode:'no-cors',keepalive:true})['catch'](function(){})}catch(x){}}
 cp.addEventListener('click',function(){beacon('copy');function done(){cp.textContent='Link copied';ok.textContent='Link copied. Paste it anywhere.';setTimeout(function(){cp.textContent='Copy link'},2000)}
 function manual(){inp.value=u;inp.hidden=false;inp.focus();inp.select();ok.textContent='Select the link and copy it.'}try{navigator.clipboard.writeText(u).then(done,manual)}catch(x){manual()}});
 if(navigator.share&&mo){mo.hidden=false;mo.addEventListener('click',function(){beacon('sheet');try{navigator.share({title:'My city on Caldera',text:${JSON.stringify(SHARE_CITY_X)},url:u}).catch(function(){})}catch(x){}})}})})();`;
 const SHARE_JS = `(function(){function go(){document.querySelectorAll('.cb-shb').forEach(function(b){if(b.dataset.wired)return;b.dataset.wired='1';var pop=b.parentNode.querySelector('.cb-shp'),u=b.getAttribute('data-url'),nm=b.getAttribute('data-nm'),e=encodeURIComponent,t='Check out '+nm+' on Caldera';
 function close(){pop.hidden=true;b.setAttribute('aria-expanded','false')}
-function tap(n){try{new Image().src=new URL(u).origin+'/go/share-menu?n='+n}catch(x){}}
+function tap(n){try{fetch(new URL(u).origin+'/go/share-menu?n='+n,{method:'POST',mode:'no-cors',keepalive:true})['catch'](function(){})}catch(x){}}
 function item(n,label,href,fn){var a=document.createElement(href?'a':'button');a.textContent=label;a.setAttribute('role','menuitem');if(href){a.href=href;a.target='_blank';a.rel='noopener noreferrer';a.addEventListener('click',close)}else{a.type='button';a.addEventListener('click',fn)}a.addEventListener('click',function(){tap(n)});pop.appendChild(a);return a}
 function build(){pop.textContent='';
 var cp=item('copy','Copy link',null,function(){function ok(){cp.textContent='Link copied';setTimeout(close,900)}function manual(){var f=pop.querySelector('input')||document.createElement('input');f.readOnly=true;f.value=u;f.setAttribute('aria-label','Profile link');if(!f.parentNode)pop.insertBefore(f,pop.firstChild);f.focus();f.select();cp.textContent='Press copy on the selected link'}
@@ -3555,7 +3555,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
       }
       // a GitHub sign-up, signed in on the web, adds a friend in one tap (the hub holds their key and signs for them)
       // Add friend / Accept from the hub's own pages (cookie + same origin): signed now for GitHub sign-ups, queued for Obsidian
-      if (req.method === "GET" && p === "/go/share") {   // Share my city: count the tap, then the network's share page (built here: no open redirect)
+      if ((req.method === "GET" || (req.method === "POST" && url.searchParams.get("b") === "1")) && p === "/go/share") {   // Share my city: count the tap, then the network's share page (built here: no open redirect)
         const n = String(url.searchParams.get("n") || ""), h = String(url.searchParams.get("h") || "").toLowerCase(), ok = /^(copy|x|linkedin|sheet)$/.test(n) ? n : "?";
         FUNNEL.track(req, "share_city_click", ok);
         const pr = /^[a-z0-9][a-z0-9-]{0,39}$/.test(h) ? byHandle(h) : null;
@@ -3565,7 +3565,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
         const to = ok === "x" ? `https://twitter.com/intent/tweet?text=${encodeURIComponent(SHARE_CITY_X)}&url=${encodeURIComponent(link)}` : `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(link)}`;
         res.writeHead(302, { location: to, "cache-control": "no-store", "x-robots-tag": "noindex" }); res.end(); return;
       }
-      if (req.method === "GET" && p === "/go/share-menu") {   // a tap on an item of the page's Share menu: counted only (cal-growth-share-ref-fix-v1)
+      if (req.method === "POST" && p === "/go/share-menu") {   // POST: the bot filter drops no-cors GETs (funnel.ts looksAutomated). A tap on an item of the page's Share menu: counted only (cal-growth-share-ref-fix-v1)
         const n = String(url.searchParams.get("n") || ""); if (/^(copy|sheet|sms|email|whatsapp|x|linkedin)$/.test(n)) FUNNEL.track(req, "share_menu_tap", n);
         res.writeHead(204, { "cache-control": "no-store", "x-robots-tag": "noindex" }); res.end(); return;
       }

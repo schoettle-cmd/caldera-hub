@@ -95,7 +95,13 @@ test("share_menu_tap: each Share menu item is counted, once per visitor and day;
     const { handle: h } = db(b).prepare("SELECT handle FROM profiles ORDER BY created DESC LIMIT 1").get();
     const page = await (await fetch(`${b.base}/@${h}/`, { headers: { "user-agent": ua(1) } })).text();
     const js = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).find(x => x.includes("/go/share-menu?n=")); assert.ok(js, "the menu sends the tap"); new Function(js);
-    for (const n of ["copy", "whatsapp", "copy", "evil"]) { const r = await fetch(`${b.base}/go/share-menu?n=${n}`, { headers: { "user-agent": ua(1) } }); assert.equal(r.status, 204); assert.equal(r.headers.get("set-cookie"), null); }
+    assert.match(js, /method:'POST',mode:'no-cors'/);
+    // exactly what a browser sends from the sandboxed profile page
+    const tap = p => new Promise((ok, no) => http.request(b.base + p, { method: "POST", headers: { "user-agent": ua(1), origin: "null", "sec-fetch-mode": "no-cors", "sec-fetch-dest": "empty", "sec-fetch-site": "cross-site", "content-length": 0 } }, r => { r.resume(); r.on("end", () => ok(r)); }).on("error", no).end());
+    for (const n of ["copy", "whatsapp", "copy", "evil"]) { const r = await tap(`/go/share-menu?n=${n}`); assert.equal(r.statusCode, 204); assert.equal(r.headers["set-cookie"], undefined); }
+    // Share my city: Copy and the share sheet use the same POST beacon (an image GET is dropped as automated)
+    assert.equal((await tap(`/go/share?n=copy&h=${h}&b=1`)).statusCode, 204);
+    assert.equal(db(b).prepare("SELECT detail FROM funnel_events WHERE step='share_city_click'").get()?.detail, "copy");
     const steps = db(b).prepare("SELECT step, detail FROM funnel_events WHERE step LIKE 'share_menu_tap%' ORDER BY step").all().map(r => r.step + "|" + r.detail);
     assert.deepEqual(steps, ["share_menu_tap|copy", "share_menu_tap:copy|", "share_menu_tap:whatsapp|"]);
   } finally { b.stop(); }
