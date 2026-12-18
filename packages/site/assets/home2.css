@@ -281,3 +281,4 @@ main.hb2{max-width:none;margin:0;padding:0;color:var(--text);font:400 17px/1.55 
   #hb2 .hb-end{animation:hb-end-in .24s ease both}
   @keyframes hb-end-in{from{opacity:0;transform:translateY(6px)}}
 }
+@media (max-width:767px){#hb2 .stage.ended .hb2-pplay::after{background:rgba(20,19,32,.88)}}
