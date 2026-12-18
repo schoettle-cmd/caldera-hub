@@ -72,6 +72,7 @@ export { quoteSafe, replyMail, NOTIF_FROM } from "./notifmail";
 import { featureMail } from "./featuremail";
 export { tagLinks } from "./email";
 import { weatherService, dayStats, ownerSetup, extrasScript } from "./cityextra";
+import { worldAssets } from "./worldassets";
 import { closenessOrder, buildWorld, foldLive, agentRank, worldPage, type World, type WorldMemberIn } from "./world";
 import { buildLand, landJob, landStore, type LandIn, type LandWorld } from "./land";
 import { growthHub, type GrowthMember } from "./growthhub";
@@ -2037,6 +2038,13 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
   const autoOff = (pr: any) => { const b = body(pr); return b.autoConnectGithub === false || b.autoConnectRepos === false; };
   const circleHooks: { joined?: (id: string) => void; signedIn?: (id: string) => void } = {};
   const FUNNEL = funnel({ q, ipOf, botUa: BOT_UA });
+  /** /world, rendered with its big parts as cached files (cal-product-world-weight-v1) */
+  function worldRender(embed: boolean, viewer: string | null): string {
+    return worldPage(worldNow(), { embed, frontier: FR ? (() => { try { return { districts: FR.districts(), meta: FR.meta(), fs: FR.claimedSlots() }; } catch (e: any) { console.error("frontier", e?.message); return null; } })() : null, hub: opts.publicUrl || "https://caldera.social", nav: embed ? "" : worldNav(), tools: TOOLS ? TOOLS.mapData() : [], growth: GROWTH ? (() => { try { return GROWTH.worldState("day"); } catch (e: any) { console.error("growth state", e?.message); return null; } })() : null,
+      battle: BATTLE ? (() => { try { return BATTLE.state(); } catch (e: any) { console.error("battle state", e?.message); return null; } })() : null,
+      fleet: fleetPublic(), viewer, split: (k, b) => WORLD_FILES.put(k, b) });
+  }
+  const WORLD_FILES = worldAssets({ current: () => { worldRender(true, null); worldRender(false, null); } });
   const REFS = refCounter({ q, ipOf, idOf: h => byHandle(h)?.id || null, memberOf: req => memberOf(req) });   // member link counter (cal-growth-ref-counter-v1)
   // named crawlers and the quote-prefixed Tor agent: refused on /auth/* (scripts with generic agents are only kept out of
   // the counts by looksAutomated, so test clients and health checks still work)
@@ -3000,6 +3008,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
       const p = url.pathname.startsWith("/v1/") ? url.pathname.replace(/%3A/gi, ":") : url.pathname;
       if (req.method === "OPTIONS") return json(res, 204, {});
       REFS.hit(req, url);
+      if (WORLD_FILES.route(req, res, p)) return;   // /world's cached script, style and data files (cal-product-world-weight-v1)
       if (url.search.includes("asc=")) AS.capture(req, res, url);   // Agency Super click id, 30-day first-party cookie
       // email click-through per member (2026-10-29): our emails tag every link ?src=email-<kind>; a signed-in member who
       // arrives through one is recorded once per day per kind, so the Features tab can measure whether the daily summary
@@ -3163,9 +3172,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
         if (embed) res.setHeader("x-frame-options", "SAMEORIGIN");
         res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache", ...(embed ? { "x-robots-tag": "noindex" } : {}),
           "content-security-policy": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'self' 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'self'; " + (embed ? "frame-ancestors 'self'; sandbox allow-scripts allow-same-origin" : "frame-ancestors 'none'") });
-        const wp = worldPage(worldNow(), { embed, frontier: FR ? (() => { try { return { districts: FR.districts(), meta: FR.meta(), fs: FR.claimedSlots() }; } catch (e: any) { console.error("frontier", e?.message); return null; } })() : null, hub: opts.publicUrl || "https://caldera.social", nav: embed ? "" : worldNav(), tools: TOOLS ? TOOLS.mapData() : [], growth: GROWTH ? (() => { try { return GROWTH.worldState("day"); } catch (e: any) { console.error("growth state", e?.message); return null; } })() : null,
-          battle: BATTLE ? (() => { try { return BATTLE.state(); } catch (e: any) { console.error("battle state", e?.message); return null; } })() : null,
-          fleet: fleetPublic(), viewer: (me => me ? profile(me)?.handle || null : null)(memberOf(req)) });
+        const wp = worldRender(embed, (me => me ? profile(me)?.handle || null : null)(memberOf(req)));
         // the replay link's share picture (LOOP.md a.6): /world?view=battle&replay=1 (&city=handle) shows last night's battle picture
         let og: { image: string; alt: string } | null = null;
         if (BATTLE && url.searchParams.get("view") === "battle" && url.searchParams.get("replay") === "1") { try { og = BATTLE.og(url.searchParams.get("city")); } catch (e: any) { console.error("battle og", e?.message); } }

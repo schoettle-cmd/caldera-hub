@@ -1,4 +1,5 @@
 import { test, before, after } from "node:test";
+import { inlineWorld } from "./worldinline.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -53,7 +54,7 @@ test("/world page: renderer in world mode, names escaped, strict policy, live fe
   const r = await fetch(`${base}/world`);
   assert.equal(r.status, 200);
   assert.match(r.headers.get("content-security-policy"), /frame-ancestors 'none'/);
-  const html = await r.text();
+  const html = await inlineWorld(base, await r.text());
   assert.match(html, /id="city-data"/); assert.match(html, /"world":\{/); assert.match(html, /\/v1\/world\/live/);
   assert.ok(!html.includes("Ana <b>"), "member names are escaped inside the page data");
   const live = await (await fetch(`${base}/v1/world/live`)).json();

@@ -1,4 +1,5 @@
 import { test, after } from "node:test";
+import { inlineWorld } from "./worldinline.mjs";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -76,7 +77,7 @@ async function hubWith(handles) {
     h.db.prepare("INSERT INTO gh_sessions VALUES (?,?,?)").run(crypto.createHash("sha256").update(t).digest("hex"), u.id, Date.now() + 86_400_000);
     return "cal_s=" + t;
   };
-  const page = async (p, ck = "", init = {}) => { const r = await fetch(base + p, { redirect: "manual", ...init, headers: { cookie: ck, ...(init.headers || {}) } }); return { status: r.status, html: await r.text(), loc: r.headers.get("location") }; };
+  const page = async (p, ck = "", init = {}) => { const r = await fetch(base + p, { redirect: "manual", ...init, headers: { cookie: ck, ...(init.headers || {}) } }); return { status: r.status, html: await inlineWorld(base, await r.text()), loc: r.headers.get("location") }; };
   return { h, base, ids, as, get, ghAs, page, cookie };
 }
 

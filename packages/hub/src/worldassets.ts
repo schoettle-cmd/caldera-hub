@@ -1,0 +1,56 @@
+/**
+ * cal-product-world-weight-v1: /world's big parts as cached files.
+ *   - scripts and CSS: /assets/w/<hash>.js|css, the same bytes the page used to carry inline; immutable (the hash changes with the code)
+ *   - data: /world/d/<hash>.json, the city, growth and battle states of one render (the same public facts the page carried inline);
+ *     the last few are kept; /world/d/now.json (or a hash that is gone) answers with the current one
+ * Each file is compressed once (brotli and gzip) when it is first made, not per request.
+ */
+import crypto from "node:crypto";
+import zlib from "node:zlib";
+import type http from "node:http";
+
+type Kind = "js" | "css" | "json";
+type File = { kind: Kind; body: Buffer; br: Buffer | null; gz: Buffer | null };
+const TYPE: Record<Kind, string> = { js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", json: "application/json; charset=utf-8" };
+const KEEP_DATA = 6;
+
+export function worldAssets(o: { current: () => void }) {
+  const files = new Map<string, File>(), data: string[] = [];
+  const pack = (b: Buffer) => ({ br: zlib.brotliCompressSync(b, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 5, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: b.length } }), gz: zlib.gzipSync(b, { level: 6 }) });
+  /** store a part; returns its URL */
+  function put(kind: Kind, text: string): string {
+    const body = Buffer.from(text), h = crypto.createHash("sha256").update(kind).update(body).digest("hex").slice(0, 16), key = kind + ":" + h;
+    if (!files.has(key)) {
+      files.set(key, { kind, body, ...(body.length > 1024 ? pack(body) : { br: null, gz: null }) });
+      if (kind === "json") { data.push(key); while (data.length > KEEP_DATA) files.delete(data.shift()!); }
+    } else if (kind === "json") { data.splice(data.indexOf(key), 1); data.push(key); }
+    return kind === "json" ? `/world/d/${h}.json` : `/assets/w/${h}.${kind}`;
+  }
+  function send(req: http.IncomingMessage, res: http.ServerResponse, f: File, cache: string) {
+    const ae = String(req.headers["accept-encoding"] || ""), enc = f.br && /\bbr\b/.test(ae) ? "br" : f.gz && /\bgzip\b/.test(ae) ? "gzip" : "";
+    const b = enc === "br" ? f.br! : enc === "gzip" ? f.gz! : f.body;
+    res.writeHead(200, { "content-type": TYPE[f.kind], "cache-control": cache, "content-length": b.length, vary: "Accept-Encoding", "x-content-type-options": "nosniff", ...(enc ? { "content-encoding": enc } : {}), ...(f.kind === "json" ? { "x-robots-tag": "noindex" } : {}) });
+    res.end(req.method === "HEAD" ? undefined : b);
+  }
+  /** true when it answered */
+  function route(req: http.IncomingMessage, res: http.ServerResponse, p: string): boolean {
+    if (req.method !== "GET" && req.method !== "HEAD") return false;
+    let m = /^\/assets\/w\/([0-9a-f]{16})\.(js|css)$/.exec(p);
+    if (m) {
+      let f = files.get(m[2] + ":" + m[1]); if (!f) { try { o.current(); } catch { /* none */ } f = files.get(m[2] + ":" + m[1]); }   // after a restart: one render makes the parts again
+      if (!f) { res.writeHead(404, { "content-type": "text/plain", "cache-control": "no-store" }); res.end("Not here."); return true; }
+      send(req, res, f, "public, max-age=31536000, immutable"); return true;
+    }
+    m = /^\/world\/d\/([0-9a-f]{16}|now)\.json$/.exec(p);
+    if (m) {
+      const f = m[1] !== "now" ? files.get("json:" + m[1]) : undefined;
+      if (f) { send(req, res, f, "public, max-age=31536000, immutable"); return true; }
+      try { o.current(); } catch { /* none */ }
+      const last = data.length ? files.get(data[data.length - 1]!) : undefined;
+      if (!last) { res.writeHead(503, { "content-type": "text/plain", "cache-control": "no-store" }); res.end("Try again."); return true; }
+      send(req, res, last, "no-store"); return true;
+    }
+    return false;
+  }
+  return { put, route, size: () => files.size };
+}

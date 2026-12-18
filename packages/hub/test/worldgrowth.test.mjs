@@ -1,4 +1,5 @@
 import { test, after } from "node:test";
+import { inlineWorld } from "./worldinline.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -187,7 +188,7 @@ async function hubWithMember(o = {}) {
 test("the live system: page loads never call GitHub; the tick backfills, simulates and serves day/week/month state; drops, today, webhook", async () => {
   const { h, base, calls, d, id } = await hubWithMember();
   try {
-    const page = await (await fetch(base + "/world")).text();
+    const page = await inlineWorld(base, await (await fetch(base + "/world")).text());
     for (const v of ["now", "day", "week", "month"]) assert.ok(page.includes(`data-gview="${v}"`), "switcher: " + v);
     assert.ok(/<button type="button" data-gview="now" aria-pressed="true">/.test(page), "Now (the Current map) is the default");
     assert.ok(page.includes("window.CALDERA_GROWTH=") && page.includes('id="g-bar"') && page.includes("Turtle") && page.includes("Cheetah"), "state embedded, date bar with replay speeds");
@@ -238,7 +239,7 @@ test("the live system: page loads never call GitHub; the tick backfills, simulat
 test("kill switch: growth off shows the Current map only, no state API", async () => {
   const { h, base } = await hubWithMember({ growth: false });
   try {
-    const page = await (await fetch(base + "/world")).text();
+    const page = await inlineWorld(base, await (await fetch(base + "/world")).text());
     assert.ok(!page.includes("data-gview") && !page.includes("CALDERA_GROWTH=") && !page.includes('id="g-bar"'));
     assert.equal((await fetch(base + "/v1/world/state?window=day")).status, 404);
   } finally { h.server?.close?.(); }

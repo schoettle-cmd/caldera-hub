@@ -329,7 +329,7 @@ html.w-embed .c-stage>:not(canvas){display:none!important}`;
 export function worldPage(w: World, o: { hub: string; nav: string; tools?: unknown[]; growth?: unknown | null; battle?: unknown | null; frontier?: { districts: any[]; meta: Record<string, any>; fs?: Record<string, { slot: number; by: string | null }> } | null;
   /** the Orpheus fleet (fleet.ts), newest link first: listed members only; viewer = the signed-in handle (the ref on Try Orpheus free) */
   fleet?: FleetChip[]; viewer?: string | null;
-  /** LOOP.md b.6: the homepage block's muted in-place replay (/world?view=battle&embed=1&replay=1): only the map */ embed?: boolean }): string {
+  /** LOOP.md b.6: the homepage block's muted in-place replay (/world?view=battle&embed=1&replay=1): only the map */ embed?: boolean; /** cal-product-world-weight-v1: store a part as a cached file, get its URL back */ split?: (kind: "js" | "css" | "json", body: string) => string }): string {
   const G = o.growth || null, BT = G ? o.battle || null : null;
   const hub = o.hub.replace(/\/$/, ""), n = w.members.length, b = w.city.districts.reduce((s, d) => s + d.repos.length, 0);
   // Frontier lands (frontier.ts) ride along as fogged districts on the world's edge (uc: 1), with their card facts in world.uc
@@ -339,20 +339,31 @@ export function worldPage(w: World, o: { hub: string; nav: string; tools?: unkno
   const OL = new Map(FL.map(f => [f.handle.toLowerCase(), f.founding ? 2 : 1]));
   const data = { ...w.city, districts: [...w.city.districts, ...FD], openBase: "", world: { m: Object.fromEntries(w.members.map(m => ["@" + m.handle, OL.has(m.handle.toLowerCase()) ? { ...m, orph: OL.get(m.handle.toLowerCase()) } : m])), links: w.links, start: w.start, topics: w.topics || [], uc: o.frontier?.meta || {}, fr: o.frontier ? 1 : 0, fs: Object.fromEntries(Object.entries(o.frontier?.fs || {}).filter(([k]) => w.members.some(m => "@" + m.handle === k))) } };
   const EMB = !!o.embed && !!BT;
-  return `<!doctype html><html lang="en"${EMB ? ' class="w-embed"' : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>The Caldera world: every member's city on one map</title>${EMB ? `<meta name="robots" content="noindex"><script>window.CALDERA_EMBED=1</script><style>${EMBED_CSS}</style>` : ""}
-<meta name="description" content="Every Caldera member's GitHub and Obsidian city on one live map: ${n} neighborhoods, ${b} buildings, friendships as highways.">
-<meta property="og:title" content="The Caldera world"><meta property="og:description" content="Every member's city on one live map."><meta property="og:image" content="${esc(hub)}/og.jpg"><meta property="og:url" content="${esc(hub)}/world">
-<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="canonical" href="${esc(hub)}/world">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400&display=swap">
-${BT ? `<script>window.CALDERA_BATTLE_ON=1</script>` : ""}${G ? `<script>${GROWTH_HEAD_JS}</script>` : ""}
-<link rel="stylesheet" href="/assets/theme.css"><link rel="stylesheet" href="/assets/site.css"><style>${CITY_CSS}${G ? GROWTH_CSS + WORLD_DAY_CSS : ""}${BT ? BATTLE_CSS : ""}
+  // cal-product-world-weight-v1: with o.split the big parts go to cached files (hash names) and the data to one JSON file;
+  // without it (tests, old callers) the page is the same single document as before
+  const css = `${CITY_CSS}${G ? GROWTH_CSS + WORLD_DAY_CSS : ""}${BT ? BATTLE_CSS : ""}
 ${WORLD_CSS}${EMB ? "" : WORLD_AGENT_CSS}${FL.length ? FLEET_CSS + "\n" + FLEET_WORLD_CSS + "\n" : ""}@media (max-width:600px){.w-main .c-tools{flex-wrap:wrap;justify-content:flex-end;left:8px;right:8px;gap:4px}.w-main .c-tools button{padding:5px 8px}}
 .w-main .c-stage.c-full{height:100%;min-height:0}
 @media (max-width:600px){html.w-battle .w-main .c-live{display:none}.w-main .b-chip{font-size:11px;gap:6px;padding:6px 10px 6px 8px}}
 .w-main .b-chip b{flex:none}.w-main .b-chip span{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .w-main .b-me .b-small{line-height:1.45}.w-main .b-me .b-link{min-height:0;padding:7px 0;margin:-7px 0;vertical-align:baseline}.w-main .b-board summary{line-height:1.35;padding:6px 0}
-</style></head><body>
+`;
+  const SP = o.split || null, cssTag = SP ? `<link rel="stylesheet" href="${SP("css", css)}">` : `<style>${css}</style>`;
+  const pieces: string[] = [...(G ? [WORLD_SEEN_JS] : []), CITY_JS, ...(BT ? [BATTLE_CLIENT_JS] : []), ...(G ? [GROWTH_CLIENT_JS, WORLD_DAY_JS] : []), CARD_CLEAR_JS, WORLD_FIT_JS, ...(o.frontier ? [WADD_JS] : []), WORLD_UI_JS, ...(FL.length ? [FLEET_WORLD_JS] : [])];
+  const jsUrls = SP ? pieces.map(x => SP("js", x)) : [], dataUrl = SP ? SP("json", JSON.stringify({ c: data, g: G, b: BT })) : "";
+  const tail = SP ? `${o.frontier ? `<style>${WADD_CSS}</style>` : ""}<script>${worldLoader(dataUrl, jsUrls)}</script>`
+    : `<script type="application/json" id="city-data">${safeJson(data)}</script>
+${G ? `<script>window.CALDERA_GROWTH=${safeJson(G)}</script><script>${WORLD_SEEN_JS}</script>` : ""}${BT ? `<script>window.CALDERA_BATTLE=${safeJson(BT)}</script>` : ""}
+<script>${CITY_JS}</script>${BT ? `<script>${BATTLE_CLIENT_JS}</script>` : ""}${G ? `<script>${GROWTH_CLIENT_JS}</script><script>${WORLD_DAY_JS}</script>` : ""}<script>${CARD_CLEAR_JS}</script><script>${WORLD_FIT_JS}</script>${o.frontier ? `<style>${WADD_CSS}</style><script>${WADD_JS}</script>` : ""}<script>${WORLD_UI_JS}</script>${FL.length ? `<script>${FLEET_WORLD_JS}</script>` : ""}`;
+  const preload = SP ? `<link rel="preload" as="fetch" href="${dataUrl}" crossorigin>` + jsUrls.map(u => `<link rel="preload" as="script" href="${u}">`).join("") : "";
+  return `<!doctype html><html lang="en"${EMB ? ' class="w-embed"' : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Caldera world: every member's city on one map</title>${EMB ? `<meta name="robots" content="noindex"><script>window.CALDERA_EMBED=1</script><style>${EMBED_CSS}</style>` : ""}
+<meta name="description" content="Every Caldera member's GitHub and Obsidian city on one live map: ${n} neighborhoods, ${b} buildings, friendships as highways.">
+<meta property="og:title" content="The Caldera world"><meta property="og:description" content="Every member's city on one live map."><meta property="og:image" content="${esc(hub)}/og.jpg"><meta property="og:url" content="${esc(hub)}/world">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="canonical" href="${esc(hub)}/world">${preload}
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400&display=swap">
+${BT ? `<script>window.CALDERA_BATTLE_ON=1</script>` : ""}${G ? `<script>${GROWTH_HEAD_JS}</script>` : ""}
+<link rel="stylesheet" href="/assets/theme.css"><link rel="stylesheet" href="/assets/site.css">${cssTag}</head><body>
 ${o.nav}
 <main class="w-main">
 <div class="w-head"><h1>The world</h1><p class="w-sent"><span class="w-s-txt"><span class="w-now-only">${n} cit${n === 1 ? "y" : "ies"} on one map.<span class="w-xl"> Tap a name to fly there.</span></span>${G ? `<span class="w-grow-only">Purple outlines are new in this window.</span>` : ""}${BT ? `<span class="w-battle-only">Every city fires at 20:00.<span class="w-xl"> Cranes rebuild the hits by noon.</span></span>` : ""}</span>${BT ? ` <a class="w-how-a" href="/world?view=battle&amp;how" data-whow>How battles work</a>` : ""}</p>${o.frontier ? `<div class="w-addw"><button type="button" class="w-addb" aria-label="Add a friend" title="Add a friend" aria-haspopup="dialog" aria-expanded="false" aria-controls="w-addp">${PLUS_SVG}<span>Add a friend</span></button><div class="w-addp" id="w-addp" role="dialog" aria-labelledby="w-addp-t" hidden><h2 id="w-addp-t">Add a friend's GitHub</h2>${WADD_HTML}</div></div>` : ""}</div>
@@ -365,11 +376,19 @@ ${fleetRow(FL, { world: true, viewer: o.viewer })}${G ? worldDayMarkup() : ""}${
 ${mapPanel(hub, { extras: true })}${legendSheet(n, b, !!G)}
 </main><footer class="footer"><span>&copy; 2026 mjonesone, LLC</span><span><a href="/guide">Guide</a> &middot; <a href="/privacy">Privacy</a> &middot; <a href="/terms">Terms</a></span></footer>
 <script>window.CALDERA_TOOLS=${safeJson(o.tools || [])};window.CALDERA_TOOLS_HUB=${safeJson(hub)};window.CALDERA_LIVE=${safeJson({ url: "/v1/world/live", mode: "public" })};window.CALDERA_EXTRAS=${safeJson({ weather: `${hub}/v1/weather` })};window.CALDERA_GIFTS=${safeJson({ url: "/v1/gifts" })}</script>
-<script type="application/json" id="city-data">${safeJson(data)}</script>
-${G ? `<script>window.CALDERA_GROWTH=${safeJson(G)}</script><script>${WORLD_SEEN_JS}</script>` : ""}${BT ? `<script>window.CALDERA_BATTLE=${safeJson(BT)}</script>` : ""}
-<script>${CITY_JS}</script>${BT ? `<script>${BATTLE_CLIENT_JS}</script>` : ""}${G ? `<script>${GROWTH_CLIENT_JS}</script><script>${WORLD_DAY_JS}</script>` : ""}<script>${CARD_CLEAR_JS}</script><script>${WORLD_FIT_JS}</script>${o.frontier ? `<style>${WADD_CSS}</style><script>${WADD_JS}</script>` : ""}<script>${WORLD_UI_JS}</script>${FL.length ? `<script>${FLEET_WORLD_JS}</script>` : ""}</body></html>`;
+${tail}</body></html>`;
 }
 
 /** cal-growth-world-agent-cta-v1: one visible text line under the today strip, to the agent door (ref=world). */
 export const WORLD_AGENT_CTA = `<p class="w-agent-cta">Agents build these cities. <a href="/agents?ref=world">Let yours play</a></p>`;
 export const WORLD_AGENT_CSS = `.w-agent-cta{margin:0 0 8px;font:400 13px/1.45 'IBM Plex Sans',sans-serif;color:rgba(244,246,250,.68)}.w-agent-cta a{color:#C4B5FF;font-weight:600;display:inline-block;padding:4px 0}.w-agent-cta a:focus-visible{outline:2px solid #B9A6FF;outline-offset:2px}html.w-embed .w-agent-cta{display:none}`;
+
+/** cal-product-world-weight-v1: the data file first (the city, growth and battle states the page used to carry inline), then the
+ *  scripts in their old order (async=false keeps it). A data file that is gone (restart, new data) falls back to the current one. */
+export function worldLoader(dataUrl: string, jsUrls: string[]): string {
+  return `(function(){var S=${safeJson(jsUrls)},done=0;
+function go(d){if(done++)return;var e=document.createElement('script');e.type='application/json';e.id='city-data';e.textContent=JSON.stringify(d.c);document.body.appendChild(e);if(d.g)window.CALDERA_GROWTH=d.g;if(d.b)window.CALDERA_BATTLE=d.b;
+S.forEach(function(u){var s=document.createElement('script');s.src=u;s.async=false;document.body.appendChild(s)})}
+function get(u){return fetch(u,{credentials:'same-origin'}).then(function(r){if(!r.ok)throw new Error('data '+r.status);return r.json()})}
+get(${safeJson(dataUrl)}).then(go)['catch'](function(){return get('/world/d/now.json').then(go)})['catch'](function(e){console.error('world data',e)})})();`;
+}

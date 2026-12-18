@@ -1,5 +1,6 @@
 // The battle homepage v2 (cal-product-home-battle-v2, homebattle.ts, Fable design 12-11): State A (a real night) and State B
 // (no battle ever: Season 1), signed in and out, the record, the tags (v=2), and the map's embed mode.
+import { inlineWorld } from "./worldinline.mjs";
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -145,12 +146,12 @@ test("live: 0 and 1 real battles on /, the four tags, the map's embed mode", asy
     const s = steps(); assert.ok(s.includes("cal_home_battle_v1_play") && s.includes("cal_home_battle_v1_cta"), s.join());
 
     // the embed: only the map, framed by our own pages, sandboxed, no header, no sign-up gate
-    const r = await fetch(base + "/world?view=battle&embed=1&replay=1", { headers: { "user-agent": UA } }), e = await r.text();
+    const r = await fetch(base + "/world?view=battle&embed=1&replay=1", { headers: { "user-agent": UA } }), e = await inlineWorld(base, await r.text());
     assert.equal(r.status, 200); assert.equal(r.headers.get("x-frame-options"), "SAMEORIGIN"); assert.equal(r.headers.get("x-robots-tag"), "noindex");
     assert.match(r.headers.get("content-security-policy"), /frame-ancestors 'self'; sandbox allow-scripts allow-same-origin/);
     assert.match(e, /<html lang="en" class="w-embed">/); assert.ok(e.includes("window.CALDERA_EMBED=1") && e.includes("html.w-embed .c-stage>:not(canvas){display:none!important}"));
     assert.ok(!e.includes('<header class="nav"'), "no site header"); assert.ok(e.includes("caldera-strike") && e.includes("caldera-end"), "the frame posts strikes and the end");
-    const w = await fetch(base + "/world", { headers: { "user-agent": UA } }), wt = await w.text();
+    const w = await fetch(base + "/world", { headers: { "user-agent": UA } }), wt = await inlineWorld(base, await w.text());
     assert.equal(w.headers.get("x-frame-options"), "DENY"); assert.match(w.headers.get("content-security-policy"), /frame-ancestors 'none'$/); assert.ok(!wt.includes("w-embed\""), "the normal map is unchanged");
   } finally { close(); }
 });

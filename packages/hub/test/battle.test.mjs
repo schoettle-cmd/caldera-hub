@@ -1,4 +1,5 @@
 import { test, after } from "node:test";
+import { inlineWorld } from "./worldinline.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -302,7 +303,7 @@ test("live: Battle is one more view (Now stays the default); every city is in un
   delete process.env.CALDERA_BATTLE_EMAIL;
   const { h, base, ids, post, as, cookie, sent } = await hubWith(["rae", "sam", "pat"], { now: noonClock });
   try {
-    const page = await (await fetch(base + "/world")).text();
+    const page = await inlineWorld(base, await (await fetch(base + "/world")).text());
     for (const v of ["now", "day", "week", "month"]) assert.ok(page.includes(`data-gview="${v}"`), "switcher: " + v);
     assert.ok(page.includes('<button type="button" data-gmode="battle" aria-pressed="false">Battle</button>'), "D4: Battle is the map's mode switch");
     assert.ok(/<button type="button" data-gview="now" aria-pressed="true">/.test(page), "Now stays the default");
@@ -409,7 +410,7 @@ test("email on (CALDERA_BATTLE_EMAIL=1): a member with the report on and a confi
 test("kill switch: battles off shows no Battle view and no battle API", async () => {
   const { h, base } = await hubWith(["kim"], { battle: false });
   try {
-    const page = await (await fetch(base + "/world")).text();
+    const page = await inlineWorld(base, await (await fetch(base + "/world")).text());
     assert.ok(!page.includes('data-gview="battle"') && !page.includes('data-gmode=') && !page.includes("window.CALDERA_BATTLE=") && !page.includes('id="b-bar"'));
     assert.ok(page.includes('data-gview="day"'), "the growth views stay");
     assert.equal((await fetch(base + "/v1/world/battle")).status, 404);
