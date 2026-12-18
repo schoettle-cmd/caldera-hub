@@ -141,6 +141,11 @@ test("live: 0 and 1 real battles on /, the four tags, the map's embed mode", asy
     const steps = () => h.db.prepare("SELECT step FROM funnel_events WHERE step LIKE 'cal_home_battle_v1_%'").all().map(r => r.step);
     assert.ok(steps().includes("cal_home_battle_v1_view"));
     assert.ok(h.db.prepare("SELECT detail FROM funnel_events WHERE step='cal_home_battle_v1_view'").all().every(r => r.detail === "v=2"), "v=2 in the view tag");
+    await fetch(base + "/v1/gate/ev", { method: "POST", headers: { "content-type": "text/plain", "user-agent": UA }, body: "home_battle_end:shown" });
+    const ge = await get("/join/go?door=code&tp=home_battle_end"); assert.ok(ge.status >= 300 && ge.status < 400, "the end card goes on to GitHub sign-up");
+    const et = h.db.prepare("SELECT step, detail FROM funnel_events WHERE step LIKE 'home_battle_end_%'").all();
+    assert.ok(et.some(r => r.step === "home_battle_end_shown") && et.some(r => r.step === "home_battle_end_click"), JSON.stringify(et));
+    assert.ok(et.every(r => r.detail === "cal-growth-home-replay-end-v1"), "the event tag");
     await fetch(base + "/v1/gate/ev", { method: "POST", headers: { "content-type": "text/plain", "user-agent": UA }, body: "home_battle:play" });
     const g = await get("/join/go?door=code&tp=home_battle"); assert.ok(g.status >= 300 && g.status < 400, "the CTA goes on to GitHub sign-up");
     const s = steps(); assert.ok(s.includes("cal_home_battle_v1_play") && s.includes("cal_home_battle_v1_cta"), s.join());
@@ -165,4 +170,19 @@ test("live: 5+ real battles on a fresh hub show the live strip", async () => {
     const page = await (await fetch(base + "/", { headers: { "user-agent": UA } })).text(), l = live(page);
     assert.ok(ledger(page) && l, "ledger and record"); assert.equal((l.match(/<tr><td>/g) || []).length, 3); assert.match(l, /<td class="who">@rae<\/td>/); assert.match(l, /Top agents, Season/);
   } finally { close(); }
+});
+
+test("end card after the first replay (cal-growth-home-replay-end-v1): signed out with a battle only, hidden, one line, GitHub button with tp=home_battle_end, Watch again", () => {
+  const out = HB.homeBattle(INDEX, night(), null, { now: NOW }), s = stage(out);
+  const c = s.slice(s.indexOf('<div class="hb-end"'), s.indexOf("</div>", s.indexOf('id="ln-end-again"')) + 6);
+  assert.match(c, /<div class="hb-end" id="ln-end" role="group" aria-labelledby="ln-end-t" hidden>/);
+  assert.ok(c.includes(HB.END_LINE) && c.includes("Watch again"));
+  assert.equal((c.match(/href="\/join\/go\?door=code&amp;tp=home_battle_end"/g) || []).length, 1, "one button, tp=home_battle_end");
+  assert.equal((c.match(/<a /g) || []).length, 1, "no second button");
+  assert.ok(s.indexOf('id="ln-end"') > s.indexOf('id="ln-pstage"'), "after the phone stage, inside the stage section");
+  assert.equal((s.match(GH) || []).length, 1, "the hero CTA unchanged");
+  assert.ok(out.includes("home_battle_end:shown") && out.includes("showEnd"), "the script shows it and counts it");
+  assert.ok(!HB.homeBattle(INDEX, night(), "@rae", { now: NOW }).includes('id="ln-end"'), "not for members");
+  assert.ok(!HB.homeBattle(INDEX, null, null, { now: NOW }).includes('id="ln-end"'), "no card without a replay");
+  assert.ok(fs.readFileSync(path.join(site, "assets", "home2.css"), "utf8").includes("#hb2 .hb-end{"), "the style");
 });

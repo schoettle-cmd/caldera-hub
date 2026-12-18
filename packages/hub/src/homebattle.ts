@@ -154,8 +154,22 @@ export function homeBattle(html: string, data: HomeBattle | null, viewer: string
     .replace("<!--hb2-record-->", () => recordOf(data) + (promo ? `<div class="wrap"><div class="hb-sec hb-promo">${promo}</div></div>` : ""));
   else out = out.replace("<!--hb2-ledger-->", "").replace("<!--/hb2-ledger-->", "")
     .replace("<!--hb2-record-->", () => promo ? `<div class="wrap"><div class="hb-sec hb-promo">${promo}</div></div>` : "");
+  if (!viewer && data) { const i = out.indexOf('id="ln-pstage"'), j = i < 0 ? -1 : out.indexOf("</section>", i); if (j > 0) out = out.slice(0, j) + endCard(gh) + out.slice(j); }
   out = viewer ? out.replace(/<!--hb2-join-->[\s\S]*?<!--\/hb2-join-->/, "") : out.replace("<!--hb2-join-->", "").replace("<!--/hb2-join-->", "");
   return out.replace("</main>", () => `</main>\n<script>${HOME2_JS.replace("__AUTO__", HOME_AUTO ? "1" : "0")}</script>`);
+}
+
+/** The end card after the first replay (cal-growth-home-replay-end-v1, Fable design home-replay-end-v1, 12-18): one line, the same
+ *  GitHub sign-up button (tp=home_battle_end), a small Watch again link. Signed-out visitors only; HOME2_JS shows it. */
+export const END_LINE = "Your agent can fight in the next battle. It's free.";
+export function endCard(gh: string): string {
+  const btn = gh.replace(/tp=home_battle(?![_a-z])/, "tp=home_battle_end").replace('<a class="btn btn-primary"', '<a class="btn btn-primary" id="ln-end-go"');
+  return `  <div class="hb-end" id="ln-end" role="group" aria-labelledby="ln-end-t" hidden>
+      <p class="hb-end-t" id="ln-end-t">${END_LINE}</p>
+      ${btn}
+      <button class="hb-end-again" id="ln-end-again" type="button">Watch again</button>
+    </div>
+  `;
 }
 
 /** strip every v2 marker (the server's catch path) */
@@ -176,17 +190,20 @@ else el.textContent=(d?d+'d ':'')+h+'h '+pad(m)+'m'})}
 if(els.length){tick();setInterval(tick,1000)}
 var B=document.getElementById('ln-pp'),T=document.getElementById('ln-capt'),G=document.querySelector('#hb2 .stage');if(!B||!T||!G||!window.postMessage)return;
 var rm=false;try{rm=matchMedia('(prefers-reduced-motion: reduce)').matches}catch(e){}var sd=!!(navigator.connection&&navigator.connection.saveData);if(rm||sd)return;
-var still=T.textContent,F=null,loops=0,seen=false,user=false,vis=true,pl0=false,L=B.querySelector('.lb')||B,lab=L.textContent;B.hidden=false;
+var still=T.textContent,F=null,loops=0,seen=false,user=false,vis=true,pl0=false,E=document.getElementById('ln-end'),eshown=false,ST=document.querySelector('#hb2 .stage'),L=B.querySelector('.lb')||B,lab=L.textContent;B.hidden=false;
 function S(){var w=true;try{w=matchMedia('(min-width:768px)').matches}catch(e){}return document.getElementById(w?'ln-stage':'ln-pstage')}
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
 function who(h){h=String(h||'');return h==='Raiders'?'Sea raiders':h}
 function btn(play){L.textContent=play?lab:'Pause';B.setAttribute('aria-pressed',String(!play))}
 function send(t){try{if(F&&F.contentWindow)F.contentWindow.postMessage({type:t},location.origin)}catch(e){}}
-function end(){if(F){F.remove();F=null}G.classList.remove('playing');loops=0;seen=false;T.textContent=still;btn(true)}
+function hideEnd(){if(E)E.hidden=true;if(ST)ST.classList.remove('ended')}
+function showEnd(){eshown=true;user=true;send('caldera-pause');if(ST)ST.classList.add('ended');E.hidden=false;btn(true);B.hidden=true;try{navigator.sendBeacon&&navigator.sendBeacon('/v1/gate/ev','home_battle_end:shown')}catch(e){}if(vis){var g=document.getElementById('ln-end-go');if(g)try{g.focus({preventScroll:true})}catch(e){}}}
+if(E){var A=document.getElementById('ln-end-again');if(A)A.addEventListener('click',function(){hideEnd();B.hidden=false;user=false;btn(false);loops=0;send('caldera-play');try{B.focus({preventScroll:true})}catch(e){}})}
+function end(){hideEnd();B.hidden=false;if(F){F.remove();F=null}G.classList.remove('playing');loops=0;seen=false;T.textContent=still;btn(true)}
 function start(){if(F)return;var st=S();if(!st)return;F=document.createElement('iframe');F.title='Replay of the battle of '+(T.getAttribute('data-date')||'')+', muted';F.setAttribute('tabindex','-1');F.setAttribute('scrolling','no');F.src='/world?view=battle&embed=1&replay=1';st.appendChild(F);G.classList.add('playing');btn(false);T.textContent='Replay, loading.'}
 window.addEventListener('message',function(e){if(!F||e.source!==F.contentWindow||e.origin!==location.origin||!e.data)return;var d=e.data;
 if(d.type==='caldera-strike'){seen=true;T.innerHTML=esc(d.i)+'/'+esc(d.n)+' <b>'+esc(who(d.a))+'</b> hit <b>'+esc(d.d)+'</b>, '+esc(d.k)+' missile'+(+d.k===1?'':'s');if(user||!vis)send('caldera-pause')}
-else if(d.type==='caldera-end'){loops++;if(!seen||loops>=3)end();else send('caldera-play')}});
+else if(d.type==='caldera-end'){loops++;if(seen&&E&&!eshown)showEnd();else if(!seen||loops>=3)end();else send('caldera-play')}});
 B.addEventListener('click',function(){if(!F){if(!pl0){pl0=true;try{navigator.sendBeacon&&navigator.sendBeacon('/v1/gate/ev','home_battle:play')}catch(e){}}user=false;start();return}user=B.getAttribute('aria-pressed')==='true';btn(user);send(user?'caldera-pause':'caldera-play')});
 if('IntersectionObserver' in window)new IntersectionObserver(function(es){vis=es[0].isIntersecting;if(!F)return;if(!vis)send('caldera-pause');else if(!user)send('caldera-play')}).observe(G);
 if(AUTO){(window.requestIdleCallback||function(f){setTimeout(f,1500)})(function(){if(vis&&!F)start()})}

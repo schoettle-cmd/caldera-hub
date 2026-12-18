@@ -258,3 +258,26 @@ main.hb2{max-width:none;margin:0;padding:0;color:var(--text);font:400 17px/1.55 
 .hb2 .hb2-cards:empty{display:none}
 .hb2 .hb2-cards .hb-sec,.hb2 .hb2-cards .sl{margin-left:0;margin-right:0}
 .hb2 .hb2-tail{padding-bottom:40px}
+
+/* End card after the first replay (cal-growth-home-replay-end-v1, Fable design home-replay-end-v1) */
+#hb2 .stage.ended .hb2-play::after,#hb2 .stage.ended .hb2-pplay::after{content:"";position:absolute;inset:0;pointer-events:none;background:rgba(20,19,32,.72)}
+#hb2 .hb-end{position:absolute;z-index:2;left:0;right:0;bottom:0;height:248px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 var(--pr) 0 var(--pl);text-align:center}
+#hb2 .hb-end[hidden]{display:none}
+#hb2 .hb-end .hb-end-t{margin:0;max-width:17em;font:500 20px/1.25 var(--font-display);color:var(--text-strong);text-wrap:balance}
+#hb2 .hb-end .btn{width:100%;max-width:320px;margin-top:16px}
+#hb2 .hb-end .hb-end-again{margin-top:4px;min-height:44px;padding:0 12px;background:none;border:0;font:400 15px/1 var(--font-body);color:var(--text);text-decoration:underline;text-decoration-color:var(--line-strong);text-underline-offset:4px;cursor:pointer;transition:color .18s ease,text-decoration-color .18s ease}
+#hb2 .hb-end .hb-end-again:hover{color:var(--text-strong);text-decoration-color:var(--text-strong)}
+@media (min-width:768px){
+  #hb2 .stage.ended .hb2-play::after{background:linear-gradient(90deg,rgba(20,19,32,.94) 0,rgba(20,19,32,.82) 38%,rgba(20,19,32,.66) 68%)}
+  #hb2 .hb-end{left:auto;right:max(var(--pr),calc((100% - 1240px)/2));bottom:84px;width:320px;height:auto;padding:24px;align-items:stretch;text-align:left;background:var(--surface);border:1px solid var(--line-strong);border-radius:var(--r-panel)}
+  #hb2 .hb-end .hb-end-t{font-size:22px}
+  #hb2 .hb-end .btn{max-width:none}
+  #hb2 .hb-end .hb-end-again{align-self:flex-start;padding:0;margin-top:8px}
+}
+@media (min-width:1100px){
+  #hb2 .hb-end{top:0;bottom:0;margin-block:auto;height:fit-content}
+}
+@media (prefers-reduced-motion:no-preference){
+  #hb2 .hb-end{animation:hb-end-in .24s ease both}
+  @keyframes hb-end-in{from{opacity:0;transform:translateY(6px)}}
+}
