@@ -351,7 +351,7 @@ ${WORLD_CSS}${EMB ? "" : WORLD_AGENT_CSS}${FL.length ? FLEET_CSS + "\n" + FLEET_
   const SP = o.split || null, cssTag = SP ? `<link rel="stylesheet" href="${SP("css", css)}">` : `<style>${css}</style>`;
   const pieces: string[] = [...(G ? [WORLD_SEEN_JS] : []), CITY_JS, ...(BT ? [BATTLE_CLIENT_JS] : []), ...(G ? [GROWTH_CLIENT_JS, WORLD_DAY_JS] : []), CARD_CLEAR_JS, WORLD_FIT_JS, ...(o.frontier ? [WADD_JS] : []), WORLD_UI_JS, ...(FL.length ? [FLEET_WORLD_JS] : [])];
   const jsUrls = SP ? pieces.map(x => SP("js", x)) : [], dataUrl = SP ? SP("json", JSON.stringify({ c: data, g: G, b: BT })) : "";
-  const tail = SP ? `${o.frontier ? `<style>${WADD_CSS}</style>` : ""}<script>${worldLoader(dataUrl, jsUrls)}</script>`
+  const tail = SP ? `<style>${WORLD_LOADING_CSS}</style>${o.frontier ? `<style>${WADD_CSS}</style>` : ""}<script>${worldLoader(dataUrl, jsUrls)}</script>`
     : `<script type="application/json" id="city-data">${safeJson(data)}</script>
 ${G ? `<script>window.CALDERA_GROWTH=${safeJson(G)}</script><script>${WORLD_SEEN_JS}</script>` : ""}${BT ? `<script>window.CALDERA_BATTLE=${safeJson(BT)}</script>` : ""}
 <script>${CITY_JS}</script>${BT ? `<script>${BATTLE_CLIENT_JS}</script>` : ""}${G ? `<script>${GROWTH_CLIENT_JS}</script><script>${WORLD_DAY_JS}</script>` : ""}<script>${CARD_CLEAR_JS}</script><script>${WORLD_FIT_JS}</script>${o.frontier ? `<style>${WADD_CSS}</style><script>${WADD_JS}</script>` : ""}<script>${WORLD_UI_JS}</script>${FL.length ? `<script>${FLEET_WORLD_JS}</script>` : ""}`;
@@ -386,9 +386,14 @@ export const WORLD_AGENT_CSS = `.w-agent-cta{margin:0 0 8px;font:400 13px/1.45 '
 /** cal-product-world-weight-v1: the data file first (the city, growth and battle states the page used to carry inline), then the
  *  scripts in their old order (async=false keeps it). A data file that is gone (restart, new data) falls back to the current one. */
 export function worldLoader(dataUrl: string, jsUrls: string[]): string {
-  return `(function(){var S=${safeJson(jsUrls)},done=0;
+  return `(function(){var S=${safeJson(jsUrls)},done=0,R=document.documentElement;R.classList.add('w-loading');
+function ready(){R.classList.remove('w-loading')}
 function go(d){if(done++)return;var e=document.createElement('script');e.type='application/json';e.id='city-data';e.textContent=JSON.stringify(d.c);document.body.appendChild(e);if(d.g)window.CALDERA_GROWTH=d.g;if(d.b)window.CALDERA_BATTLE=d.b;
-S.forEach(function(u){var s=document.createElement('script');s.src=u;s.async=false;document.body.appendChild(s)})}
+S.forEach(function(u,i){var s=document.createElement('script');s.src=u;s.async=false;if(i===S.length-1){s.onload=ready;s.onerror=ready}document.body.appendChild(s)})}
 function get(u){return fetch(u,{credentials:'same-origin'}).then(function(r){if(!r.ok)throw new Error('data '+r.status);return r.json()})}
-get(${safeJson(dataUrl)}).then(go)['catch'](function(){return get('/world/d/now.json').then(go)})['catch'](function(e){console.error('world data',e)})})();`;
+get(${safeJson(dataUrl)}).then(go)['catch'](function(){return get('/world/d/now.json').then(go)})['catch'](function(e){ready();console.error('world data',e)})})();`;
 }
+
+/** cal-product-world-weight-v1: while the data and scripts come, the map area shows a night sky and a faint skyline outline */
+const SKYLINE = "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 120" preserveAspectRatio="xMidYMax slice"><path d="M0 120V96h40V70h30v26h24V52h34v44h20V80h40v16h30V40h28v56h22V66h36v30h26V58h30v38h20V30h34v66h26V74h38v22h24V50h30v46h22V84h36v12h28V62h32v34h26V44h30v52h24V78h40v18h22V56h24v64z" fill="none" stroke="rgba(185,166,255,.28)" stroke-width="1.5"/></svg>`);
+export const WORLD_LOADING_CSS = `html.w-loading .c-stage{background:linear-gradient(180deg,#0B0E1C 0%,#121733 62%,#1A1F3D 100%)}html.w-loading .c-stage::after{content:"";position:absolute;left:0;right:0;bottom:0;height:34%;background:url("${SKYLINE}") bottom center/cover no-repeat;pointer-events:none}`;

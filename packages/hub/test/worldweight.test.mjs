@@ -25,6 +25,7 @@ test("/world: markup and meta in the HTML; script, style and data are cached fil
     const css = /<link rel="stylesheet" href="(\/assets\/w\/[0-9a-f]{16}\.css)">/.exec(html)?.[1], data = /<link rel="preload" as="fetch" href="(\/world\/d\/[0-9a-f]{16}\.json)" crossorigin>/.exec(html)?.[1];
     assert.ok(js.length >= 4 && css && data, "preloads for every part");
     for (const u of js) assert.ok(html.includes(JSON.stringify(u).slice(1, -1)), "the loader runs each script");
+    assert.match(html, /html\.w-loading \.c-stage\{background:linear-gradient/); assert.match(html, /classList\.add\('w-loading'\)/); assert.match(html, /s\.onload=ready/);
     const big = [];
     for (const u of [...js, css]) {
       const a = await fetch(b.base + u, { headers: { "accept-encoding": "br" } });

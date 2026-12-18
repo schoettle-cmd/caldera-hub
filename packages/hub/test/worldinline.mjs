@@ -7,7 +7,7 @@ export async function inlineWorld(base, html) {
   const css = /<link rel="stylesheet" href="(\/assets\/w\/[0-9a-f]{16}\.css)">/.exec(html);
   if (css) html = html.replace(css[0], () => ""), html = html.replace(css[0], "");
   const cssText = css ? await get(css[1]) : "";
-  const loader = /<script>\(function\(\)\{var S=(\[[^\]]*\]),done=0;[\s\S]*?get\("(\/world\/d\/[0-9a-f]{16}\.json)"\)[\s\S]*?<\/script>/.exec(html);
+  const loader = /<script>\(function\(\)\{var S=(\[[^\]]*\]),done=0[,;][\s\S]*?get\("(\/world\/d\/[0-9a-f]{16}\.json)"\)[\s\S]*?<\/script>/.exec(html);
   if (!loader) return html;
   const d = JSON.parse(await get(loader[2])), js = await Promise.all(JSON.parse(loader[1]).map(get));
   const tail = `<script type="application/json" id="city-data">${safe(d.c)}</script>\n${d.g ? `<script>window.CALDERA_GROWTH=${safe(d.g)}</script>` : ""}${d.b ? `<script>window.CALDERA_BATTLE=${safe(d.b)}</script>` : ""}\n` + js.map(t => `<script>${t}</script>`).join("");
