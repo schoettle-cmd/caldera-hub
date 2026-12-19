@@ -182,6 +182,7 @@ test("end card after the first replay (cal-growth-home-replay-end-v1): signed ou
   assert.ok(s.indexOf('id="ln-end"') > s.indexOf('id="ln-pstage"'), "after the phone stage, inside the stage section");
   assert.equal((s.match(GH) || []).length, 1, "the hero CTA unchanged");
   assert.ok(out.includes("home_battle_end:shown") && out.includes("showEnd"), "the script shows it and counts it");
+  assert.ok(/keepalive:true/.test(out) && /ln-end-go'\);if\(Gb\)Gb\.addEventListener\('pointerdown',esend\)/.test(out), "shown goes once per page view by keepalive fetch, and again before a tap if it did not go (cal-product-starter-link-fix-v1)");
   assert.ok(!HB.homeBattle(INDEX, night(), "@rae", { now: NOW }).includes('id="ln-end"'), "not for members");
   assert.ok(!HB.homeBattle(INDEX, null, null, { now: NOW }).includes('id="ln-end"'), "no card without a replay");
   assert.ok(fs.readFileSync(path.join(site, "assets", "home2.css"), "utf8").includes("#hb2 .hb-end{"), "the style");

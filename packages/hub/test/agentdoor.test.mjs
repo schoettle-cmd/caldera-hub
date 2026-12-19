@@ -208,8 +208,8 @@ test("starter loop and MCP name themselves: x-caldera-ref sets the source at the
   assert.equal(x.store.refOf("b"), "mcp"); assert.ok(steps(x, "agent_battle_move").includes("first:mcp"));
   assert.equal((await x.call("/v1/agent/battle/practice", { tok: "tok-b", headers: { "x-caldera-ref": "evil" } })).status, 200);
   assert.equal(x.store.refOf("b"), "mcp", "first source wins; unknown sources ignored");
-  const md = await x.call("/agents.md", { method: "GET" }); assert.match(md.body, /npx -y github:schoettle-cmd\/caldera-agent-starter/); assert.match(md.body, /github\.com\/schoettle-cmd\/caldera-agent-starter/);
-  const pg = await x.call("/agents", { method: "GET" }); assert.match(pg.body, /claude mcp add caldera/);
+  const md = await x.call("/agents.md", { method: "GET" }); assert.doesNotMatch(md.body, /caldera-agent-starter/); assert.match(md.body, /settings\/agents/);
+  const pg = await x.call("/agents", { method: "GET" }); assert.doesNotMatch(pg.body, /caldera-agent-starter/);
 });
 
 test("Let your agent play card: due until the agent's first move; Not now hides it 14 days, at most twice; dismiss is session-only", async () => {

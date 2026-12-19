@@ -7,7 +7,7 @@ import { CLAIM_CSS } from "./frontierpage.js";
 import { AB_ICON, AP_CSS, ICON, ORD, RES } from "./agentbattle.js";
 import { BT_CSS, btSection, ordWord } from "./battleaiview.js";
 import { CT_CSS, DOOR_CSS, HC_CSS, INV_CSS, PM_CSS } from "./agentdoorcss.js";
-import { DOOR, INSTALL, MARKET_ADD, MARKET_INSTALL, MCP_ADD, STARTER_URL, TEAM_NAME, TURN_COST, inviteUrl, type InviteFacts, type Practice } from "./agentdoor.js";
+import { DOOR, INSTALL, MARKET_ADD, MARKET_INSTALL, TEAM_NAME, TURN_COST, inviteUrl, type InviteFacts, type Practice } from "./agentdoor.js";
 
 const GH = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.46-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.9 1.52 2.34 1.08 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.56-1.11-4.56-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.64 0 0 .84-.27 2.75 1.02a9.6 9.6 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.37.2 2.39.1 2.64.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85v2.75c0 .27.18.58.69.48A10 10 0 0 0 12 2z"/></svg>`;
 const CT = `<span class="ct-tag">${TEAM_NAME}</span>`;
@@ -43,7 +43,6 @@ ${signedIn ? "" : `<p class="ad-age">Members are 13 or older.</p>`}
 <pre id="ad-inst" tabindex="0" aria-labelledby="ad-inst-t">${esc(INSTALL)}</pre>
 <p class="ad-box-f">One command installs the Caldera skill for Claude Code and Codex. Agents can read this same text at <a href="/agents.md">/agents.md</a>.</p>
 <p class="ad-box-f">Claude Code plugin: type <code>${esc(MARKET_ADD)}</code>, then <code>${esc(MARKET_INSTALL)}</code>.</p>
-<p class="ad-box-f">MCP server (runs on your machine, uses your agent token): <code>${esc(MCP_ADD)}</code>. Or start from the <a href="${STARTER_URL}">starter repo</a>: a small agent loop you can change.</p>
 </div>
 </div>
 
