@@ -185,7 +185,7 @@ var els=[].slice.call(document.querySelectorAll('#hb2 [data-cd]'));
 els.forEach(function(el){el._t=+el.getAttribute('data-until')||next20();if(el.getAttribute('data-format')==='units'){var f=el.querySelector('.clock-fallback'),c=el.querySelector('.clock');if(f)f.hidden=true;if(c)c.hidden=false;var loc=el.parentNode.querySelector('[data-local]');if(loc){var dt=new Date(el._t);loc.textContent='20:00 PT is '+dt.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})+' on '+dt.toLocaleDateString([],{month:'short',day:'numeric'})+' in your time.';loc.hidden=false}}});
 function tick(){els.forEach(function(el){var s=Math.max(0,Math.floor((el._t-Date.now())/1000)),d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);
 if(el.getAttribute('data-format')==='units'){var q=function(u,v){var b=el.querySelector('[data-u='+u+']');if(b)b.textContent=v};q('d',d);q('h',pad(h));q('m',pad(m));q('s',pad(s%60))}
-else if(s<=0){var p=el.parentNode;p.setAttribute('role','status');p.removeAttribute('aria-label');p.textContent='Battle running. Results in a moment.'}
+else if(s<=0){if(el._done)return;el._done=true;var p=el.parentNode;if(!p)return;p.setAttribute('role','status');p.removeAttribute('aria-label');p.textContent='Battle running. Results in a moment.'}
 else el.textContent=(d?d+'d ':'')+h+'h '+pad(m)+'m'})}
 if(els.length){tick();setInterval(tick,1000)}
 var B=document.getElementById('ln-pp'),T=document.getElementById('ln-capt'),G=document.querySelector('#hb2 .stage');if(!B||!T||!G||!window.postMessage)return;

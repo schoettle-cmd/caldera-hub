@@ -186,3 +186,15 @@ test("end card after the first replay (cal-growth-home-replay-end-v1): signed ou
   assert.ok(!HB.homeBattle(INDEX, null, null, { now: NOW }).includes('id="ln-end"'), "no card without a replay");
   assert.ok(fs.readFileSync(path.join(site, "assets", "home2.css"), "utf8").includes("#hb2 .hb-end{"), "the style");
 });
+
+test("short countdown at 0 (20:00 PT): one 'Battle running' swap, no null parentNode error on the next ticks", async () => {
+  const h = HB.homeBattle(INDEX, night(), null, { now: NOW }), js = (h.match(/<script>(\(function\(\)\{var AUTO=[\s\S]*?)<\/script>/) || [])[1];
+  assert.ok(js.includes("if(el._done)return;el._done=true;var p=el.parentNode;if(!p)return;"), "guarded");
+  // a tiny DOM: one [data-cd] short countdown already at 0; the swap removes it from its parent
+  const parent = { attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, removeAttribute(k) { delete this.attrs[k]; }, set textContent(v) { this._t = v; el.parentNode = null; }, get textContent() { return this._t; } };
+  const el = { parentNode: parent, getAttribute: k => k === "data-until" ? "1" : null, querySelector: () => null };
+  let iv = null; const doc = { querySelectorAll: () => [el], getElementById: () => null, querySelector: () => null };
+  const run = new Function("document", "setInterval", "window", "navigator", "matchMedia", js);
+  run(doc, f => { iv = f; }, {}, {}, () => ({ matches: false }));
+  assert.doesNotThrow(() => { iv(); iv(); iv(); }); assert.equal(parent.textContent, "Battle running. Results in a moment.");
+});
