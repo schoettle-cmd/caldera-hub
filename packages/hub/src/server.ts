@@ -96,6 +96,7 @@ import { profileMeta } from "./seometa";
 import { agencySuper } from "./agencysuper";
 import { tie, fleetOffer, worldOffer } from "./tie";
 import { homeBattle, homeStrip } from "./homebattle";
+import { indexNow } from "./indexnow";
 import { orpheusTie } from "./orpheustie";
 import { FLEET_TOKENS, FLEET_LINK_CSS, fleetAgents, fleetProfile, fleetSettingsRow, FLEET_SETTINGS_CSS, FLEET_SETTINGS_JS, orphLevel } from "./fleet";
 import { refCounter, refParam } from "./refcount";
@@ -1055,6 +1056,23 @@ p{color:var(--muted)}ul{padding-left:18px}li{margin:6px 0}.card{border:1px solid
     if (!pr?.handle || !listed(pr)) return false;
     const pref = q("SELECT on_ FROM search_prefs WHERE owner=?").get(pr.id) as any; if (pref) return !!pref.on_;
     return String(pr.created || "") >= SEO_SINCE! || Date.now() >= Date.parse(SEO_SINCE!) + 7 * DAY;
+  }
+  /** the dynamic sitemap (sitemap-profiles.xml) and the IndexNow list: curated /gh cities, opted-in /people pages, searchable member
+   *  pages and cities, city groups; since 12-18 (cal-product-crawl-focus-v1) also /agents, /agents.md, /leaderboard and the newest
+   *  agent battle page /a/<handle>/<day> of our team agents and of members whose own page is searchable (noindex rules unchanged). */
+  function sitemapUrls(): { loc: string; mod: string }[] {
+    const out: { loc: string; mod: string }[] = [], u = (loc: string, mod: string) => out.push({ loc, mod: String(mod || now()).slice(0, 10) });
+    GH_SITEMAP.forEach(l => u(`${PUB()}/gh/${l}`, now()));
+    (q("SELECT p.* FROM public_profile x JOIN profiles p ON p.id=x.owner WHERE x.on_=1").all() as any[]).filter(ppOpen).forEach(r => u(`${PUB()}/people/${r.handle}`, r.updated));
+    (q("SELECT * FROM profiles WHERE handle IS NOT NULL ORDER BY updated DESC").all() as any[]).filter(searchable).forEach(r => { u(`${PUB()}/@${r.handle}/`, r.updated); if (cityOf(r.handle)?.buildings) u(`${PUB()}/@${r.handle}/city.html`, r.updated); });
+    try { cyCities(cyMembers()).forEach(c => u(`${PUB()}/city/${c.slug}`, c.members.map(m => String(m.updated || "")).sort().pop() || now())); } catch { /* no city groups */ }
+    if (BATTLE) {
+      let pages: { id: string; handle: string; day: string; team: boolean }[] = []; try { pages = BATTLE ? BATTLE.agentPages() : []; } catch { pages = []; }
+      const newest = pages.map(x => x.day).sort().pop() || BOOT_DAY;
+      u(`${PUB()}/agents`, newest); u(`${PUB()}/agents.md`, BOOT_DAY); if (LB) u(`${PUB()}/leaderboard`, newest);
+      for (const x of pages) { if (!x.team && !searchable(q("SELECT * FROM profiles WHERE id=?").get(x.id))) continue; u(`${PUB()}/a/${x.handle}/${x.day}`, x.day); }
+    }
+    return out;
   }
   // public profile page (publicprofile.ts, caldera-public-profile-pages): off by default, the member ticks each field
   q("CREATE TABLE IF NOT EXISTS colleague_card (profile_id TEXT PRIMARY KEY, closed TEXT)").run();
@@ -2864,6 +2882,14 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
   const LB = GROWTH ? leaderboardHub({ q, hub: PUB(), sim: () => GROWTH.sim(), members: growthMembers, systemPost: SYS.systemPost, memberOf: r => memberOf(r), json: (r, s, b) => json(r, s, b),
     nav: () => siteHeader("/leaderboard") + `<script src="/assets/site.js" defer></script>`, postOn: () => process.env.CALDERA_LEADERBOARD_POST !== "0" && (opts as any).leaderboardPost !== false,
     avatar: id => { const pr = profile(id); if (!pr?.handle) return null; const b = body(pr); return b.photos?.avatar ? `/@${pr.handle}/${String(b.photos.avatar).replace(/^\.?\//, "")}` : null; }, orph: id => orphLevel(ORPH.fleetOf(id)), standing: id => BATTLE ? BATTLE.standing(id) : null }) : null;
+  const BOOT_DAY = new Date().toISOString().slice(0, 10);   // the day of this deploy: lastmod of /agents.md (it changes only with a deploy)
+  // IndexNow (cal-growth-agent-indexnow-v1): only for the live host, never in tests; on start (a deploy) and hourly
+  const INX = (opts as any).indexNow === false ? null : indexNow({ q, pub: PUB, urls: () => { const st = staticSitemap(); return [...st, ...sitemapUrls()]; }, post: (opts as any).indexNowPost });
+  if (INX && ((opts as any).indexNowPost || PUB_HOST === "caldera.social")) { const go = () => { INX.ping().catch(() => {}); }; setTimeout(go, 90_000).unref?.(); setInterval(go, 3600_000).unref?.(); }
+  /** the static sitemap.xml of the site (its loc + lastmod), for IndexNow */
+  function staticSitemap(): { loc: string; mod: string }[] {
+    try { const x = fs.readFileSync(path.join(opts.siteDir || "", "sitemap.xml"), "utf8"); return [...x.matchAll(/<loc>([^<]+)<\/loc>\s*(?:<lastmod>([^<]+)<\/lastmod>)?/g)].map(m => ({ loc: m[1].trim(), mod: (m[2] || "").trim() })); } catch { return []; }
+  }
   if (LB && GROWTH) GROWTH.onTick(() => LB.tick());
   (admin as any).leaderboard = LB; (admin as any).sysposts = SYS;
   abuseTables(q);
@@ -3161,6 +3187,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
       if (BATTLE && (p.startsWith("/v1/world/battle") || p === "/v1/agent/battle" || p === "/v1/agent/battle/move" || p === "/v1/agent/battle/practice" || p === "/v1/agent/activity" || p === "/v1/agent/invite" || p === "/v1/agent/invite/allow" || p === "/v1/agent/ask" || p === "/v1/agent/card/dismiss" || p === "/agents" || p === "/agents/" || p === "/agents.md" || p.startsWith("/agents/i/") || p.startsWith("/a/") || p === "/u/battle" || p === "/u/armory" || p.startsWith("/email/")) && await BATTLE.route(req, res, p, url)) return;
       if (FR && (p.startsWith("/v1/frontier/") || p.startsWith("/claim/") || p === "/add") && await FR.route(req, res, url)) return;
       if (GROWTH && (p.startsWith("/v1/world/") || p === "/hooks/github") && await GROWTH.route(req, res, p, url)) return;
+      if (INX && req.method === "GET" && /^\/[0-9a-f]{32}\.txt$/.test(p)) { const k = INX.keyFile(p); if (k) { res.writeHead(200, { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=86400" }); return res.end(k); } }
       if (LB && (p === "/leaderboard" || p === "/leaderboard/" || p === "/v1/leaderboard/rows") && await LB.route(req, res, p, url)) return;
       if (req.method === "GET" && p === "/v1/world/land") { res.setHeader("cache-control", "public, max-age=120"); return json(res, 200, landNow()); }
       if (req.method === "GET" && p === "/v1/world/live") { res.setHeader("cache-control", "no-store"); return json(res, 200, worldLive(url.searchParams.get("since"))); }
@@ -3315,10 +3342,8 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
         res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" }); return res.end(navify(html, "/people")); } }
       // every indexable member page and city, for search engines (robots.txt points here)
       if (req.method === "GET" && p === "/sitemap-profiles.xml") {
-        const rows = (q("SELECT * FROM profiles WHERE handle IS NOT NULL ORDER BY updated DESC").all() as any[]).filter(searchable);
-        const u = (loc: string, mod: string) => `<url><loc>${loc}</loc><lastmod>${String(mod || now()).slice(0, 10)}</lastmod></url>`;
         res.writeHead(200, { "content-type": "application/xml; charset=utf-8", "cache-control": "public, max-age=3600" });
-        return res.end(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${GH_SITEMAP.map(l => u(`${PUB()}/gh/${l}`, now())).join("")}${(q("SELECT p.* FROM public_profile x JOIN profiles p ON p.id=x.owner WHERE x.on_=1").all() as any[]).filter(ppOpen).map(r => u(`${PUB()}/people/${r.handle}`, r.updated)).join("")}${rows.map(r => u(`${PUB()}/@${r.handle}/`, r.updated) + (cityOf(r.handle)?.buildings ? u(`${PUB()}/@${r.handle}/city.html`, r.updated) : "")).join("")}${(() => { try { return cyCities(cyMembers()).map(c => u(`${PUB()}/city/${c.slug}`, c.members.map(m => String(m.updated || "")).sort().pop() || now())).join(""); } catch { return ""; } })()}</urlset>\n`);
+        return res.end(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${sitemapUrls().map(x => `<url><loc>${x.loc}</loc><lastmod>${x.mod}</lastmod></url>`).join("")}</urlset>\n`);
       }
       if (req.method === "GET" && p === "/world/preview.png") { const png = await worldPreview(); res.writeHead(200, { "content-type": "image/png", "cache-control": "public, max-age=600" }); return res.end(png); }
       const m0 = p.match(/^\/watch\/@([a-z0-9-]+)\/?$/);
