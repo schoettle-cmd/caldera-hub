@@ -97,6 +97,7 @@ import { agencySuper } from "./agencysuper";
 import { tie, fleetOffer, worldOffer } from "./tie";
 import { homeBattle, homeStrip } from "./homebattle";
 import { indexNow } from "./indexnow";
+import { authOutcome } from "./authoutcome";
 import { orpheusTie } from "./orpheustie";
 import { FLEET_TOKENS, FLEET_LINK_CSS, fleetAgents, fleetProfile, fleetSettingsRow, FLEET_SETTINGS_CSS, FLEET_SETTINGS_JS, orphLevel } from "./fleet";
 import { refCounter, refParam } from "./refcount";
@@ -1294,7 +1295,7 @@ p{color:var(--muted)}ul{padding-left:18px}li{margin:6px 0}.card{border:1px solid
   let JOIN: ReturnType<typeof joinModule> | null = null;   // /join, the profile-type selector, and the sign-up touchpoints
   let EMP: ReturnType<typeof emailPages> | null = null;   // pages made by email + an AI (no GitHub, no Obsidian)
   function erase(id: string) {
-    FLOWS.erased(id); REFS.erase(id);
+    FLOWS.erased(id); REFS.erase(id); AUTHO.erase(id);
     FEED?.erase(id); MSG?.erase(id); NOTIF?.erase(id); CHAT?.erase(id); GUIDE?.erase(id); TOOLS?.erase(id); GIFTS?.erase(id); EMP?.erase(id); PM.erase(id);
     q("DELETE FROM alerts WHERE target=?").run(id); q("DELETE FROM handle_aliases WHERE id=?").run(id);
     const pr = profile(id);
@@ -1495,6 +1496,7 @@ p{color:var(--muted)}ul{padding-left:18px}li{margin:6px 0}.card{border:1px solid
 
   // ---------------------------------------------------------------- operator tools (run on the server: node dist/admin.js)
   const admin = {
+    get authOutcome() { return AUTHO; },
     alertPost: (o: PostAlert) => ({ posted: alerts.post(o) }),
     alertPin: (id: string, on: boolean) => ({ id, pinned: on, ok: alerts.pin(id, on) }),
     alertDelete: (id: string) => ({ id, deleted: alerts.remove(id) }),
@@ -2056,6 +2058,8 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
   const autoOff = (pr: any) => { const b = body(pr); return b.autoConnectGithub === false || b.autoConnectRepos === false; };
   const circleHooks: { joined?: (id: string) => void; signedIn?: (id: string) => void } = {};
   const FUNNEL = funnel({ q, ipOf, botUa: BOT_UA });
+  const AUTHO = authOutcome({ q, botUa: BOT_UA });   // one outcome row per sign-in callback (cal-growth-auth-outcome-v1)
+  { const go = () => { try { AUTHO.sweep(); } catch { /* next minute */ } }; setInterval(go, 60_000).unref?.(); }
   /** /world, rendered with its big parts as cached files (cal-product-world-weight-v1) */
   function worldRender(embed: boolean, viewer: string | null): string {
     return worldPage(worldNow(), { embed, frontier: FR ? (() => { try { return { districts: FR.districts(), meta: FR.meta(), fs: FR.claimedSlots() }; } catch (e: any) { console.error("frontier", e?.message); return null; } })() : null, hub: opts.publicUrl || "https://caldera.social", nav: embed ? "" : worldNav(), tools: TOOLS ? TOOLS.mapData() : [], growth: GROWTH ? (() => { try { return GROWTH.worldState("day"); } catch (e: any) { console.error("growth state", e?.message); return null; } })() : null,
@@ -2147,7 +2151,7 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
   const AUTH_OF: Record<string, "auth_start" | "auth_ok" | "auth_fail"> = { click: "auth_start", signin: "auth_ok", created: "auth_ok", fail: "auth_fail" };   // click-ext (scripts, crawlers, other sites) is not a start
   const GH = github({ battleSettings: id => { try { return BATTLE?.settingsHtml(id) || ""; } catch { return ""; } }, emailPrefs: id => { try { return NOTIF?.panel(id) || ""; } catch { return ""; } }, 
     // Settings > Activity (LOOP e): the season in progress (battle.ts season(); 42 days back when the battles are off)
-    activity: GROWTH ? (id => GROWTH.store.activity(id, BATTLE ? BATTLE.seasonStart() : Date.now() - WAR.seasonDays * DAY)) : undefined, firstValue: (o) => FLOWS.firstValue(o), listings: () => LISTINGS, track: (req, step, detail, owner) => { FUNNEL.track(req, step, detail); if (step === "created") { REFS.signup(req, owner); JOIN?.signup(req); heroCreated(req); ghBtnCreated(req); }
+    activity: GROWTH ? (id => GROWTH.store.activity(id, BATTLE ? BATTLE.seasonStart() : Date.now() - WAR.seasonDays * DAY)) : undefined, firstValue: (o) => FLOWS.firstValue(o), listings: () => LISTINGS, track: (req, step, detail, owner) => { if (step === "auth_replay") return AUTHO.note(req, { skip: true }); FUNNEL.track(req, step, detail); AUTHO.step(req, step, detail, owner); if (step === "created") { REFS.signup(req, owner); JOIN?.signup(req); heroCreated(req); ghBtnCreated(req); }
     if (step === "click") { let u: URL | undefined; try { u = new URL(req.url || "/", "http://x"); } catch { /* none */ } FLOWS.start(req, "github", doorOf(req, u)); } else if (step === "fail") FLOWS.fail(req, "github"); else if (step === "signin" || step === "created") { FLOWS.ok(req, "github", owner, step === "created"); if (step === "created") FLOWS.firstValue(owner); }
     const a = AUTH_OF[step]; if (a) FUNNEL.track(req, a, step === "fail" ? detail : "github"); }, accountOk: ext.githubAccountOk, privateMode: PM, searchPref: { on: searchable, set: (o: string, on: boolean) => q("INSERT OR REPLACE INTO search_prefs VALUES (?,?,?)").run(o, on ? 1 : 0, now()) }, cityPref: CITY_PREF, ppForm: (o: string) => { const pr = profile(o); if (!pr?.handle) return ""; const st = ppState(o); return ppSettings(ppData(pr), st.on, st.show, PUB()); }, q, seal, unseal, accept, erase, dataDir: opts.dataDir, publicUrl: opts.publicUrl || "https://caldera.social", privateUrl: opts.privateUrl,
     json, readBody, allowNewProfile, byHandle, reserved: TAKEN, fetch: opts.githubFetch,
@@ -2844,14 +2848,14 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
     res.end(navify(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title} - Caldera</title><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono&display=swap"></head><body>${body}</body></html>`)); };
   JOIN = joinModule({ listedHandle: h => { const p = byHandle(h); return p?.handle && listed(p) && !modOf(p.handle, p.id) ? p.handle : null; }, preview: from => joinPreviewPool(from), googleFirst: (u) => !!EMP?.googleFirst(u), googleOn: () => !!EMP?.googleOn(), q, ipOf, page: emailPage, memberOf, byHandle, track: (req, step, detail) => FUNNEL.track(req, step as any, detail), devArm: (req) => { const v = FUNNEL.vid(req); return v ? devArm(v) : null; } });
   EMP = emailPages({ cityPref: { form: (o: string) => { const pr = profile(o), st = pr?.handle ? ppState(o) : null; return cityForm(CITY_PREF.get(o), "/settings/page") + (pr?.handle && st ? ppSettings(ppData(pr), st.on, st.show, PUB()) : ""); }, set: CITY_PREF.set }, tie: () => "",   // tie card off (test caldera_orpheus_tie ended 12-09, order cal-product-tie-card-off-v1)
-    orpheus: o => { const pr = profile(o); if (!pr?.handle) return null; const f = ORPH.fleetOf(o); return { handle: pr.handle, fleet: f ? { founding: f.founding } : null }; }, asRemember: (r, e) => AS.remember(r, e), flows: { start: (r, m, d) => FLOWS.start(r, m, d), fail: (r, m) => FLOWS.fail(r, m), ok: (r, m, o, cr) => FLOWS.ok(r, m, o, cr), firstValue: (o) => FLOWS.firstValue(o), door: (r, u) => doorOf(r, u) }, googleFetch: (opts.githubFetch || fetch) as typeof fetch, ghRead: (l, r) => GHP.get(l, r ?? null) as any, ghMember: (l) => memberOfLogin(l), ghVerified: (id) => !!q("SELECT 1 FROM gh_links WHERE profile_id=?").get(id), q, seal, unseal, accept, dataDir: opts.dataDir, publicUrl: opts.publicUrl || "https://caldera.social", reserved: TAKEN, byHandle, profile,
+    orpheus: o => { const pr = profile(o); if (!pr?.handle) return null; const f = ORPH.fleetOf(o); return { handle: pr.handle, fleet: f ? { founding: f.founding } : null }; }, asRemember: (r, e) => AS.remember(r, e), flows: { start: (r, m, d) => FLOWS.start(r, m, d), fail: (r, m) => FLOWS.fail(r, m), ok: (r, m, o, cr) => { if (m === "google") AUTHO.note(r, { outcome: cr ? "new" : "returning", member: o }); return FLOWS.ok(r, m, o, cr); }, firstValue: (o) => FLOWS.firstValue(o), door: (r, u) => doorOf(r, u) }, googleFetch: (opts.githubFetch || fetch) as typeof fetch, ghRead: (l, r) => GHP.get(l, r ?? null) as any, ghMember: (l) => memberOfLogin(l), ghVerified: (id) => !!q("SELECT 1 FROM gh_links WHERE profile_id=?").get(id), q, seal, unseal, accept, dataDir: opts.dataDir, publicUrl: opts.publicUrl || "https://caldera.social", reserved: TAKEN, byHandle, profile,
     startOwner, memberOf, sameOrigin, allowNewProfile, tooMany, note: (m) => mail.note(m),
     page: emailPage,
     hasFollower: (id) => !!q("SELECT 1 FROM friends WHERE a=? OR b=? LIMIT 1").get(id, id) || !!q("SELECT 1 FROM friend_intents WHERE target=? AND kind='add' LIMIT 1").get(id),
     rememberEmail: (owner, email) => { try { mail.suggest(owner, email, true, "email-signup"); } catch { /* fine */ } },
     memberByEmail: (email) => memberByEmail(email),
     mailExisting: async (member, email, back, inv) => mail.note({ to: email, ...existingMemberMail(member, email, back, back, inv), src: "signup-email" }),
-    eraseProfile: (id) => erase(id), track: (req, step, detail, owner) => { FUNNEL.track(req, step, detail); if (step === "email-created") { REFS.signup(req, owner); JOIN?.signup(req); heroCreated(req); } },
+    eraseProfile: (id) => erase(id), track: (req, step, detail, owner) => { FUNNEL.track(req, step, detail); if (step === "google_return") AUTHO.step(req, step, detail); if (step === "email-created") { REFS.signup(req, owner); JOIN?.signup(req); heroCreated(req); } },
     onPublished: () => { worldCache = null; }, recordReferral });
   EMP.schedule();
   GIFTS = gifts({ q, now, profile, byHandle, listed, modOf, memberOf, sameOrigin, readBody, json, tooMany, founder: opts.founder ? opts.founder.toLowerCase() : null,
@@ -3132,6 +3136,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
       if (/^\/(join(\/go)?|go\/join-person|v1\/gate\/ev)$/.test(p) && await JOIN!.route(req, res, url, p)) return;   // the profile-type selector + touchpoint counts
       // crawlers never start OAuth (they ignore robots.txt's /auth/ rule and opened every member's Message gate, 11-02)
       if (/^\/auth\/(github|google)(\/callback)?$/.test(p) && AUTH_CRAWLER_UA.test(String(req.headers["user-agent"] || ""))) { res.writeHead(403, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" }); return res.end("Sign-in needs a browser."); }
+      if (p.startsWith("/auth/")) AUTHO.watch(req, res, url, p);
       if (/^\/(v1\/page\/claim(\/confirm)?|v1\/home\/connect-(dismiss|click)|v1\/email\/nudge-off|auth\/google(\/callback)?|start(\/confirm)?|settings(\/page|\/photo|\/typed|\/typed\/img|\/obsidian)?|me|join\/(designer|business|developer))$/.test(p) && await EMP!.route(req, res, url, p)) return;   // email pages (falls through for everyone else)   // email pages (falls through for everyone else)
       // "Use my GitHub" on the home box (order conv-caldera-github-no-typing): count the tap, mark the browser so the sign-up is credited
       if (req.method === "GET" && p === "/auth/github" && url.searchParams.get("tp") === "ghbtn" && !memberOf(req)) {

@@ -142,7 +142,9 @@ test("live: 0 and 1 real battles on /, the four tags, the map's embed mode", asy
     assert.ok(steps().includes("cal_home_battle_v1_view"));
     assert.ok(h.db.prepare("SELECT detail FROM funnel_events WHERE step='cal_home_battle_v1_view'").all().every(r => r.detail === "v=2"), "v=2 in the view tag");
     await fetch(base + "/v1/gate/ev", { method: "POST", headers: { "content-type": "text/plain", "user-agent": UA }, body: "home_battle_end:shown" });
-    const ge = await get("/join/go?door=code&tp=home_battle_end"); assert.ok(ge.status >= 300 && ge.status < 400, "the end card goes on to GitHub sign-up");
+    await get("/join/go?door=code&tp=home_battle_end", UA + " scanner");
+    assert.equal(h.db.prepare("SELECT COUNT(*) n FROM funnel_events WHERE step='home_battle_end_click'").get().n, 0, "a scanner that reads the hidden link is not a click");
+    const ge = await get("/join/go?door=code&tp=home_battle_end&seen=1"); assert.ok(ge.status >= 300 && ge.status < 400, "the end card goes on to GitHub sign-up");
     const et = h.db.prepare("SELECT step, detail FROM funnel_events WHERE step LIKE 'home_battle_end_%'").all();
     assert.ok(et.some(r => r.step === "home_battle_end_shown") && et.some(r => r.step === "home_battle_end_click"), JSON.stringify(et));
     assert.ok(et.every(r => r.detail === "cal-growth-home-replay-end-v1"), "the event tag");

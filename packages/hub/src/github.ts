@@ -43,7 +43,7 @@ export interface GhCtx {
   /** sign-up gate for new GitHub accounts (an open-core hook) */
   accountOk?: (me: { created_at?: string; public_repos?: number; followers?: number }) => boolean;
   /** sign-up funnel counting (click, back from GitHub, created / signed in, failures) */
-  track?: (req: http.IncomingMessage, step: "click" | "back" | "created" | "signin" | "fail", detail?: string, owner?: string) => void;
+  track?: (req: http.IncomingMessage, step: "click" | "back" | "created" | "signin" | "fail" | "auth_replay", detail?: string, owner?: string) => void;
   /** a page verified its GitHub: a new member's first value */ firstValue?: (owner: string) => void;
   q: (sql: string) => any; seal: (s: string) => string; unseal: (s: string) => string;
   accept: (e: C.Envelope) => { status: number; body: any }; erase: (id: string) => void;
@@ -786,7 +786,7 @@ ${sug.length ? `<p style="margin:.8em 0 .3em">People you might know:</p>${sug.ma
       // only the same browser (its pending-sign-in cookie matches) gets the replay: a copied callback URL gets nothing
       if (code && prior && prior.state === st && Date.now() - prior.at < 120_000 && String(cookies(req).cal_oauth || "") === st) {
         const r = await prior.p;
-        if (r) { if (r.cookies.length) res.setHeader("set-cookie", r.cookies); redirect(res, r.loc); return true; }
+        if (r) { ctx.track?.(req, "auth_replay"); if (r.cookies.length) res.setHeader("set-cookie", r.cookies); redirect(res, r.loc); return true; }
       }
       let settle: (v: { cookies: string[]; loc: string } | null) => void = () => {};
       if (code) { const pr = new Promise<{ cookies: string[]; loc: string } | null>(r => { settle = r; }); cbResults.set(code, { state: st, at: Date.now(), p: pr }); for (const [k, v] of cbResults) if (Date.now() - v.at > 120_000) cbResults.delete(k); }

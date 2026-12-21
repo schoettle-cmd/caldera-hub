@@ -168,7 +168,7 @@ ${door("business", "I build companies", "Your companies become your city. Show w
         // invite landing (vir-cal-invite-landing-join) and public profile (caldera-public-profile-pages): the tap, and the tag kept to the sign-up
         if (tp === "invite" || tp === "colleague") c.track?.(req, "cal_invite_join_click", tp); else if (tp === "profile-page") c.track?.(req, "public_profile_join_click", okHandle(url.searchParams.get("pp")));
         if (tp === "home_battle") c.track?.(req, "cal_home_battle_v1_cta", "v=2");
-        if (tp === "home_battle_end" && !req.headers["sec-purpose"]) c.track?.(req, "home_battle_end_click", END_TAG);   // a browser prefetch (Sec-Purpose) is not a tap (cal-product-starter-link-fix-v1)   // the end card's sign-up tap (cal-growth-home-replay-end-v1)
+        if (tp === "home_battle_end" && url.searchParams.get("seen") === "1" && !req.headers["sec-purpose"]) c.track?.(req, "home_battle_end_click", END_TAG);   // only from a card that showed: its script adds seen=1. Scanners read the hidden card's link from the HTML (12-20: 8 of 8 clicks); a prefetch (Sec-Purpose) is not a tap   // the end card's sign-up tap (cal-growth-home-replay-end-v1)
         if ((tp === "invite" || tp === "colleague" || tp === "profile-page" || tp === "bshare" || tp === "home_battle" || tp === "home_battle_end") && !c.memberOf(req)) hd["set-cookie"] = [`${TP_COOKIE}=${tp}; Path=/; Max-Age=${30 * 86400}; SameSite=Lax; Secure`, ...(from && tp !== "profile-page" && tp !== "bshare" && tp !== "home_battle" && tp !== "home_battle_end" ? [`cal_inv=${from}; Path=/; Max-Age=${30 * 86400}; HttpOnly; SameSite=Lax; Secure`] : [])]; }
       res.writeHead(302, hd); res.end(); return true;
     }
