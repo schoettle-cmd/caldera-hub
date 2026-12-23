@@ -2058,7 +2058,7 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
   const autoOff = (pr: any) => { const b = body(pr); return b.autoConnectGithub === false || b.autoConnectRepos === false; };
   const circleHooks: { joined?: (id: string) => void; signedIn?: (id: string) => void } = {};
   const FUNNEL = funnel({ q, ipOf, botUa: BOT_UA });
-  const AUTHO = authOutcome({ q, botUa: BOT_UA });   // one outcome row per sign-in callback (cal-growth-auth-outcome-v1)
+  const AUTHO = authOutcome({ q, botUa: BOT_UA, vid: r => FUNNEL.vid(r), ownHost: (() => { try { return new URL(opts.publicUrl || "https://caldera.social").host.replace(/^www\./, ""); } catch { return ""; } })() });   // one outcome row per sign-in callback (cal-growth-auth-outcome-v1)
   { const go = () => { try { AUTHO.sweep(); } catch { /* next minute */ } }; setInterval(go, 60_000).unref?.(); }
   /** /world, rendered with its big parts as cached files (cal-product-world-weight-v1) */
   function worldRender(embed: boolean, viewer: string | null): string {
@@ -3037,7 +3037,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
       // ids arrive percent-encoded ("cal%3A...") when a proxy passes the raw URI through; API routes match the decoded form
       const p = url.pathname.startsWith("/v1/") ? url.pathname.replace(/%3A/gi, ":") : url.pathname;
       if (req.method === "OPTIONS") return json(res, 204, {});
-      REFS.hit(req, url);
+      REFS.hit(req, url); AUTHO.view(req, res, p);   // page views in memory, so a sign-in start with none before it is "direct" (cal-product-robot-tag-v1)
       if (WORLD_FILES.route(req, res, p)) return;   // /world's cached script, style and data files (cal-product-world-weight-v1)
       if (url.search.includes("asc=")) AS.capture(req, res, url);   // Agency Super click id, 30-day first-party cookie
       // email click-through per member (2026-10-29): our emails tag every link ?src=email-<kind>; a signed-in member who
