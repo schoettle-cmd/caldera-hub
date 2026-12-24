@@ -2016,7 +2016,8 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
     return { boards, posts };
   }
   const learnUrl = opts.email?.learnUrl ?? (opts.email?.resendKey && !opts.email?.send ? process.env.LEARN_URL || undefined : undefined);
-  const mail = emailer({ q, seal, unseal, hub: opts.publicUrl || "https://caldera.social", pepper: PRIV_KEY, send: opts.email?.send, resendKey: opts.email?.resendKey, learnUrl, digest: digestFor, network: networkFor, news: opts.email?.schedule ? () => newsToday(q) : undefined, rank: { active: d => ext.digestActive(d), subject: d => ext.digestSubject(d) } });
+  const mail = emailer({ q, seal, unseal, hub: opts.publicUrl || "https://caldera.social", pepper: PRIV_KEY, send: opts.email?.send, resendKey: opts.email?.resendKey, learnUrl, digest: digestFor, network: networkFor, news: opts.email?.schedule ? () => newsToday(q) : undefined, rank: { active: d => ext.digestActive(d), subject: d => ext.digestSubject(d) },
+    lastSeen: id => { try { return ((q("SELECT MAX(day) d FROM member_days WHERE owner=?").get(id) as any)?.d as string) || null; } catch { return undefined; } } });
   const CODES = signinCodes(q, e => mail.hashOf(e));   // "Email me a code" (sign-in standard, 2026-10-29)
   if (opts.email?.schedule) mail.schedule();
   // the weekly "What's new" feature email (Growth Engine writes it; featuremail.ts only sends it), on the same switch as the digest

@@ -15,6 +15,7 @@ export const POSTAL = "mjonesone, LLC, 450 S Melrose Dr, Vista, CA 92081";
 /** `src` = which email this is (e.g. "email-digest"): every link back to our own site gets ?src=<it> so visits from email are attributable */
 import type { NewsItem } from "./news";
 import { refParam } from "./refcount";
+import { idleDays } from "./armory";
 export interface Mail { to: string; subject: string;
   /** sender for this mail (default ctx.from), e.g. "Caldera <inbox@caldera.social>" for notification mail */
   from?: string; html: string; text: string; headers?: Record<string, string>; src?: string; kind?: string;
@@ -102,6 +103,30 @@ export interface EmailCtx {
   network?: (owner: string, since: string) => Network; news?: () => Promise<NewsItem[]>;
   /** open-core hooks: is today worth an email, and its subject line (the hub passes its loaded extensions) */
   rank?: { active(d: DigestData): boolean; subject(d: DigestData): string };
+  /** the member's last signed-in day, "YYYY-MM-DD" (null: none on record); absent = no stop rule for the daily summary */
+  lastSeen?: (owner: string) => string | null | undefined;
+}
+
+/** Stop rule for the daily summary (2026-12-24). It went to every confirmed address on each active day and once a week on
+ *  quiet weeks, with no end, also to members who had not opened Caldera for months. It now follows the last sign of the
+ *  person: their last signed-in day (site or Obsidian plugin) or the day they asked for this mail, whichever is later.
+ *  Up to 14 days = as before; 15 to 30 days = at most one mail in 7 days; over 30 days, or no sign on record = no mail.
+ *  A visit starts it again. Mails about one event (a request, a message, a battle report) are not part of this rule.
+ *  `idle` = whole days since that sign; null = none on record; undefined = the hub cannot tell (mail as before).
+ *  `sinceLast` = days since the last daily summary (null = none sent yet). */
+export const DAILY_MAIL = { dailyDays: 14, weeklyDays: 30, weeklyGap: 6.5 };
+export function dailyMailDue(o: { idle: number | null | undefined; sinceLast: number | null }): boolean {
+  if (o.idle === undefined) return true;
+  if (o.idle === null || !(o.idle >= 0)) return false;
+  if (o.idle <= DAILY_MAIL.dailyDays) return true;
+  if (o.idle <= DAILY_MAIL.weeklyDays) return o.sinceLast === null || !(o.sinceLast < DAILY_MAIL.weeklyGap);
+  return false;
+}
+/** the later of the last signed-in day and the day the member asked for the mail; undefined when the hub cannot tell */
+export function lastSignDay(seen: string | null | undefined, created: string | null | undefined): string | null | undefined {
+  if (seen === undefined) return undefined;
+  const day = (v: unknown) => /^\d{4}-\d\d-\d\d/.test(String(v || "")) ? String(v).slice(0, 10) : "";
+  return [day(seen), day(created)].filter(Boolean).sort().pop() || null;
 }
 
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
@@ -592,6 +617,9 @@ ${tiles}<tr><td class="cd-pad" style="padding:16px 20px 0">${H.join("\n")}</td><
     const news = ctx.news ? await ctx.news().catch((e: any) => { console.error("digest news", e?.message); return []; }) : [];
     for (const r of q("SELECT * FROM email_subs WHERE confirmed=1").all() as any[]) {
       const to = addr(r); if (!to || suppressed(to)) { skipped++; continue; }
+      // stop rule (dailyMailDue): a member who stopped coming gets one mail a week, then none; last_sent stays, so the first mail after a visit covers the gap
+      const idle = idleDays(lastSignDay(ctx.lastSeen ? ctx.lastSeen(r.owner) : undefined, r.created), Date.now());
+      if (!dailyMailDue({ idle, sinceLast: r.last_sent && Date.parse(r.last_sent) ? (Date.now() - Date.parse(r.last_sent)) / DAY : null })) { skipped++; continue; }
       const since = r.last_sent || new Date(Date.now() - DAY).toISOString();
       const d = ctx.digest(r.owner, since); if (!d) { skipped++; continue; }
       // links into the garden have no timestamp: compare with the count at the last send
