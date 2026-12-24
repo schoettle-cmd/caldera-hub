@@ -227,7 +227,7 @@ export function emailer(ctx: EmailCtx) {
       const wait = lastSend + 125 - Date.now(); if (wait > 0) await sleep(wait);
       for (let attempt = 0; ; attempt++) {
         lastSend = Date.now();
-        const r = await fetch("https://api.resend.com/emails", { method: "POST",
+        const r = await fetch("https://api.resend.com/emails", { method: "POST", signal: AbortSignal.timeout(30_000),   // sends run one at a time: a hung call held all mail, also sign-in codes
           headers: { authorization: "Bearer " + ctx.resendKey, "content-type": "application/json", "user-agent": "Mozilla/5.0 (caldera-hub)", ...(m.idempotencyKey ? { "idempotency-key": m.idempotencyKey.slice(0, 256) } : {}) },
           body: JSON.stringify({ from: m.from || ctx.from || "Caldera <hello@caldera.social>", reply_to: ctx.replyTo || "hello@caldera.social", to: [m.to], subject: m.subject, html: m.html, text: m.text, headers: m.headers }) });
         if (r.ok) return;

@@ -441,7 +441,7 @@ export function github(ctx: GhCtx) {
     const r = ctx.accept(manifest); if (r.status !== 200) throw new Error(r.body?.error || "couldn't publish");
     const dir = path.join(ctx.dataDir, "profiles", handle);
     fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(path.join(dir, "img"), { recursive: true }); fs.mkdirSync(path.join(dir, "assets"), { recursive: true });
-    for (const [k, v] of Object.entries(files)) { const f = path.join(dir, path.normalize(k)); if (!f.startsWith(dir)) continue; fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, v); }
+    for (const [k, v] of Object.entries(files)) { const f = path.join(dir, path.normalize(k)); if (!f.startsWith(dir + path.sep)) continue; fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, v); }
     fs.writeFileSync(path.join(dir, "caldera.json"), JSON.stringify(manifest));
     // live traffic + agents: one site key per district, the agent key with a hashed repo -> district map
     const have = new Map((q("SELECT key, project FROM traffic_sites WHERE owner=?").all(id.id) as any[]).map(x => [x.project, x.key]));

@@ -516,6 +516,11 @@ export function createHub(opts: HubOptions) {
     CREATE TABLE IF NOT EXISTS friend_meta (k TEXT PRIMARY KEY, v TEXT);
     CREATE TABLE IF NOT EXISTS seen_envelopes (hash TEXT PRIMARY KEY, ts INTEGER);
     CREATE TABLE IF NOT EXISTS erased_profiles (hash TEXT PRIMARY KEY, ts INTEGER);
+    CREATE INDEX IF NOT EXISTS friends_b ON friends(b);
+    CREATE INDEX IF NOT EXISTS gravity_to ON gravity(recipient, ts);
+    CREATE INDEX IF NOT EXISTS gravity_from ON gravity(sender, recipient);
+    CREATE INDEX IF NOT EXISTS ledger_who ON ledger(who, ts);
+    CREATE INDEX IF NOT EXISTS env_from ON envelopes(sender, type);
   `);
   // how two people became friends: request (accepted), invite (accepted request from an invitee), founder (the welcome
   // friendship every new profile gets), repo (both work on the same public GitHub repo; why = owner/repo)
@@ -3494,7 +3499,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
         if (rel.endsWith("/")) rel += "index.html";
         if (!C.gardenEnabled() && gardenPath(rel)) { res.writeHead(404); return res.end("not found"); }   // garden paused: files stay, nobody sees them
         const file = path.join(dir, path.normalize(rel));
-        if (!file.startsWith(dir) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+        if (!file.startsWith(dir + path.sep) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
           const ns = rel.match(/^n\/([a-z0-9][a-z0-9-]*)\.html$/), tb = ns ? tombstoned(m[1], ns[1]) : undefined;
           if (tb) { res.writeHead(410, { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache", "x-robots-tag": "noindex" }); return res.end(navify(tombstonePage(m[1], ns![1], tb))); }
           if (rel.endsWith(".html")) {   // a missing page (deleted profile, old link): a friendly page with a way on, not a bare "not found"
@@ -4398,7 +4403,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
       let priv: { layer: string; pages: Record<string, string> } = { layer: "", pages: {} };
       if (row) { try { const s = unseal(row.blob); priv = s.startsWith('{"layer"') ? JSON.parse(s) : { layer: s, pages: {} }; } catch { priv = { layer: "<p>Couldn't read the private layer. Push again from Obsidian.</p>", pages: {} }; } }
       const own = !pub && priv.pages[rel];
-      if (!own && (!file.startsWith(dir) || !fs.existsSync(file) || fs.statSync(file).isDirectory())) { res.writeHead(404); return res.end("not found"); }
+      if (!own && (!file.startsWith(dir + path.sep) || !fs.existsSync(file) || fs.statSync(file).isDirectory())) { res.writeHead(404); return res.end("not found"); }
       res.removeHeader("x-frame-options");
       const headers = { "content-type": own ? "text/html; charset=utf-8" : MIME[path.extname(file).toLowerCase()] || "application/octet-stream", "content-security-policy": PROFILE_CSP };
       if (!own && path.extname(file).toLowerCase() !== ".html") { res.writeHead(200, headers); return fs.createReadStream(file).pipe(res); }

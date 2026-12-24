@@ -231,7 +231,8 @@ export function growthHub(c: GrowthHubCtx) {
     const sec = secret(); if (!sec) return c.json(res, 404, { error: "not configured" });
     const raw = await rawBody(req), sig = String(req.headers["x-hub-signature-256"] || "");
     const want = "sha256=" + crypto.createHmac("sha256", sec).update(raw).digest("hex");
-    if (sig.length !== want.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(want))) return c.json(res, 401, { error: "bad signature" });
+    const sigB = Buffer.from(sig), wantB = Buffer.from(want);   // byte lengths: a non-ASCII header made timingSafeEqual throw (500)
+    if (sigB.length !== wantB.length || !crypto.timingSafeEqual(sigB, wantB)) return c.json(res, 401, { error: "bad signature" });
     let body: any = null; try { body = JSON.parse(raw); } catch { return c.json(res, 400, { error: "bad json" }); }
     const logins = new Map(c.members().filter(m => m.login).map(m => [m.login!.toLowerCase(), m.id] as [string, string]));
     let n = 0; for (const e of webhookEvents(String(req.headers["x-github-event"] || ""), body, l => logins.get(l.toLowerCase()) || null, now())) if (S.add(e)) n++;

@@ -241,7 +241,7 @@ export function emailPages(c: EmailCtx) {
     const r = c.accept(manifest); if (r.status !== 200) throw new Error(r.body?.error || "couldn't publish");
     const dir = path.join(c.dataDir, "profiles", handle);
     fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(path.join(dir, "assets"), { recursive: true });
-    for (const [k, v] of Object.entries(files)) { const f = path.join(dir, path.normalize(k)); if (!f.startsWith(dir)) continue; fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, v); }
+    for (const [k, v] of Object.entries(files)) { const f = path.join(dir, path.normalize(k)); if (!f.startsWith(dir + path.sep)) continue; fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, v); }
     fs.writeFileSync(path.join(dir, "caldera.json"), JSON.stringify(manifest));
     // live visitors: one site key per project, so the website snippet works for these cities too
     const have = new Set((q("SELECT project FROM traffic_sites WHERE owner=?").all(id.id) as any[]).map(x => x.project));

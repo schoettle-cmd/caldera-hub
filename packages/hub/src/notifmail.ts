@@ -190,7 +190,7 @@ export function notifMail(c: NotifCtx) {
     }
     if (p === "/v1/notif/off" && (req.method === "GET" || req.method === "POST")) {
       const t = String(url.searchParams.get("t") || "") as NType, o = String(url.searchParams.get("o") || ""), s = String(url.searchParams.get("s") || "");
-      const ok = NOTIF_TYPES.includes(t) && !!o && s.length === 32 && crypto.timingSafeEqual(Buffer.from(s), Buffer.from(sig(t, o)));
+      const ok = NOTIF_TYPES.includes(t) && !!o && Buffer.byteLength(s) === 32 && s.length === 32 && crypto.timingSafeEqual(Buffer.from(s), Buffer.from(sig(t, o)));
       res.writeHead(ok ? 200 : 400, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer" });
       if (!ok) { res.end(c.page("Link not valid", `<p>This link isn't valid. You can change your emails in <a href="/settings#email-prefs">Settings</a>.</p>`)); return true; }
       const label = { messages: "message", replies: "reply", updates: "update" }[t];
