@@ -514,6 +514,8 @@ export function createHub(opts: HubOptions) {
     CREATE TABLE IF NOT EXISTS gh_circle (member TEXT, login TEXT, relation TEXT, repo TEXT, seen TEXT, PRIMARY KEY (member, login, relation, repo));
     CREATE INDEX IF NOT EXISTS gh_circle_login ON gh_circle(login);
     CREATE TABLE IF NOT EXISTS friend_meta (k TEXT PRIMARY KEY, v TEXT);
+    CREATE TABLE IF NOT EXISTS seen_envelopes (hash TEXT PRIMARY KEY, ts INTEGER);
+    CREATE TABLE IF NOT EXISTS erased_profiles (hash TEXT PRIMARY KEY, ts INTEGER);
   `);
   // how two people became friends: request (accepted), invite (accepted request from an invitee), founder (the welcome
   // friendship every new profile gets), repo (both work on the same public GitHub repo; why = owner/repo)
@@ -785,6 +787,22 @@ export function createHub(opts: HubOptions) {
     const age = Date.now() - Date.parse(e.ts);
     if (!(age > -5 * 60_000 && age < 30 * DAY)) return { status: 400, body: { error: "stale or future timestamp" } };
     const b = e.body || {};
+    // An envelope is applied once. Only the signed fields count: an added key does not make a new envelope.
+    // Manifests have their own order rule below.
+    const seen = e.type === "profile.manifest" ? "" : crypto.createHash("sha256").update(C.canonical({ v: e.v, type: e.type, from: e.from, ts: e.ts, body: e.body })).digest("hex");
+    if (seen && q("SELECT 1 FROM seen_envelopes WHERE hash=?").get(seen)) return { status: 200, body: { ok: true, duplicate: true } };
+    const r = apply(e, b);
+    if (seen && r.status === 200) {
+      q("INSERT OR IGNORE INTO seen_envelopes VALUES (?,?)").run(seen, Date.now());
+      if (Math.random() < 0.01) q("DELETE FROM seen_envelopes WHERE ts < ?").run(Date.now() - 31 * DAY);
+    }
+    return r;
+  }
+  /** A deleted profile leaves only this hash and the time, never its id. */
+  const idHash = (id: string) => crypto.createHash("sha256").update(id).digest("hex");
+  /** When the manifest we hold for a profile was signed (NaN: no profile, or not readable). */
+  const manifestTs = (pr: any): number => { try { return Date.parse(String(JSON.parse(pr.manifest).ts)); } catch { return NaN; } };
+  function apply(e: C.Envelope, b: any): { status: number; body: any } {
     switch (e.type) {
       case "profile.manifest": {
         const handle = String(b.handle || "").toLowerCase();
@@ -796,6 +814,10 @@ export function createHub(opts: HubOptions) {
         const owner = handle ? byHandle(handle) : null;
         if (owner && owner.id !== e.from) return { status: 409, body: { error: "handle taken" } };
         const existing = profile(e.from);
+        // manifests only move forward: not older than the one we hold, and not from before the owner deleted the profile
+        if (existing) { if (Date.parse(e.ts) < manifestTs(existing)) return { status: 409, body: { error: "a newer version of this profile is already published" } }; }
+        else { const gone = q("SELECT ts FROM erased_profiles WHERE hash=?").get(idHash(e.from)) as any;
+          if (gone && Date.parse(e.ts) <= gone.ts) return { status: 409, body: { error: "this profile was deleted; publish again to make a new one" } }; }
         if (!existing) q("INSERT INTO ledger VALUES (?,?,?,?,?)").run(e.from, C.STARTING_CREDITS, "welcome", "", now());
         // never call someone "Untitled": a blank or placeholder name keeps the name we already had, else their handle
         const realName = (v: unknown) => { const x = String(v ?? "").trim(); return x && !/^untitled$/i.test(x) ? x : ""; };
@@ -1295,6 +1317,7 @@ p{color:var(--muted)}ul{padding-left:18px}li{margin:6px 0}.card{border:1px solid
   let JOIN: ReturnType<typeof joinModule> | null = null;   // /join, the profile-type selector, and the sign-up touchpoints
   let EMP: ReturnType<typeof emailPages> | null = null;   // pages made by email + an AI (no GitHub, no Obsidian)
   function erase(id: string) {
+    q("INSERT OR REPLACE INTO erased_profiles VALUES (?,?)").run(idHash(id), Date.now());
     FLOWS.erased(id); REFS.erase(id); AUTHO.erase(id);
     FEED?.erase(id); MSG?.erase(id); NOTIF?.erase(id); CHAT?.erase(id); GUIDE?.erase(id); TOOLS?.erase(id); GIFTS?.erase(id); EMP?.erase(id); PM.erase(id);
     q("DELETE FROM alerts WHERE target=?").run(id); q("DELETE FROM handle_aliases WHERE id=?").run(id);
@@ -1736,10 +1759,10 @@ p{color:var(--muted)}ul{padding-left:18px}li{margin:6px 0}.card{border:1px solid
     return !!q(`SELECT 1 FROM traffic t JOIN traffic_sites s ON s.key=t.key WHERE s.owner=? AND t.ts > ? LIMIT 1`).get(owner, wk) || !!q("SELECT 1 FROM agents WHERE owner=? AND ts > ? LIMIT 1").get(owner, wk); };
   /** An older Caldera (say, a stale copy still running on another device) must not overwrite what a newer one published. */
   const semver = (v: unknown) => String(v || "0.0.0").split(".").map(x => parseInt(x, 10) || 0);
-  function staleClient(owner: string, kind: string, v: unknown): string | null {
+  function staleClient(owner: string, kind: string, v: unknown, record = true): string | null {
     const row = q("SELECT v FROM client_versions WHERE owner=? AND kind=?").get(owner, kind) as any, a = semver(v), b = semver(row?.v);
     for (let i = 0; i < 3; i++) { if ((a[i] || 0) > (b[i] || 0)) break; if ((a[i] || 0) < (b[i] || 0)) return row.v; }
-    q("INSERT OR REPLACE INTO client_versions VALUES (?,?,?)").run(owner, kind, String(v || "0.0.0").slice(0, 20));
+    if (record) q("INSERT OR REPLACE INTO client_versions VALUES (?,?,?)").run(owner, kind, String(v || "0.0.0").slice(0, 20));
     return null;
   }
   const liveScript = (cfg: object) => `<script>window.CALDERA_LIVE=${JSON.stringify(cfg).replace(/</g, "\\u003c")}</script>`;
@@ -3423,9 +3446,12 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
       if (req.method === "POST" && m) {
         const body = await readBody(req);
         if (body.manifest?.from !== m[1]) return json(res, 403, { error: "manifest must be signed by the profile" });
-        { const newer = staleClient(m[1], "bundle", body.v); if (newer) return json(res, 409, { error: `Caldera ${newer} already published this profile; update Caldera on this device (you have ${body.v || "an older version"})` }); }
+        { const newer = staleClient(m[1], "bundle", body.v, false); if (newer) return json(res, 409, { error: `Caldera ${newer} already published this profile; update Caldera on this device (you have ${body.v || "an older version"})` }); }
         if (!profile(m[1]) && !allowNewProfile(req)) return json(res, 429, { error: "Lots of people are signing up from your network right now. Wait a minute and try again." });
+        // every publish signs a new manifest, so the files that come with it need a newer one than we hold
+        if (Date.parse(String(body.manifest.ts)) <= manifestTs(profile(m[1]))) return json(res, 409, { error: "this version is already published; publish again from Caldera" });
         const r = accept(body.manifest); if (r.status !== 200) return json(res, r.status, r.body);
+        staleClient(m[1], "bundle", body.v);   // recorded only after the signature passed
         const handle = r.body.handle; if (!handle) return json(res, 400, { error: "a handle is required to host a page" });
         const dir = path.join(opts.dataDir, "profiles", handle);
         fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true });
