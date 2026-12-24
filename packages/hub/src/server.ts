@@ -2051,6 +2051,7 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
     send: m => mail.sendRaw(m), emailOn: () => process.env.CALDERA_BATTLE_EMAIL === "1",
     // the Armory (armory.ts): bell alerts always; the "Armory open" email only with CALDERA_ARMORY_EMAIL=1 (Mike's rule: no email without his OK)
     alertPost: o => { try { alerts.post(o); } catch (e: any) { console.error("[armory] alert", e?.message); } }, unsubAll: id => mail.unsubUrlOf(id), armoryEmailOn: () => process.env.CALDERA_ARMORY_EMAIL === "1",
+    lastSeen: id => { try { return ((q("SELECT MAX(day) d FROM member_days WHERE owner=?").get(id) as any)?.d as string) || null; } catch { return undefined; } },
     lands: () => FR ? FR.store.live().map(l => ({ login: l.login, repos: l.city })) : [],
     systemPost: (k, t, l) => SYS.systemPost(k, t, l), sysPosted: k => SYS.posted(k)?.post_id || null, png: (svg, w) => toPng(svg, w),
     avatar: id => { const pr = profile(id); const a = pr?.handle ? body(pr).photos?.avatar : null; return a ? `/@${pr.handle}/${String(a).replace(/^\.?\//, "")}` : null; },

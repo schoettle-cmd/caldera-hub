@@ -24,7 +24,7 @@ import { giftMail } from "./giftmail";
 import { withDuels } from "./challenge";
 import { battleTrack } from "./battletrack";
 import { homeNight, type HomeBattle } from "./homebattle";
-import { ARMORY, bombOf, armoryNow, armoryStore, armoryPrefs, alertDue, alertText, armoryEmail, checkWord, cleanTz, clockIn, openAlertAt, remindAt, type BombKind } from "./armory";
+import { ARMORY, bombOf, armoryNow, armoryStore, armoryPrefs, alertDue, alertText, armoryEmail, armoryMailDue, idleDays, checkWord, cleanTz, clockIn, openAlertAt, remindAt, type BombKind } from "./armory";
 import { refParam } from "./refcount";
 import { AB, abPlace, agentBattleStore, agentBattlesOn, agentNote, agentHowTo, type AgentPageView } from "./agentbattle";
 import { doorStore, invitesLive, plainFighter } from "./agentdoor";
@@ -59,6 +59,7 @@ export interface BattleHubCtx {
   /** a personal bell alert (alerts.ts); `key` folds repeats into one row */ alertPost?: (o: { target: string; key: string; title: string; body: string; ctaLabel?: string; ctaUrl?: string; by?: string }) => void;
   /** the one-click unsubscribe-from-all link for a member */ unsubAll?: (profileId: string) => string | null;
   /** CALDERA_ARMORY_EMAIL=1: the once-a-day "Armory open" email may go out (off until Mike approves sending) */ armoryEmailOn?: () => boolean;
+  /** the member's last signed-in day, "YYYY-MM-DD" Los Angeles (null: none on record); absent = no stop rule for the Armory email */ lastSeen?: (profileId: string) => string | null | undefined;
   /** Frontier lands (frontier.ts) on the map now: Armory bombs can aim at them */ lands?: () => { login: string; repos: any[] }[];
   /** the feed post id written for a sysposts key ("battle:<day>"), for the gift email's summary link */ sysPosted?: (key: string) => string | null;
   /** SVG -> PNG (cards.ts toPng), for the bomb images in the gift email */ png?: (svg: string, width: number) => Promise<Buffer>;
@@ -609,6 +610,7 @@ export function battleHub(c: BattleHubCtx) {
       const reward = A.rewarded(m.id, n), t = alertText(due.kind, { lock: w.lock, tz: pr.tz, balance: bal, reward });
       c.alertPost({ target: m.id, key: "armory:" + due.night, title: t.title, body: t.body, ctaLabel: t.ctaLabel, ctaUrl: t.ctaUrl, by: "armory" }); sent++;
       if (due.kind === "open" && mailOn && pr.mail) {
+        if (!armoryMailDue({ night: due.night, idle: idleDays(c.lastSeen ? c.lastSeen(m.id) : undefined, at) })) continue;   // stop rule: no nightly mail to a member who stopped coming (armory.ts)
         const to = c.emailOf(m.id); if (!to || !claimAddr(to, due.night)) continue;
         const un = `${c.hub.replace(/\/$/, "")}/u/armory?t=${pr.token}`, mail = armoryEmail({ name: m.name || m.handle, lock: w.lock, tz: pr.tz, balance: bal, reward, hub: c.hub, unsubArmory: un, unsubAll: c.unsubAll?.(m.id) || un, postal: c.postal });
         await c.send({ to, subject: mail.subject, html: mail.html, text: mail.text, src: "armory-open", kind: "armory", learnProgram: "caldera_armory_open", clickOwner: m.id, headers: { "List-Unsubscribe": `<${un}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } }).catch((e: any) => console.error("[armory] send", e?.message));

@@ -195,6 +195,27 @@ export function alertDue(o: { now: number; tz: string; open: boolean; remind: bo
   return null;
 }
 
+/** Stop rule for the "Armory open" EMAIL (2026-12-24; the bell alert is not touched). The email went every battle night to
+ *  every city in the battles with credits and no bombs, also to members who had not opened Caldera for months. It now
+ *  follows the member's last signed-in day (site or Obsidian plugin): seen in the last 14 days = every night;
+ *  15 to 30 days = one night in seven; over 30 days, or no visit on record = no email. A visit starts it again.
+ *  `idle` = whole days since the last visit; null = no visit on record; undefined = the hub cannot tell (mail as before). */
+export const ARMORY_MAIL = { nightlyDays: 14, weeklyDays: 30 };
+export function armoryMailDue(o: { night: number; idle: number | null | undefined }): boolean {
+  if (o.idle === undefined) return true;
+  if (o.idle === null || !(o.idle >= 0)) return false;
+  if (o.idle <= ARMORY_MAIL.nightlyDays) return true;
+  if (o.idle <= ARMORY_MAIL.weeklyDays) return o.night % 7 === 0;
+  return false;
+}
+/** whole days from a "YYYY-MM-DD" day to the Los Angeles day of `now` (null in = null out) */
+export function idleDays(lastDay: string | null | undefined, now: number): number | null | undefined {
+  if (lastDay === undefined) return undefined;
+  const a = lastDay ? Date.parse(lastDay + "T00:00:00Z") : NaN; if (!Number.isFinite(a)) return null;
+  const b = Date.parse(new Date(now).toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" }) + "T00:00:00Z");
+  return Math.max(0, Math.round((b - a) / 86_400_000));
+}
+
 /** the bell row (and push text) for an alert; md for alertsStore's mdLite */
 export function alertText(kind: "open" | "remind", o: { lock: number; tz: string; balance: number; reward: number }) {
   const at = clockIn(o.lock, o.tz), bal = `Balance: **${o.balance} credits**${o.reward > 0 ? `, +${o.reward} from the last battle` : ""}.`;
