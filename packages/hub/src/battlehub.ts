@@ -33,7 +33,7 @@ import { battleAiStore, aiMovesOf, aiPower, readBack, BAI, type AiMove } from ".
 import { shotsFor, countOf, costOf } from "./battle";
 
 type Q = (sql: string) => { run: (...a: any[]) => any; get: (...a: any[]) => any; all: (...a: any[]) => any[] };
-export interface BattleMail { to: string; subject: string; html: string; text: string; headers?: Record<string, string>; src?: string; kind?: string; learnProgram?: string }
+export interface BattleMail { to: string; subject: string; html: string; text: string; headers?: Record<string, string>; src?: string; kind?: string; learnProgram?: string; /** the member: adds the per-send click token (email.ts mail_tokens) */ clickOwner?: string }
 export interface BattleHubCtx {
   q: Q; hub: string; postal: string;
   /** agent-run battles (agentbattle.ts): a Bearer agent token's owner and agent name, the member's live agent names, events, the public page and its card */
@@ -611,7 +611,7 @@ export function battleHub(c: BattleHubCtx) {
       if (due.kind === "open" && mailOn && pr.mail) {
         const to = c.emailOf(m.id); if (!to || !claimAddr(to, due.night)) continue;
         const un = `${c.hub.replace(/\/$/, "")}/u/armory?t=${pr.token}`, mail = armoryEmail({ name: m.name || m.handle, lock: w.lock, tz: pr.tz, balance: bal, reward, hub: c.hub, unsubArmory: un, unsubAll: c.unsubAll?.(m.id) || un, postal: c.postal });
-        await c.send({ to, subject: mail.subject, html: mail.html, text: mail.text, src: "armory-open", kind: "armory", learnProgram: "caldera_armory_open", headers: { "List-Unsubscribe": `<${un}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } }).catch((e: any) => console.error("[armory] send", e?.message));
+        await c.send({ to, subject: mail.subject, html: mail.html, text: mail.text, src: "armory-open", kind: "armory", learnProgram: "caldera_armory_open", clickOwner: m.id, headers: { "List-Unsubscribe": `<${un}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } }).catch((e: any) => console.error("[armory] send", e?.message));
       }
     }
     return { sent };

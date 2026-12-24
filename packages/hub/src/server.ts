@@ -1345,7 +1345,7 @@ p{color:var(--muted)}ul{padding-left:18px}li{margin:6px 0}.card{border:1px solid
     const del = (sql: string, ...a: unknown[]) => { try { q(sql).run(...a); } catch { /* table not created yet */ } };
     for (const [t, col] of [["alert_reads", "owner"], ["member_tags", "member"], ["tag_edits", "member"], ["member_days", "owner"], ["feed_seen", "member"], ["search_prefs", "owner"], ["msg_emailed", "owner"], ["msg_emailed", "sender"], ["private_mode_prompted", "owner"], ["tie_seen", "owner"]])
       del(`DELETE FROM ${t} WHERE ${col}=?`, id);
-    del("DELETE FROM intros WHERE a=? OR b=?", id, id);
+    del("DELETE FROM intros WHERE a=? OR b=?", id, id); del("DELETE FROM mail_tokens WHERE owner=?", id);   // per-send mail click marks
     try { for (const g of q("SELECT gh_id FROM gh_accounts WHERE profile_id=?").all(id) as any[]) del("DELETE FROM gh_sessions WHERE gh_id=?", g.gh_id); } catch { /* no GitHub sign-in */ }
     del("DELETE FROM gh_accounts WHERE profile_id=?", id); del("DELETE FROM gh_links WHERE profile_id=?", id);
     for (const t of ["land_gh", "land_side", "land_hist"]) del(`DELETE FROM ${t} WHERE profile=?`, id);   // the World's Expansion view
@@ -3057,7 +3057,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
     guardLinks(req, res, [], () => headerFor(req, (() => { try { return new URL(req.url || "/", "http://hub").pathname; } catch { return "/"; } })()));
     try {
       if (req.method === "HEAD") {   // link checkers (e.g. the Obsidian directory) probe with HEAD: answer like GET, without a body
-        req.method = "GET"; const end = res.end.bind(res);
+        req.method = "GET"; (req as any).wasHead = true; const end = res.end.bind(res);
         (res as any).write = () => true; (res as any).end = (..._a: unknown[]) => end();
       }
       if (limited(req)) return json(res, 429, { error: "slow down" });
@@ -3073,6 +3073,12 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
       // brings people back (caldera-agg reads email_clicks). Counting never breaks a request.
       if (req.method === "GET" && /^email-[a-z-]{1,30}$/.test(url.searchParams.get("src") || "")) {
         try { const who = memberOf(req); if (who) q("INSERT OR IGNORE INTO email_clicks VALUES (?,?,?)").run(who, funnelDay(), url.searchParams.get("src")); } catch { /* best effort */ }
+      }
+      // per-send click record (12-24): a mail link carries ?mt=<token>; a real reader's first click marks that send, also when
+      // the reader is signed out (the daily summary and the Armory alert had no click number without a sign-in). An
+      // unsubscribe is not a click, and a HEAD probe (link checkers) is not a reader. The token signs nobody in.
+      if (req.method === "GET" && !(req as any).wasHead && url.searchParams.has("mt") && !p.startsWith("/u/")) {
+        try { mail.tokenClick(url.searchParams.get("mt"), String(req.headers["user-agent"] || "")); } catch { /* best effort */ }
       }
       // the shared learning loop (Growth Engine, 11-06): a click from a learning email, tied to the member by the link's opaque
       // token (never an address in the URL) or their sign-in; and the daily's goal, a signed-in return visit within 48 h of it.

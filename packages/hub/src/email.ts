@@ -20,6 +20,8 @@ export interface Mail { to: string; subject: string;
   from?: string; html: string; text: string; headers?: Record<string, string>; src?: string; kind?: string;
   /** Growth Engine's shared learning loop: which program and arm this send is (goes to the mail guard, which counts the send) */
   learn?: { program: string; arm: string };
+  /** the member this mail goes to: every own link gets a per-send token (mt), so a click counts for a signed-out reader too */
+  clickOwner?: string;
   /** extra query params for every link back to our own site, next to src= (utm_campaign, utm_content, and our opaque lt token) */
   utm?: Record<string, string>;
   /** a click-only learning program (LEARN_PROGRAMS): send() asks for the arm, tells the guard, and adds lp + lt to our links */
@@ -214,7 +216,31 @@ export function emailer(ctx: EmailCtx) {
     if (q("SELECT 1 FROM email_prompt WHERE owner=? AND dismissed IS NOT NULL").get(owner)) return null; return { suggestion: suggestion(owner) }; };
   const dismissPrompt = (owner: string) => q("INSERT OR REPLACE INTO email_prompt VALUES (?,?)").run(owner, new Date().toISOString());
 
+  // Per-send click record (2026-12-24): a mail with `clickOwner` gets one opaque token; every own link carries it as `mt`.
+  // One row per mail that really went out (a guard "no" or a failed send drops the row), so "clicks per 100 sends" can be
+  // read from this table alone. The token attributes a click; it signs nobody in. Rows live 35 days.
+  q("CREATE TABLE IF NOT EXISTS mail_tokens (token TEXT PRIMARY KEY, owner TEXT, src TEXT, ts TEXT, clicked TEXT)").run();
+  q("CREATE INDEX IF NOT EXISTS mail_tokens_owner ON mail_tokens (owner)").run();
+  const SCANNER = /bot\b|crawl|spider|scan|preview|proxy|fetch|monitor|curl|wget|python|java\/|go-http|okhttp|axios|node|headless|phantom|barracuda|mimecast|proofpoint|safelinks|googleimageproxy|yahoomailproxy/i;
+  /** a real reader's click on a mail link: marks the send (first click only) and returns its owner and mail kind; else null */
+  function tokenClick(token: string | null | undefined, ua: string): { owner: string; src: string; first: boolean } | null {
+    try {
+      if (!token || !/^[\w-]{8,64}$/.test(token)) return null;
+      const u = String(ua || ""); if (u.length < 20 || SCANNER.test(u)) return null;
+      const t = q("SELECT owner, src, clicked FROM mail_tokens WHERE token=?").get(token) as any; if (!t) return null;
+      if (!t.clicked) q("UPDATE mail_tokens SET clicked=? WHERE token=? AND clicked IS NULL").run(new Date().toISOString(), token);
+      return { owner: t.owner, src: t.src, first: !t.clicked };
+    } catch { return null; }
+  }
+  /** sends and clicked sends per mail kind since a time (ISO): the "clicks per 100 sends" read */
+  const tokenStats = (since: string) => q("SELECT src, COUNT(*) sent, COUNT(clicked) clicked, COUNT(DISTINCT owner) members FROM mail_tokens WHERE ts >= ? GROUP BY src ORDER BY src").all(since) as { src: string; sent: number; clicked: number; members: number }[];
   async function send(m0: Mail) {
+    if (!m0.clickOwner || !m0.src || m0.raw) return send0(m0);
+    const mt = crypto.randomBytes(9).toString("base64url"), drop = () => { try { q("DELETE FROM mail_tokens WHERE token=?").run(mt); } catch { /* best effort */ } };
+    try { q("INSERT INTO mail_tokens (token, owner, src, ts, clicked) VALUES (?,?,?,?,NULL)").run(mt, m0.clickOwner, m0.src, new Date().toISOString()); } catch { return send0(m0); }
+    try { const r = await send0({ ...m0, utm: { ...(m0.utm || {}), mt } }); if (r === false) drop(); return r; } catch (e) { drop(); throw e; }
+  }
+  async function send0(m0: Mail) {
     if (m0.learnProgram && !m0.learn) m0 = await learnTag(m0);
     const m: Mail = m0.raw && m0.utm?.lp ? { ...m0, html: tagLinks(m0.html, hub, "", true, { lp: m0.utm.lp, lt: m0.utm.lt }), text: tagLinks(m0.text, hub, "", false, { lp: m0.utm.lp, lt: m0.utm.lt }) }
       : m0.src && !m0.raw ? { ...m0, html: tagLinks(m0.html, hub, m0.src, true, m0.utm), text: tagLinks(m0.text, hub, m0.src, false, m0.utm) } : { ...m0 };
@@ -562,6 +588,7 @@ ${tiles}<tr><td class="cd-pad" style="padding:16px 20px 0">${H.join("\n")}</td><
     q("INSERT OR REPLACE INTO hub_meta VALUES ('digest_last', ?)").run(today);
     let sent = 0, skipped = 0, errors = 0;
     try { q("DELETE FROM learn_sends WHERE ts < ?").run(new Date(Date.now() - 30 * DAY).toISOString()); } catch { /* best effort */ }
+    try { q("DELETE FROM mail_tokens WHERE ts < ?").run(new Date(Date.now() - 35 * DAY).toISOString()); } catch { /* best effort */ }
     const news = ctx.news ? await ctx.news().catch((e: any) => { console.error("digest news", e?.message); return []; }) : [];
     for (const r of q("SELECT * FROM email_subs WHERE confirmed=1").all() as any[]) {
       const to = addr(r); if (!to || suppressed(to)) { skipped++; continue; }
@@ -592,7 +619,7 @@ ${tiles}<tr><td class="cd-pad" style="padding:16px 20px 0">${H.join("\n")}</td><
       }
       try {
         // blocked by the mail guard: not sent, so last_sent stays put and the next run covers this window (11-05: 33 blocked digests were counted as sent)
-        if ((await send({ ...m, to, kind: "daily" })) === false) { skipped++; continue; }
+        if ((await send({ ...m, to, kind: "daily", clickOwner: r.owner })) === false) { skipped++; continue; }
         if (lt && m.learn) q("INSERT OR IGNORE INTO learn_sends (token, program, arm, owner, target, ts, goal_at) VALUES (?,?,?,?,?,?,NULL)").run(lt, m.learn.program, m.learn.arm, r.owner, meet ? meet[1] : null, new Date().toISOString());
         q("UPDATE email_subs SET last_sent=?, last_links=?, last_quiet=COALESCE(?, last_quiet) WHERE owner=?").run(new Date().toISOString(), totalLinks, active ? null : new Date().toISOString(), r.owner);
         sent++;
@@ -755,5 +782,5 @@ ${tiles}<tr><td class="cd-pad" style="padding:16px 20px 0">${H.join("\n")}</td><
     if (!m.to || suppressed(m.to)) return false;
     await send({ to: m.to, subject: ascii(m.subject), html: shell(esc(m.title), m.html), text: ascii(/450 S Melrose/.test(m.text) ? m.text : `${m.text}\n\n--\nCaldera is run by ${POSTAL}. Privacy: ${hub}/privacy`), headers: m.headers, src: m.src }); return true;
   }
-  return { messagePing, sendRaw: (m: Mail) => send(m), /** the mail frame (title, inner HTML) */ shell: (title: string, inner: string) => shell(title, inner), /** the address notification mail goes to ("" = none) */ notifAddr: (owner: string) => reconnectTo(owner) || "", /** the one-click unsubscribe-from-all link for a member (null: no email row) */ unsubUrlOf: (owner: string) => { const r = row(owner); return r ? unsubUrl(r.token) : null; }, learnClick, learnGoal, learnPending, reconnectCompose, obsReconnectCompose, sendObsReconnect, helloCompose, sendHello, kudosCompose, sendKudos, reconnectTo: (owner: string) => !!reconnectTo(owner), marketedToday: (owner: string) => { const to = reconnectTo(owner); return !!to && marketed(to); }, sendReconnect, note, subscribe, confirm, messageAlert, unsubToken, unsubscribe, status, runDigest, schedule, page, compose, isActive: (d: DigestData) => rank.active(d), hashOf, suggest, suggestion, promptFor, dismissPrompt, matches, hasConfirmed, sendSignin, sendInvite, inviteBlock, inviteUnsub, invitesToday: (inviter: string) => (q("SELECT COUNT(*) n FROM invites_sent WHERE inviter=? AND ts > ?").get(inviter, new Date(Date.now() - DAY).toISOString()) as any).n as number, inviteCap: INVITES_PER_DAY };
+  return { messagePing, sendRaw: (m: Mail) => send(m), /** the mail frame (title, inner HTML) */ shell: (title: string, inner: string) => shell(title, inner), /** the address notification mail goes to ("" = none) */ notifAddr: (owner: string) => reconnectTo(owner) || "", /** the one-click unsubscribe-from-all link for a member (null: no email row) */ unsubUrlOf: (owner: string) => { const r = row(owner); return r ? unsubUrl(r.token) : null; }, learnClick, learnGoal, learnPending, tokenClick, tokenStats, reconnectCompose, obsReconnectCompose, sendObsReconnect, helloCompose, sendHello, kudosCompose, sendKudos, reconnectTo: (owner: string) => !!reconnectTo(owner), marketedToday: (owner: string) => { const to = reconnectTo(owner); return !!to && marketed(to); }, sendReconnect, note, subscribe, confirm, messageAlert, unsubToken, unsubscribe, status, runDigest, schedule, page, compose, isActive: (d: DigestData) => rank.active(d), hashOf, suggest, suggestion, promptFor, dismissPrompt, matches, hasConfirmed, sendSignin, sendInvite, inviteBlock, inviteUnsub, invitesToday: (inviter: string) => (q("SELECT COUNT(*) n FROM invites_sent WHERE inviter=? AND ts > ?").get(inviter, new Date(Date.now() - DAY).toISOString()) as any).n as number, inviteCap: INVITES_PER_DAY };
 }
