@@ -6,6 +6,9 @@ import fs from "node:fs"; import os from "node:os"; import path from "node:path"
 import * as C from "@caldera/core";
 import { createHub } from "../dist/server.js";
 import { after as __afterAll } from "node:test";
+import { build } from "esbuild";
+const flowsOut = await build({ entryPoints: [new URL("../src/flows.ts", import.meta.url).pathname], bundle: true, platform: "node", format: "esm", packages: "external", write: false });
+const { flows: makeFlows } = await import("data:text/javascript;base64," + Buffer.from(flowsOut.outputFiles[0].text).toString("base64"));
 const __tmpDirs = [];
 const __mkdtemp = (p) => { const d = fs.mkdtempSync(p); __tmpDirs.push(d); return d; };
 __afterAll(() => { for (const d of __tmpDirs) fs.rmSync(d, { recursive: true, force: true }); });   // temp hubs are removed after the file's tests, even when one fails
@@ -96,6 +99,7 @@ test("the sign-in page's cards say where they are: signin, or gate when a page s
   assert.match(si, /auth\/google\?from=signin/);
   const g = await (await fetch(base + "/signin?back=%2Fmessages%2F%40someone", { headers: H("10.0.1.1") })).text();
   if (/Sign up with Google/.test(g)) assert.match(g, /from=gate/);
+  await fetch(base + "/assets/site.js", { headers: H("10.0.1.2", { "sec-fetch-mode": "no-cors" }) });   // the page ran in this browser
   await fetch(base + "/auth/google?from=gate", { redirect: "manual", headers: H("10.0.1.2", { "sec-fetch-user": "?1", "sec-fetch-mode": "navigate", "sec-fetch-site": "same-origin" }) });
   assert.equal(flows()["gate:google"].start, 1);
 });
@@ -115,6 +119,7 @@ test("an OAuth start counts at once only for a person's click; others count only
   await fetch(base + "/auth/google?from=signin", { redirect: "manual", headers: H("10.0.2.5", { "sec-fetch-user": "?1", "sec-fetch-mode": "navigate", "sec-fetch-site": "none" }) });
   f = flows()["signin:google"] || {}; assert.equal(f.start, was.start); assert.equal(f.start_unv, (was.start_unv || 0) + 1);
   // a real click on our page (Sec-Fetch-User: ?1, same-origin) counts at once
+  await fetch(base + "/v1/session", { headers: H("10.0.2.3") });
   await fetch(base + "/auth/google", { redirect: "manual", headers: H("10.0.2.3", { referer: ORIGIN + "/people", "sec-fetch-user": "?1", "sec-fetch-mode": "navigate", "sec-fetch-site": "same-origin" }) });
   assert.equal(flows()["gate:google"].start, 2);   // the earlier gate test's click plus this one
   // crawlers (robots.txt disallows /auth/) never start OAuth
@@ -124,3 +129,25 @@ test("an OAuth start counts at once only for a person's click; others count only
   }
 });
 
+
+// 2026-12-25: a crawler with rotating addresses clicked through every sign-in link on 12-12 (426 starts, 0 sign-ins)
+test("a click from a browser that never ran our page is held; it counts once that person reaches the callback", async () => {
+  const click = { referer: ORIGIN + "/start", "sec-fetch-user": "?1", "sec-fetch-mode": "navigate", "sec-fetch-site": "same-origin" };
+  const n = () => { const f = flows()["start:google"] || {}; return [f.start || 0, f.start_unv || 0]; }, [s0, u0] = n();
+  await fetch(base + "/start", { headers: H("10.0.3.1") });   // reads the HTML only
+  await fetch(base + "/auth/google", { redirect: "manual", headers: H("10.0.3.1", click) });
+  assert.deepEqual(n(), [s0, u0 + 1]);
+  await fetch(base + "/auth/google/callback?error=access_denied", { redirect: "manual", headers: H("10.0.3.1") });
+  assert.deepEqual(n(), [s0 + 1, u0 + 1], "a real person is never lost");
+  await fetch(base + "/assets/site.js", { headers: H("10.0.3.2", { "sec-fetch-mode": "no-cors" }) });
+  await fetch(base + "/auth/google", { redirect: "manual", headers: H("10.0.3.2", click) });
+  assert.deepEqual(n(), [s0 + 2, u0 + 1], "script loaded, then a click: counts at once");
+});
+test("the page's script vouches for one hour", () => {
+  let t = 1_000_000; const d = new (process.getBuiltinModule("node:sqlite").DatabaseSync)(":memory:");
+  const F = makeFlows({ q: s => d.prepare(s), vid: r => r.v, pageVid: r => r.v, emailOf: () => null, now: () => t });
+  const R = v => ({ v, method: "GET", headers: { "sec-fetch-user": "?1", "sec-fetch-site": "same-origin" } }), ev = v => d.prepare("SELECT ev FROM flow_events WHERE vid=?").all(v).map(r => r.ev);
+  F.ran(R("a"), "/assets/site.js"); F.ran(R("b"), "/assets/site.js"); F.ran(R("c"), "/start");
+  t += 60 * 60_000; F.start(R("a"), "github", "start"); t += 1; F.start(R("b"), "github", "start"); F.start(R("c"), "github", "start");
+  assert.deepEqual([ev("a"), ev("b"), ev("c")], [["start"], ["start_unv"], ["start_unv"]]);
+});

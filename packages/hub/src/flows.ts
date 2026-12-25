@@ -8,7 +8,7 @@
  * - start: began that flow. For Google and GitHub (2026-11-03, Growth Engine: datacenter scripts and crawlers wearing browser
  *   agents opened members' Message gates every hour and inflated starts with no sign-in behind them): only a navigation a
  *   person activated counts at once (Sec-Fetch-User: ?1, sent by Chrome 76+, Firefox 90+, Safari 16.4+). Any other start
- *   is held as start_unv with its door, and becomes a start only if that person reaches the callback (auth_ok/auth_fail). A sign-in that arrives with no recorded start (an email link opened elsewhere, a bookmark, a
+ *   is held as start_unv with its door (since 2026-12-25 also a click from a browser that never ran our page: see ran()), and becomes a start only if that person reaches the callback (auth_ok/auth_fail). A sign-in that arrives with no recorded start (an email link opened elsewhere, a bookmark, a
  *   link from another site) gets its start recorded then, under the door "external", so start >= auth_ok always.
  * - auth_ok / auth_fail: finished or failed sign-in. created: a new account. Existing members signing in are auth_ok only.
  * - first_value: a new account that made the page its own the same day: connected GitHub (a GitHub sign-up does at once),
@@ -47,7 +47,10 @@ export const humanClick = (req: http.IncomingMessage) => req.headers["sec-fetch-
  *  bare /auth/google hits with ?1 but no page before them, Sec-Fetch-Site none; ops-desk log read, 33 such starts 11-02..04) */
 export const pageClick = (req: http.IncomingMessage) => humanClick(req) && req.headers["sec-fetch-site"] === "same-origin";
 
-export function flows(c: { q: (sql: string) => any; vid: (req: http.IncomingMessage) => string | null; emailOf: (owner: string) => string | null }) {
+/** how long a page's script or session call vouches for the browser, and how many browsers are kept in memory */
+export const RAN_MS = 60 * 60_000, RAN_MAX = 50_000;
+
+export function flows(c: { q: (sql: string) => any; vid: (req: http.IncomingMessage) => string | null; pageVid: (req: http.IncomingMessage) => string | null; now?: () => number; emailOf: (owner: string) => string | null }) {
   const { q } = c;
   q("CREATE TABLE IF NOT EXISTS flow_events (day TEXT, vid TEXT, flow TEXT, ev TEXT, ts TEXT, PRIMARY KEY (day, vid, flow, ev))").run();
   q("CREATE TABLE IF NOT EXISTS flow_doors (day TEXT, vid TEXT, method TEXT, door TEXT, PRIMARY KEY (day, vid, method))").run();
@@ -70,12 +73,24 @@ export function flows(c: { q: (sql: string) => any; vid: (req: http.IncomingMess
     if (!owner) return; const em = c.emailOf(owner);
     if (em && isOwnAddress(em)) q("INSERT OR IGNORE INTO flow_excluded VALUES (?,?,?)").run(day, vid, "own address");
   };
+  // Browsers that ran one of our pages in the last hour: they loaded a page script or asked /v1/session (2026-12-25). On 12-12 a
+  // crawler with rotating addresses followed every sign-in link with a real click's headers: 426 starts, 0 sign-ins, and 7-day
+  // reports read as a broken flow. It reads the HTML and never loads the page's script (4% of that burst did, against all 15
+  // completed sign-ins in 14 days of logs). In memory only, under the day's visitor hash; after a restart or across midnight a
+  // person's start is held until they reach the callback, so no sign-in is lost.
+  const now = c.now || (() => Date.now()), ranAt = new Map<string, number>();
+  const ranPage = (req: http.IncomingMessage) => { const v = c.pageVid(req), at = v ? ranAt.get(v) : undefined; return at !== undefined && now() - at <= RAN_MS; };
   return {
+    /** called for every request: remembers the browsers that run our pages */
+    ran(req: http.IncomingMessage, p: string) {
+      if (req.method !== "GET" || !(p === "/v1/session" || /^\/assets\/[^/]+\.js$/.test(p))) return;
+      safe(() => { const v = c.pageVid(req); if (!v) return; ranAt.delete(v); ranAt.set(v, now()); if (ranAt.size > RAN_MAX) ranAt.delete(ranAt.keys().next().value!); });
+    },
     /** began a flow; the first door of the day wins, so a second click from elsewhere doesn't move them */
     start(req: http.IncomingMessage, method: Method, door: string) {
       safe(() => { const vid = c.vid(req); if (!vid) return; const day = funnelDay();
         q("INSERT OR IGNORE INTO flow_doors VALUES (?,?,?,?)").run(day, vid, method, door);
-        if ((method === "google" || method === "github") && !pageClick(req)) { const d = (q("SELECT door FROM flow_doors WHERE day=? AND vid=? AND method=?").get(day, vid, method) as any)?.door || door; put(day, vid, `${d}:${method}`, "start_unv"); return; }
+        if ((method === "google" || method === "github") && !(pageClick(req) && ranPage(req))) { const d = (q("SELECT door FROM flow_doors WHERE day=? AND vid=? AND method=?").get(day, vid, method) as any)?.door || door; put(day, vid, `${d}:${method}`, "start_unv"); return; }
         put(day, vid, flowFor(day, vid, method), "start"); });
     },
     fail(req: http.IncomingMessage, method: Method) {

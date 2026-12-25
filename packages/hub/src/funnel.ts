@@ -124,5 +124,9 @@ export function funnel(c: { q: (sql: string) => any; ipOf: (req: http.IncomingMe
     const ua = String(req.headers["user-agent"] || ""); if (!ua || c.botUa.test(ua) || looksAutomated(req)) return null;
     return vidOf(req, funnelDay());
   }
-  return { track, seen, report, prune, vid };
+  /** the same hash for a page's own script or data request (a script tag sends Sec-Fetch-Mode no-cors, which vid() leaves out) */
+  function pageVid(req: http.IncomingMessage): string | null {
+    const ua = String(req.headers["user-agent"] || ""); return !ua || c.botUa.test(ua) ? null : vidOf(req, funnelDay());
+  }
+  return { track, seen, report, prune, vid, pageVid };
 }

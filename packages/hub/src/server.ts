@@ -2107,7 +2107,7 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
   const memberEmail = (id: string) => {
     try { const a = q("SELECT email_sealed FROM email_accounts WHERE profile_id=?").get(id) as any; if (a?.email_sealed) return unseal(a.email_sealed); } catch { /* fall through */ }
     try { return mail.suggestion(id)?.email || null; } catch { return null; } };
-  const FLOWS = flows({ q, vid: (r) => FUNNEL.vid(r), emailOf: memberEmail });
+  const FLOWS = flows({ q, vid: (r) => FUNNEL.vid(r), pageVid: (r) => FUNNEL.pageVid(r), emailOf: memberEmail });
   // Caldera x Orpheus tie (tie.ts): the first-value card, once per member, and tie_show / tie_click per day for Growth
   const TIE = tie({ q, botUa: BOT_UA, ipOf, tooMany: (k, m) => tooMany(k, m), memberOf: r => memberOf(r), emailOf: memberEmail,
     founder: () => (opts.founder ? byHandle(String(opts.founder).toLowerCase())?.id : null) || null });
@@ -3067,7 +3067,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
       // ids arrive percent-encoded ("cal%3A...") when a proxy passes the raw URI through; API routes match the decoded form
       const p = url.pathname.startsWith("/v1/") ? url.pathname.replace(/%3A/gi, ":") : url.pathname;
       if (req.method === "OPTIONS") return json(res, 204, {});
-      REFS.hit(req, url); AUTHO.view(req, res, p);   // page views in memory, so a sign-in start with none before it is "direct" (cal-product-robot-tag-v1)
+      REFS.hit(req, url); FLOWS.ran(req, p); AUTHO.view(req, res, p);   // page views in memory, so a sign-in start with none before it is "direct" (cal-product-robot-tag-v1)
       if (WORLD_FILES.route(req, res, p)) return;   // /world's cached script, style and data files (cal-product-world-weight-v1)
       if (url.search.includes("asc=")) AS.capture(req, res, url);   // Agency Super click id, 30-day first-party cookie
       // email click-through per member (2026-10-29): our emails tag every link ?src=email-<kind>; a signed-in member who

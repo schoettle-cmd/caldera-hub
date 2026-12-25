@@ -22,7 +22,7 @@ const REASONS: [RegExp, string][] = [[/^cancel/, "cancel"], [/^stale/, "stale"],
 const reason = (s: string) => (REASONS.find(([re]) => re.test(s)) || [null, "other"])[1] as string;
 
 export function authOutcome(o: { q: Q; botUa: RegExp; vid: (req: http.IncomingMessage) => string | null; ownHost: string; now?: () => number }) {
-  const q = o.q, now = o.now || Date.now, notes = new WeakMap<http.IncomingMessage, Note>();
+  const q = o.q, now = o.now || (() => Date.now()), notes = new WeakMap<http.IncomingMessage, Note>();
   q("CREATE TABLE IF NOT EXISTS auth_outcomes (ts TEXT, tag TEXT, provider TEXT, outcome TEXT, detail TEXT, member TEXT)").run();
   q("CREATE INDEX IF NOT EXISTS auth_outcomes_ts ON auth_outcomes(ts)").run();
   q("CREATE TABLE IF NOT EXISTS auth_starts (state TEXT PRIMARY KEY, provider TEXT, detail TEXT, at INTEGER)").run();
