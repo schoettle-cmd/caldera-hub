@@ -6,9 +6,9 @@
  *   join-business, join-developer, signin, start, gate, external, direct, obsidian).
  * - A person is the funnel's one-day visitor hash (no cookie, nothing personal). Crawlers and scripts are never counted.
  * - start: began that flow. For Google and GitHub (2026-11-03, Growth Engine: datacenter scripts and crawlers wearing browser
- *   agents opened members' Message gates every hour and inflated starts with no sign-in behind them): only a navigation a
- *   person activated counts at once (Sec-Fetch-User: ?1, sent by Chrome 76+, Firefox 90+, Safari 16.4+). Any other start
- *   is held as start_unv with its door (since 2026-12-25 also a click from a browser that never ran our page: see ran()), and becomes a start only if that person reaches the callback (auth_ok/auth_fail). A sign-in that arrives with no recorded start (an email link opened elsewhere, a bookmark, a
+ *   agents opened members' Message gates every hour and inflated starts with no sign-in behind them): only a start whose
+ *   door tag is tap or nav (authoutcome.ts), from a browser that ran our page in the last hour (see ran()), counts at once. Any other
+ *   start is held as start_unv with its door, and becomes a start only if that person reaches the callback (auth_ok/auth_fail). A sign-in that arrives with no recorded start (an email link opened elsewhere, a bookmark, a
  *   link from another site) gets its start recorded then, under the door "external", so start >= auth_ok always.
  * - auth_ok / auth_fail: finished or failed sign-in. created: a new account. Existing members signing in are auth_ok only.
  * - first_value: a new account that made the page its own the same day: connected GitHub (a GitHub sign-up does at once),
@@ -43,14 +43,10 @@ export function doorOf(req: http.IncomingMessage, url?: URL, ownHost = ""): stri
 
 /** a navigation the person activated (a click or a key), as modern browsers report it */
 export const humanClick = (req: http.IncomingMessage) => req.headers["sec-fetch-user"] === "?1";
-/** a person's click on one of our own pages: an OAuth start that counts at once (2026-11-04: scanners rotating proxies sent
- *  bare /auth/google hits with ?1 but no page before them, Sec-Fetch-Site none; ops-desk log read, 33 such starts 11-02..04) */
-export const pageClick = (req: http.IncomingMessage) => humanClick(req) && req.headers["sec-fetch-site"] === "same-origin";
-
 /** how long a page's script or session call vouches for the browser, and how many browsers are kept in memory */
 export const RAN_MS = 60 * 60_000, RAN_MAX = 50_000;
 
-export function flows(c: { q: (sql: string) => any; vid: (req: http.IncomingMessage) => string | null; pageVid: (req: http.IncomingMessage) => string | null; now?: () => number; emailOf: (owner: string) => string | null }) {
+export function flows(c: { q: (sql: string) => any; vid: (req: http.IncomingMessage) => string | null; pageVid: (req: http.IncomingMessage) => string | null; tag: (req: http.IncomingMessage) => "tap" | "nav" | "direct"; now?: () => number; emailOf: (owner: string) => string | null }) {
   const { q } = c;
   q("CREATE TABLE IF NOT EXISTS flow_events (day TEXT, vid TEXT, flow TEXT, ev TEXT, ts TEXT, PRIMARY KEY (day, vid, flow, ev))").run();
   q("CREATE TABLE IF NOT EXISTS flow_doors (day TEXT, vid TEXT, method TEXT, door TEXT, PRIMARY KEY (day, vid, method))").run();
@@ -80,6 +76,9 @@ export function flows(c: { q: (sql: string) => any; vid: (req: http.IncomingMess
   // person's start is held until they reach the callback, so no sign-in is lost.
   const now = c.now || (() => Date.now()), ranAt = new Map<string, number>();
   const ranPage = (req: http.IncomingMessage) => { const v = c.pageVid(req), at = v ? ranAt.get(v) : undefined; return at !== undefined && now() - at <= RAN_MS; };
+  // Since 2026-12-26 the click test is the door tag of auth_outcomes (authoutcome.ts startDetail): tap or nav counts, direct is held.
+  // The tag alone is not enough: the 12-21 and 12-22 bursts opened a page first and were tagged tap, so the script test stays.
+  // caldera-agg reports held starts that never came back on their own row, "automatic-visits".
   return {
     /** called for every request: remembers the browsers that run our pages */
     ran(req: http.IncomingMessage, p: string) {
@@ -90,7 +89,7 @@ export function flows(c: { q: (sql: string) => any; vid: (req: http.IncomingMess
     start(req: http.IncomingMessage, method: Method, door: string) {
       safe(() => { const vid = c.vid(req); if (!vid) return; const day = funnelDay();
         q("INSERT OR IGNORE INTO flow_doors VALUES (?,?,?,?)").run(day, vid, method, door);
-        if ((method === "google" || method === "github") && !(pageClick(req) && ranPage(req))) { const d = (q("SELECT door FROM flow_doors WHERE day=? AND vid=? AND method=?").get(day, vid, method) as any)?.door || door; put(day, vid, `${d}:${method}`, "start_unv"); return; }
+        if ((method === "google" || method === "github") && !(c.tag(req) !== "direct" && ranPage(req))) { const d = (q("SELECT door FROM flow_doors WHERE day=? AND vid=? AND method=?").get(day, vid, method) as any)?.door || door; put(day, vid, `${d}:${method}`, "start_unv"); return; }
         put(day, vid, flowFor(day, vid, method), "start"); });
     },
     fail(req: http.IncomingMessage, method: Method) {

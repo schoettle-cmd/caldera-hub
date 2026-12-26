@@ -90,5 +90,5 @@ export function authOutcome(o: { q: Q; botUa: RegExp; vid: (req: http.IncomingMe
     q("DELETE FROM auth_outcomes WHERE ts < ?").run(new Date(t - AUTH_KEEP_DAYS * 86400_000).toISOString());
     return late.length;
   }
-  return { watch, view, step, note, sweep, erase: (id: string) => { q("DELETE FROM auth_outcomes WHERE member=?").run(id); } };
+  return { watch, view, startDetail, step, note, sweep, erase: (id: string) => { q("DELETE FROM auth_outcomes WHERE member=?").run(id); } };
 }

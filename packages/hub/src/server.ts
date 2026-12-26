@@ -2107,7 +2107,7 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
   const memberEmail = (id: string) => {
     try { const a = q("SELECT email_sealed FROM email_accounts WHERE profile_id=?").get(id) as any; if (a?.email_sealed) return unseal(a.email_sealed); } catch { /* fall through */ }
     try { return mail.suggestion(id)?.email || null; } catch { return null; } };
-  const FLOWS = flows({ q, vid: (r) => FUNNEL.vid(r), pageVid: (r) => FUNNEL.pageVid(r), emailOf: memberEmail });
+  const FLOWS = flows({ q, vid: (r) => FUNNEL.vid(r), pageVid: (r) => FUNNEL.pageVid(r), tag: (r) => AUTHO.startDetail(r), emailOf: memberEmail });
   // Caldera x Orpheus tie (tie.ts): the first-value card, once per member, and tie_show / tie_click per day for Growth
   const TIE = tie({ q, botUa: BOT_UA, ipOf, tooMany: (k, m) => tooMany(k, m), memberOf: r => memberOf(r), emailOf: memberEmail,
     founder: () => (opts.founder ? byHandle(String(opts.founder).toLowerCase())?.id : null) || null });
