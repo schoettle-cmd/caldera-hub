@@ -21,7 +21,7 @@ function ctx(o = {}) {
     memberByLogin: l => claimed.get(l.toLowerCase()) || null, hidden: l => l === "hiddenone",
     ghRepos: async l => l === "nobody" ? null : l === "empty" ? [] : [{ commits: 120, week: 2 }, { commits: 30 }],
     sameOrigin: req => req.origin !== false, readBody: async req => req.body || {},
-    json: (res, s, b) => { res.status = s; res.body = b; }, visitor: req => req.vid || null,
+    json: (res, s, b) => { res.status = s; res.body = b; }, visitor: req => req.vid || null, signal: req => req.vid || null,
     tooMany: () => false, ipOf: () => "1.2.3.4",
     page: v => "PAGE:" + v.state + ":" + v.handle + ">" + v.login, card: async () => Buffer.from("png"),
     shots: () => o.shots || [], ran: () => !!o.ran,
@@ -32,6 +32,8 @@ function ctx(o = {}) {
 }
 const res = () => { const r = { status: 0, headers: {}, body: null, writeHead(s, h) { r.status = s; r.headers = h || {}; }, end(b) { if (b !== undefined) r.body = b; } }; return r; };
 const call = async (h, p, req = {}) => { const r = res(); const done = await h.H.route({ method: "GET", headers: {}, ...req }, r, new URL("http://x" + p), p); return { done, ...r }; };
+/** the signal the /vs page's own script sends */
+const seen = (h, vid, req = {}) => call(h, "/vs/alice/octocat/seen", { method: "POST", vid, ...req });
 
 test("challenge: the switch off answers 404 everywhere and no create button", async () => {
   const h = ctx({ live: false });
@@ -70,11 +72,11 @@ test("challenge: create API: cookie needs same origin, a bearer agent token does
   assert.equal((await call(h, "/v1/challenges", { method: "POST", body: { login: "octocat" } })).status, 401);
   assert.equal((await call(h, "/v1/challenges", { method: "POST", member: "m1", origin: false, body: { login: "octocat" } })).status, 403);
   assert.equal((await call(h, "/v1/challenges", { method: "POST", agent: "m1", origin: false, body: { login: "octocat" } })).status, 200);
-  const v = await call(h, "/vs/alice/octocat", { vid: "v1" }); assert.equal(v.status, 200); assert.equal(v.body, "PAGE:before:alice>octocat");
+  const v = await call(h, "/vs/alice/octocat", { vid: "v1" }); assert.equal(v.status, 200); await seen(h, "v1"); assert.equal(v.body, "PAGE:before:alice>octocat");
   await call(h, "/vs/alice/octocat"); // a crawler: no count
   const cl = await call(h, "/vs/alice/octocat/claim", { vid: "v1" }); assert.equal(cl.status, 302); assert.match(cl.headers.location, /^\/join\/developer\?gh=octocat&ref=ch-/);
   const n = (await call(h, "/v1/challenges/counts")).body;
-  assert.equal(n.tag, "cal-product-challenge-link-v1"); assert.deepEqual(n.all, { challenge_create: 1, challenge_view: 1, challenge_claim_tap: 1 });
+  assert.equal(n.tag, "cal-product-challenge-link-v1"); assert.deepEqual(n.all, { challenge_create: 1, challenge_view: 1, challenge_claim_tap: 1, challenge_claim_tap_raw: 1 });
   assert.equal((await call(h, "/vs/alice/nosuch")).status, 404);
 });
 
@@ -162,9 +164,9 @@ test("challenge hits: left today counts down, resets at midnight Los Angeles tim
 test("challenge hits: events carry left_today and hits_shown; counts report them; switch off GET is 404", async () => {
   const h = ctx({ shots: [{ a: "m1", d: "uc:octocat", f: 0.5, usd: 10 }], ran: true });
   await h.H.create("m1", "octocat");
-  await call(h, "/vs/alice/octocat", { vid: "v1" });              // before the battle: hits_shown 0
+  await seen(h, "v1");              // before the battle: hits_shown 0
   h.set(Date.parse("2026-12-12T12:00:00Z"));
-  await call(h, "/vs/alice/octocat", { vid: "v2" });              // after: hits_shown 1
+  await seen(h, "v2");              // after: hits_shown 1
   const n = (await call(h, "/v1/challenges/counts")).body;
   assert.equal(n.hits_tag, "cal-product-challenge-hits-v1"); assert.equal(n.hits.views_hits_shown, 1); assert.equal(n.all.challenge_view, 2);
   assert.deepEqual(n.left_after_create, { 2: 1 });
@@ -201,4 +203,40 @@ test("challenge hits page: marks only from the result; plain no-hits and before 
   assert.match(P.challengeButton("octocat", 2), /2 of 3 left today/);
   const off = P.challengeButton("octocat", 0); assert.match(off, /data-vs-go disabled/); assert.match(off, /No challenges left today\. You get 3 more tomorrow\./);
   assert.doesNotMatch(P.challengeButton("octocat"), /vs-left pre/);
+});
+
+// ---- cal-product-challenge-live-v1 (12-27): clean views come from the page's script, claims are clean after a view, the button is counted
+test("challenge counts: a load without the script is no view; a claim is clean only after a counted view; raw stays", async () => {
+  const h = ctx(); await h.H.create("m1", "octocat");
+  const all = async () => (await call(h, "/v1/challenges/counts")).body.all;
+  await call(h, "/vs/alice/octocat", { vid: "robot" }); await call(h, "/vs/alice/octocat/claim", { vid: "robot" });
+  assert.deepEqual(await all(), { challenge_create: 1, challenge_claim_tap_raw: 1 });
+  assert.equal((await call(h, "/vs/alice/octocat/seen", { vid: "robot" })).status, 404, "GET is no signal");
+  assert.equal((await seen(h, "robot", { origin: false })).status, 403, "another site cannot send it");
+  await seen(h, null); await seen(h, "own", { member: "m1" });   // a crawler's agent; the challenger on their own link
+  assert.equal((await all()).challenge_view, undefined);
+  assert.equal((await seen(h, "v1")).status, 204); await seen(h, "v1"); await call(h, "/vs/alice/octocat/claim", { vid: "v1" });
+  assert.deepEqual(await all(), { challenge_create: 1, challenge_view: 1, challenge_claim_tap: 1, challenge_claim_tap_raw: 2 });
+  await call(h, "/vs/alice/octocat/optout", { method: "POST" }); assert.equal((await seen(h, "v2")).status, 404, "nothing after an opt-out");
+});
+
+test("challenge counts: the button is counted once per member, place and LA day; last7 counts people", async () => {
+  const h = ctx(), hit = (member, place, o = {}) => call(h, "/v1/challenges/seen", { method: "POST", member, body: { place }, ...o });
+  assert.equal((await hit(null, "gh")).status, 401); assert.equal((await hit("m1", "gh", { origin: false })).status, 403); assert.equal((await hit("m1", "x")).status, 400);
+  await hit("m1", "gh"); await hit("m1", "gh"); await hit("m1", "battle"); await hit("m2", "gh");
+  let n = (await call(h, "/v1/challenges/counts")).body; assert.equal(n.all.challenge_button_seen, 3);
+  h.set(Date.parse("2026-12-11T08:30:00Z")); await hit("m1", "gh");   // 00:30 PT: the next day
+  await h.H.create("m1", "one"); await h.H.create("m1", "two");
+  n = (await call(h, "/v1/challenges/counts")).body; assert.equal(n.all.challenge_button_seen, 4); assert.equal(n.days["2026-12-11"].challenge_button_seen, 1);
+  assert.deepEqual(n.last7, { since: "2026-12-05", made: 2, makers: 1, button_seen: { gh: 2, battle: 1, members: 2 } });
+  const off = ctx({ live: false }); assert.equal((await call(off, "/v1/challenges/seen", { method: "POST", member: "m1", body: { place: "gh" } })).status, 404);
+});
+
+test("challenge counts: visitor hashes are re-keyed after 14 days, member rows stay; a deleted member leaves nothing", async () => {
+  const h = ctx(); await h.H.create("m1", "octocat"); await seen(h, "v1"); await call(h, "/vs/alice/octocat/claim", { vid: "v1" });
+  const S = h.H.store, who = () => h.c.q("SELECT kind, who FROM challenge_events ORDER BY kind").all().map(r => r.kind + ":" + r.who);
+  S.prune(Date.parse("2026-12-20T18:00:00Z")); assert.ok(who().includes("challenge_view:v1"), "10 days: kept");
+  S.prune(Date.parse("2026-12-30T18:00:00Z"));
+  assert.ok(!who().some(x => x.endsWith(":v1"))); assert.ok(who().includes("challenge_create:m1")); assert.equal((await call(h, "/v1/challenges/counts")).body.all.challenge_view, 1);
+  h.H.erase("m1"); assert.deepEqual(who(), []); assert.equal(h.H.find("alice", "octocat"), null);
 });

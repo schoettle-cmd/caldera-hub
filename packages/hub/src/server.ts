@@ -1323,7 +1323,7 @@ p{color:var(--muted)}ul{padding-left:18px}li{margin:6px 0}.card{border:1px solid
   let EMP: ReturnType<typeof emailPages> | null = null;   // pages made by email + an AI (no GitHub, no Obsidian)
   function erase(id: string) {
     q("INSERT OR REPLACE INTO erased_profiles VALUES (?,?)").run(idHash(id), Date.now());
-    FLOWS.erased(id); REFS.erase(id); AUTHO.erase(id);
+    FLOWS.erased(id); REFS.erase(id); CH?.erase(id); AUTHO.erase(id);
     FEED?.erase(id); MSG?.erase(id); NOTIF?.erase(id); CHAT?.erase(id); GUIDE?.erase(id); TOOLS?.erase(id); GIFTS?.erase(id); EMP?.erase(id); PM.erase(id);
     q("DELETE FROM alerts WHERE target=?").run(id); q("DELETE FROM handle_aliases WHERE id=?").run(id);
     const pr = profile(id);
@@ -3032,7 +3032,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
     hidden: login => { const l = FR?.store.get(login); return !!l && (l.state === "hidden" || l.state === "removed") || !!FR?.store.blocked(login); },
     ghRepos: async login => { const g = await GHP.get(login, null); return g.ok ? g.p.city.districts.flatMap((d: any) => d.repos || []) : null; },
     sameOrigin: r => sameOrigin(r), readBody: r => readBody(r), json: (r, s2, b) => json(r, s2, b), tooMany, ipOf,
-    visitor: r => r.headers.cookie ? FUNNEL.vid(r) : null,
+    visitor: r => FUNNEL.pageVid(r), signal: r => FUNNEL.vid(r),
     page: v => challengePage(v), card: v => challengeCard(v),
     shots: n => BATTLE ? BATTLE.store.shots(n).map(s => ({ a: s.a, d: s.d, f: s.f, usd: usdOf(s), blocked: s.blocked })) : [],
     ran: n => !!BATTLE?.store.hasNight(n),
@@ -3224,7 +3224,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
         } }
       if (req.method === "GET" && p === "/v1/world") { res.setHeader("cache-control", "public, max-age=60"); const w = worldNow(); return json(res, 200, { at: w.at, members: w.members, links: w.links, city: w.city, orpheus: ORPH.publicList(h => { const pr = byHandle(h); return !!pr && listed(pr); }) }); }
       if (POINTS && /^\/(points(\/|$)|v1\/points\/|p\/\d)/.test(p) && await POINTS.route(req, res, url, p)) return;   // Caldera Points (promote.ts)
-      if (CH && (p.startsWith("/vs/") || p === "/v1/challenges" || p === "/v1/challenges/counts") && await CH.route(req, res, url, p)) return;
+      if (CH && (p.startsWith("/vs/") || p === "/v1/challenges" || p === "/v1/challenges/counts" || p === "/v1/challenges/seen") && await CH.route(req, res, url, p)) return;
       if (BATTLE && (p.startsWith("/v1/world/battle") || p === "/v1/agent/battle" || p === "/v1/agent/battle/move" || p === "/v1/agent/battle/practice" || p === "/v1/agent/activity" || p === "/v1/agent/invite" || p === "/v1/agent/invite/allow" || p === "/v1/agent/ask" || p === "/v1/agent/card/dismiss" || p === "/agents" || p === "/agents/" || p === "/agents.md" || p.startsWith("/agents/i/") || p.startsWith("/a/") || p === "/u/battle" || p === "/u/armory" || p.startsWith("/email/")) && await BATTLE.route(req, res, p, url)) return;
       if (FR && (p.startsWith("/v1/frontier/") || p.startsWith("/claim/") || p === "/add") && await FR.route(req, res, url)) return;
       if (GROWTH && (p.startsWith("/v1/world/") || p === "/hooks/github") && await GROWTH.route(req, res, p, url)) return;

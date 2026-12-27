@@ -15,11 +15,15 @@ import crypto from "node:crypto";
 import type http from "node:http";
 import { battleAt, lockAt, lastNight, towersOf, type Fighter } from "./battle";
 import { refParam } from "./refcount";
+import { funnelDay } from "./funnel";
+import { rekeyOld, ID_KEEP_DAYS } from "./rekey";
 
 type Q = (sql: string) => { run: (...a: any[]) => any; get: (...a: any[]) => any; all: (...a: any[]) => any[] };
 
 export const CHALLENGE = { perDay: 3, perTarget: 3, pairDays: 7, tag: "cal-product-challenge-link-v1", hitsTag: "cal-product-challenge-hits-v1" } as const;
-export const CH_EVENTS = ["challenge_create", "challenge_view", "challenge_claim_tap", "challenge_join", "challenge_optout", "challenge_target_cap_refused"] as const;
+export const CH_EVENTS = ["challenge_create", "challenge_view", "challenge_claim_tap", "challenge_claim_tap_raw", "challenge_button_seen", "challenge_join", "challenge_optout", "challenge_target_cap_refused"] as const;
+/** where a member can see the create button: the /gh/<login> page and the battle screen */
+export const CH_PLACES = ["gh", "battle"] as const;
 export type ChEvent = typeof CH_EVENTS[number];
 export const GH_LOGIN_RX = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 const DAY = 86_400_000;
@@ -48,7 +52,8 @@ export interface ChallengeCtx {
   /** public GitHub repos for the preview city (cached a day by ghpreview), or null when GitHub has no such user */ ghRepos: (login: string) => Promise<{ commits?: number; week?: number; kind?: string }[] | null>;
   sameOrigin: (req: http.IncomingMessage) => boolean; readBody: (req: http.IncomingMessage) => Promise<any>;
   json: (res: http.ServerResponse, status: number, body: unknown) => void;
-  /** a person in a browser (not a crawler or script) with a session: their visitor id, else null */ visitor: (req: http.IncomingMessage) => string | null;
+  /** the day's visitor hash (funnel.ts pageVid; no cookie needed), null for a crawler's user agent */ visitor: (req: http.IncomingMessage) => string | null;
+  /** the same hash for a signal our own page script sent (funnel.ts vid), null for crawlers and scripts */ signal: (req: http.IncomingMessage) => string | null;
   tooMany: (key: string, max: number, windowMs?: number) => boolean; ipOf: (req: http.IncomingMessage) => string;
   /** the /vs page and its card (challengepage.ts) */ page: (v: VsView) => string; card: (v: VsView) => Promise<Buffer>;
   /** the night's stored shots, for the result */ shots: (night: number) => { a: string; d: string; f: number; usd: number; blocked?: number }[];
@@ -89,9 +94,15 @@ export function challengeStore(q: Q) {
     claim: (id: string, member: string) => q("UPDATE gh_challenges SET claimed=? WHERE id=? AND claimed IS NULL").run(member, id).changes > 0,
     optedOut: (login: string) => !!q("SELECT 1 FROM challenge_optout WHERE h=?").get(sha("lg:" + login.toLowerCase())),
     optOut: (login: string, at: number) => { q("INSERT OR IGNORE INTO challenge_optout VALUES (?,?)").run(sha("lg:" + login.toLowerCase()), at); q("UPDATE gh_challenges SET state='gone' WHERE login=?").run(login.toLowerCase()); },
-    event: (kind: ChEvent, ch: string, who: string, at: number, x?: Record<string, number>) => { q("INSERT OR IGNORE INTO challenge_events (day, kind, ch, who, x) VALUES (?,?,?,?,?)").run(new Date(at - 8 * 3600_000).toISOString().slice(0, 10), kind, ch, who, x ? JSON.stringify(x) : null); },
+    event: (kind: ChEvent, ch: string, who: string, at: number, x?: Record<string, number>) => { q("INSERT OR IGNORE INTO challenge_events (day, kind, ch, who, x) VALUES (?,?,?,?,?)").run(funnelDay(at), kind, ch, who, x ? JSON.stringify(x) : null); },
+    /** this visitor sent a counted /vs view today (the hash changes each day, so a match is always the same day) */
+    viewed: (who: string) => !!q("SELECT 1 FROM challenge_events WHERE kind='challenge_view' AND who=? LIMIT 1").get(who),
+    /** visitor hashes are re-keyed after 14 days like the other visitor ids (rekey.ts); member rows stay */
+    prune: (at: number) => { rekeyOld(q, "challenge_events", "who", "kind IN ('challenge_view','challenge_claim_tap','challenge_claim_tap_raw','challenge_optout') AND day < ?", funnelDay(at - ID_KEEP_DAYS * DAY)); },
+    /** a deleted member leaves no challenges and no counts */
+    erase: (id: string) => { q("DELETE FROM challenge_events WHERE who=? OR ch IN (SELECT id FROM gh_challenges WHERE by=?)").run(id, id); q("DELETE FROM gh_challenges WHERE by=?").run(id); q("UPDATE gh_challenges SET claimed=NULL WHERE claimed=?").run(id); },
     /** counts per kind, per day (last `days`), and in all */
-    counts: (days = 14) => {
+    counts: (days = 14, at = Date.now()) => {
       const out: Record<string, Record<string, number>> = {}, all: Record<string, number> = {};
       for (const r of q("SELECT day, kind, COUNT(*) n FROM challenge_events GROUP BY day, kind ORDER BY day DESC").all() as any[]) {
         all[r.kind] = (all[r.kind] || 0) + r.n; if (Object.keys(out).length < days || out[r.day]) (out[r.day] ||= {})[r.kind] = r.n; }
@@ -100,7 +111,12 @@ export function challengeStore(q: Q) {
       for (const r of q("SELECT kind, x FROM challenge_events WHERE x IS NOT NULL").all() as any[]) { let o: any = null; try { o = JSON.parse(r.x); } catch { continue; }
         if (r.kind === "challenge_view" && o?.hits_shown === 1) hits.views_hits_shown!++;
         if (r.kind === "challenge_create" && typeof o?.left_today === "number") leftAfter[o.left_today] = (leftAfter[o.left_today] || 0) + 1; }
-      return { tag: CHALLENGE.tag, hits_tag: CHALLENGE.hitsTag, hits, left_after_create: leftAfter, all, days: out, challenges: (q("SELECT COUNT(*) n FROM gh_challenges").get() as any).n, optouts: (q("SELECT COUNT(*) n FROM challenge_optout").get() as any).n };
+      // the last 7 Los Angeles days, today included: people, not member-days
+      const since = funnelDay(at - 6 * DAY), one = (sql: string, ...a: any[]) => (q(sql).get(...a) as any).n as number;
+      const seen = (pl: string) => one("SELECT COUNT(DISTINCT who) n FROM challenge_events WHERE kind='challenge_button_seen' AND ch=? AND day>=?", pl, since);
+      const last7 = { since, made: one("SELECT COUNT(*) n FROM challenge_events WHERE kind='challenge_create' AND day>=?", since), makers: one("SELECT COUNT(DISTINCT who) n FROM challenge_events WHERE kind='challenge_create' AND day>=?", since),
+        button_seen: { gh: seen("gh"), battle: seen("battle"), members: one("SELECT COUNT(DISTINCT who) n FROM challenge_events WHERE kind='challenge_button_seen' AND day>=?", since) } };
+      return { tag: CHALLENGE.tag, last7, hits_tag: CHALLENGE.hitsTag, hits, left_after_create: leftAfter, all, days: out, challenges: (q("SELECT COUNT(*) n FROM gh_challenges").get() as any).n, optouts: (q("SELECT COUNT(*) n FROM challenge_optout").get() as any).n };
     },
   };
 }
@@ -143,6 +159,8 @@ export function withDuels(aims: Map<string, string[]>, duels: [string, string][]
 
 export function challengeHub(c: ChallengeCtx) {
   const S = challengeStore(c.q), now = () => (c.now ? c.now() : Date.now());
+  const prune = () => { try { S.prune(now()); } catch (e: any) { console.error("[challenge] rekey", e?.message); } };
+  prune(); setInterval(prune, DAY).unref();
   const vsUrl = (handle: string, login: string) => `/vs/${encodeURIComponent(handle)}/${encodeURIComponent(login.toLowerCase())}`;
   /** challenges this member may still send today (the Los Angeles day) */
   const leftToday = (by: string, t = now()) => Math.max(0, CHALLENGE.perDay - S.countSince(by, laDayStart(t)));
@@ -183,9 +201,18 @@ export function challengeHub(c: ChallengeCtx) {
   }
 
   async function route(req: http.IncomingMessage, res: http.ServerResponse, url: URL, p: string): Promise<boolean> {
-    if (!p.startsWith("/vs/") && p !== "/v1/challenges" && p !== "/v1/challenges/counts") return false;
-    if (p === "/v1/challenges/counts") { c.json(res, 200, S.counts()); return true; }   // counts only (no names, no logins), for the Studio Lead
+    if (!p.startsWith("/vs/") && p !== "/v1/challenges" && p !== "/v1/challenges/counts" && p !== "/v1/challenges/seen") return false;
+    if (p === "/v1/challenges/counts") { c.json(res, 200, S.counts(14, now())); return true; }   // counts only (no names, no logins), for the Studio Lead
     if (!c.live()) { c.notFound(res); return true; }
+    // a signed-in member's own page says the create button came into view: once per member, place and Los Angeles day
+    if (p === "/v1/challenges/seen") {
+      if (req.method !== "POST") { c.json(res, 405, { error: "POST only" }); return true; }
+      const id = c.memberOf(req); if (!id) { c.json(res, 401, { error: "Sign in first." }); return true; }
+      if (!c.sameOrigin(req)) { c.json(res, 403, { error: "Bad origin." }); return true; }
+      const place = String((await c.readBody(req).catch(() => ({})))?.place || "");
+      if (!(CH_PLACES as readonly string[]).includes(place)) { c.json(res, 400, { error: "Unknown place." }); return true; }
+      S.event("challenge_button_seen", place, id, now()); c.json(res, 200, { ok: true }); return true;
+    }
     if (p === "/v1/challenges") {
       if (req.method !== "POST" && req.method !== "GET") { c.json(res, 405, { error: "GET or POST only" }); return true; }
       const viaAgent = c.agentOwner(req), by = viaAgent || c.memberOf(req);
@@ -198,7 +225,7 @@ export function challengeHub(c: ChallengeCtx) {
       if (!r.ok) { c.json(res, r.status, { error: r.error }); return true; }
       c.json(res, 200, r); return true;
     }
-    const m = p.match(/^\/vs\/([a-z0-9-]{1,39})\/([A-Za-z0-9-]{1,39})(\/card\.png|\/claim|\/optout)?$/);
+    const m = p.match(/^\/vs\/([a-z0-9-]{1,39})\/([A-Za-z0-9-]{1,39})(\/card\.png|\/claim|\/optout|\/seen)?$/);
     if (!m) { c.notFound(res); return true; }
     const [, handle, login, act] = m, r = find(handle!, login!);
     if (!r || c.hidden(r.login)) { c.notFound(res); return true; }
@@ -206,22 +233,31 @@ export function challengeHub(c: ChallengeCtx) {
     if (act === "/optout") {
       if (req.method === "POST") {
         if (c.tooMany("chopt:" + c.ipOf(req), 10, 3600_000)) { c.json(res, 429, { error: "Too many tries." }); return true; }
-        S.optOut(r.login, now()); S.event("challenge_optout", r.id, c.visitor(req) || "ip:" + crypto.createHash("sha256").update(c.ipOf(req)).digest("hex").slice(0, 12), now());
+        S.optOut(r.login, now()); S.event("challenge_optout", r.id, c.visitor(req) || "unknown", now());
         res.writeHead(303, { location: vsUrl(h, r.login), "cache-control": "no-store" }); res.end(); return true;
       }
       res.writeHead(303, { location: vsUrl(h, r.login) }); res.end(); return true;
     }
     if (S.optedOut(r.login)) {   // nothing more after an opt-out: no cities, no names beyond the address, no card
-      if (act === "/card.png" || act === "/claim") { c.notFound(res); return true; }
+      if (act === "/card.png" || act === "/claim" || act === "/seen") { c.notFound(res); return true; }
       send(res, 200, "text/html; charset=utf-8", c.page({ ...view(r, h), state: "optout" }), "no-store"); return true;
     }
+    // the /vs page's script says a browser opened it. Views count here only: a request that runs no script is never a view, and a
+    // first visit needs no cookie. The challenger looking at their own link is not a visitor.
+    if (act === "/seen") {
+      if (req.method !== "POST") { c.notFound(res); return true; }
+      if (!c.sameOrigin(req)) { c.json(res, 403, { error: "Bad origin." }); return true; }
+      const vis = c.signal(req);
+      if (vis && c.memberOf(req) !== r.by && !c.tooMany("chseen:" + c.ipOf(req), 120, 3600_000)) { const v = view(r, h); S.event("challenge_view", r.id, vis, now(), { hits_shown: v.state === "after" && v.result ? 1 : 0 }); }
+      res.writeHead(204, { "cache-control": "no-store" }); res.end(); return true;
+    }
     if (act === "/claim") {
-      const v = c.visitor(req); if (v) S.event("challenge_claim_tap", r.id, v, now());
+      // clean = the same visitor has a counted /vs view today; the raw count (every tap with a browser's user agent) stays beside it
+      const v = c.visitor(req); if (v) { S.event("challenge_claim_tap_raw", r.id, v, now()); if (S.viewed(v)) S.event("challenge_claim_tap", r.id, v, now()); }
       res.writeHead(302, { location: `/join/developer?gh=${encodeURIComponent(r.login)}&ref=ch-${r.id}`, "cache-control": "no-store" }); res.end(); return true;
     }
     const v = view(r, h);
     if (act === "/card.png") { const png = await c.card(v); send(res, 200, "image/png", png, "public, max-age=600"); return true; }
-    const vis = c.visitor(req); if (vis) S.event("challenge_view", r.id, vis, now(), { hits_shown: v.state === "after" && v.result ? 1 : 0 });
     send(res, 200, "text/html; charset=utf-8", c.page(v), "no-cache"); return true;
   }
   function send(res: http.ServerResponse, status: number, type: string, body: string | Buffer, cache: string) {
@@ -237,5 +273,5 @@ export function challengeHub(c: ChallengeCtx) {
   }
   /** can this member send challenges (the create button shows) */
   const canCreate = (id: string | null) => !!id && c.live();
-  return { store: S, create, route, forNight, canCreate, view, find, leftToday, counts: () => S.counts() };
+  return { store: S, create, route, forNight, canCreate, view, find, leftToday, erase: S.erase, counts: () => S.counts(14, now()) };
 }

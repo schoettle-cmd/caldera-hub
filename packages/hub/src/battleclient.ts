@@ -1122,6 +1122,15 @@ export function battleClient() {
     abSeen.io = new IntersectionObserver(function (es) { for (var i = 0; i < es.length; i++) if (es[i].isIntersecting) { go(); abSeen.io.disconnect(); return; } }, { threshold: 0.6 });
     abSeen.io.observe(sw);
   }
+  /** cal-product-challenge-live-v1: the same for the challenge form (once per member, place and day on the server) */
+  function chSeen() {
+    var f = panel && panel.querySelector('[data-chform]'); if (!f || chSeen.sent || chSeen.el === f) return; chSeen.el = f;
+    var go = function () { if (chSeen.sent) return; chSeen.sent = 1; post('/v1/challenges/seen', { place: 'battle' }).catch(function () {}); };
+    if (!('IntersectionObserver' in window)) { go(); return; }
+    if (chSeen.io) chSeen.io.disconnect();
+    chSeen.io = new IntersectionObserver(function (es) { for (var i = 0; i < es.length; i++) if (es[i].isIntersecting) { go(); chSeen.io.disconnect(); return; } }, { threshold: 0.6 });
+    chSeen.io.observe(f);
+  }
   /** each change saves at once (LOOP.md c.10); the card re-renders from the answer and the focus goes back to the same control */
   function tnSave(path, body, focus) {
     if (tnBusy) return; tnBusy = true; tnFocus = focus || '';
@@ -1310,7 +1319,7 @@ export function battleClient() {
       popRefresh(); return; }
     if (me.tonight) {
       var X = tnState(); panel.setAttribute('data-lk', X.run ? 'run' : X.lk ? 'lock' : 'open'); panel.innerHTML = tonightHtml();
-      if (armOpen || X.lk) armStart(); armClockGo(); popRefresh(); tnRefocus(); abSeen();
+      if (armOpen || X.lk) armStart(); armClockGo(); popRefresh(); tnRefocus(); abSeen(); chSeen();
       if (location.hash === '#armory' && !render.did) { render.did = 1; try { panel.scrollIntoView({ block: 'nearest' }); } catch (e) {} }
       if (location.hash === '#reports' && !render.rep) { render.rep = 1; setTimeout(function () { var g = panel.querySelector('[data-pop="set"]'); if (g) popOpen('set', g); }, 0); }
       return;

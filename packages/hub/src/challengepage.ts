@@ -148,6 +148,11 @@ const VS_CSS = `.vs{--vs-dome:#3DF2FF;container-type:inline-size;background:var(
 
 // VS_JS from the design: countdown (reloads once when it reaches zero, if it was running), local time, opt-out confirm, copy, share.
 const VS_JS = `(function(){
+  // one signal per page load, when the page is really open (not while it is prerendered): the server counts the view on this
+  var root = document.querySelector("[data-vs-seen]");
+  function seen(){ if (!root || document.prerendering || document.visibilityState === "hidden") return; var u = root.dataset.vsSeen; root = null;
+    try { fetch(u, { method: "POST", credentials: "same-origin", keepalive: true }).catch(function(){}); } catch (e) {} }
+  seen(); document.addEventListener("visibilitychange", seen); document.addEventListener("prerenderingchange", seen);
   var pad = function(n){ return String(n).padStart(2, "0"); };
   var clocks = document.querySelectorAll("[data-vs-until]");
   var live = false; clocks.forEach(function(e){ if (+e.dataset.vsUntil - Date.now() > 0) live = true; });
@@ -339,7 +344,7 @@ export function challengePage(v: VsView): string {
     `<link rel="canonical" href="${esc(SITE + v.url)}">`,
   ].join("\n");
   return `${head(title, og)}
-<body><div class="vs">${TOP}${v.state === "after" ? afterMain(v) : beforeMain(v)}</div>
+<body><div class="vs" data-vs-seen="${esc(v.url)}/seen">${TOP}${v.state === "after" ? afterMain(v) : beforeMain(v)}</div>
 <script>${VS_JS}</script>
 </body></html>`;
 }
@@ -455,6 +460,8 @@ const CB_JS = `(function(s){var root=s.previousElementSibling;if(!root)return;va
 function copy(t,text){var done=function(){var was=t.textContent;t.textContent='Copied';setTimeout(function(){t.textContent=was;},1600);};navigator.clipboard?navigator.clipboard.writeText(text).then(done,done):done();}
 var pre=root.querySelector('.vs-left.pre');function left(box,n){var p=pre||box.querySelector('.vs-left');if(typeof n!=='number'||n<0||n>3){if(!pre)p.hidden=true;return;}var dots=p.querySelectorAll('i');for(var i=0;i<3;i++)dots[i].className=i<n?'':'used';var t=n?n+' of 3 left today':'No challenges left today. You get 3 more tomorrow.';p.querySelector('span').textContent=t;p.setAttribute('aria-label',n?n+' of 3 challenges left today':t);p.hidden=false;if(n===0)go.disabled=true;}
 function fail(msg,n){ok.hidden=true;full.querySelector('.vs-new-h').textContent=msg||'That did not work. Try again.';full.querySelector('.vs-new-p').hidden=n!==0||!!pre;left(full,n);full.hidden=false;}
+var sent=false;function seen(){if(sent)return;sent=true;try{fetch('/v1/challenges/seen',{method:'POST',credentials:'same-origin',keepalive:true,headers:{'content-type':'application/json'},body:'{"place":"gh"}'}).catch(function(){});}catch(e){}}
+if('IntersectionObserver' in window){var io=new IntersectionObserver(function(es){for(var i=0;i<es.length;i++)if(es[i].isIntersecting){seen();io.disconnect();return;}},{threshold:0.6});io.observe(go);}else seen();
 go.addEventListener('click',function(){if(busy)return;busy=true;go.disabled=true;
 fetch('/v1/challenges',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({login:login})})
 .then(function(r){return r.json().catch(function(){return {};});})
