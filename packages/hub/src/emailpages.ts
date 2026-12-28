@@ -26,6 +26,7 @@ import { cleanImage } from "./images";
 import { type Typed, type Kind, type SignupKind, okKind, typedProjects, typedIndex, typedEditor, typedSignupForm, applyTyped, list, newId } from "./typed";
 import { TYPE_LIMITS } from "./join";
 import { isTestAddress } from "./own";
+import { LIMIT_TITLE, LIMIT_TEXT, type SignupLimit } from "./signuplimit";
 
 const DAY = 86_400_000;
 const esc = (v: unknown) => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
@@ -120,7 +121,7 @@ export interface EmailCtx {
   /** sign-up flow counts (flows.ts) */ flows?: { start: (req: http.IncomingMessage, m: "google" | "email", door: string) => void; fail: (req: http.IncomingMessage, m: "google" | "email") => void; ok: (req: http.IncomingMessage, m: "google" | "email", owner: string, created: boolean) => void; firstValue: (owner: string) => void; door: (req: http.IncomingMessage, url?: URL) => string };
   byHandle: (h: string) => any; profile: (id: string) => any;
   startOwner: (id: string) => string; memberOf: (req: http.IncomingMessage) => string | null;
-  sameOrigin: (req: http.IncomingMessage) => boolean; allowNewProfile: (req: http.IncomingMessage) => boolean;
+  sameOrigin: (req: http.IncomingMessage) => boolean; allowNewProfile: (req: http.IncomingMessage) => boolean; /** new accounts per browser (signuplimit.ts) */ browserLimit: SignupLimit;
   tooMany: (key: string, max: number, windowMs?: number) => boolean;
   note: (m: { to: string; subject: string; title: string; html: string; text: string; headers?: Record<string, string>; src?: string }) => Promise<boolean>;
   page: (res: http.ServerResponse, status: number, title: string, body: string) => void;
@@ -330,7 +331,7 @@ ${(o => o ? `${SETTINGS_CSS}<div class="conn" id="connections">${fleetSettingsRo
   // The address is proven (email link, or Google says it verified it): sign in to the page it belongs to, or make one.
   // keepPage: `pr` is only for a new page, never merged into an existing one.
   async function finishVerified(req: http.IncomingMessage, res: http.ServerResponse, email: string, pr: Profile, back: string, inv: string, opts: { keepPage?: boolean } = {}): Promise<boolean> {
-      let acct = q("SELECT * FROM email_accounts WHERE email_hash=?").get(hash(email)) as any, created = false;
+      let acct = q("SELECT * FROM email_accounts WHERE email_hash=?").get(hash(email)) as any, created = false, browser = "";
       if (acct?.claimed) { c.flows?.ok(req, opts.keepPage ? "google" : "email", acct.profile_id, false); res.writeHead(302, { location: back || `/@${acct.handle}/`, "set-cookie": c.startOwner(acct.profile_id), "cache-control": "no-store" }); res.end(); return true; }   // moved to a vault: just sign in
       // the address became a GitHub or Obsidian member's after this link went out (or the link predates this check): the
       // link proves the address, so it signs in to THAT page; the pasted profile is only for email pages
@@ -340,11 +341,12 @@ ${(o => o ? `${SETTINGS_CSS}<div class="conn" id="connections">${fleetSettingsRo
         res.writeHead(302, { location: back || `/@${other.handle}/`, "set-cookie": c.startOwner(other.id), "cache-control": "no-store" }); res.end(); return true;
       }
       if (!acct) {
+        if (c.browserLimit.refuse(req, opts.keepPage ? "google" : "email")) { c.page(res, 429, LIMIT_TITLE, `${STYLE}<main class="ep"><h1>${LIMIT_TITLE}</h1><p>${LIMIT_TEXT}</p></main>`); return true; }
         if (!c.allowNewProfile(req)) { c.page(res, 429, "One moment", `${STYLE}<main class="ep"><h1>Lots of people are joining right now</h1><p>Open the link again in a minute.</p></main>`); return true; }
         const id = C.newIdentity(), handle = handleFor(pr.name || "", email), now = new Date().toISOString();
         q("INSERT INTO email_accounts (profile_id, handle, email_hash, email_sealed, key_sealed, content, log, created, updated) VALUES (?,?,?,?,?,?,?,?,?)")
           .run(id.id, handle, hash(email), c.seal(email), c.seal(JSON.stringify(id)), JSON.stringify(pr), "[]", now, now);
-        acct = q("SELECT * FROM email_accounts WHERE profile_id=?").get(id.id); created = true;
+        acct = q("SELECT * FROM email_accounts WHERE profile_id=?").get(id.id); created = true; browser = c.browserLimit.made(req);
       } else if (Object.keys(pr).length && !opts.keepPage) {
         const merged = merge(JSON.parse(acct.content || "{}"), pr);
         q("UPDATE email_accounts SET content=?, updated=? WHERE profile_id=?").run(JSON.stringify(merged), new Date().toISOString(), acct.profile_id);
@@ -361,10 +363,11 @@ ${(o => o ? `${SETTINGS_CSS}<div class="conn" id="connections">${fleetSettingsRo
         const inviter = c.recordReferral?.(acct.profile_id, inv, /(?:^|;\s*)cal_tp=colleague/.test(String(req.headers.cookie || "")) ? "colleague" : "email");
         if (inviter) c.accept(C.sign(JSON.parse(c.unseal(acct.key_sealed)), "friend.request", { to: inviter, note: "I joined Caldera from your invite." }));
       } catch { /* best effort */ }
+      const signedIn = [c.startOwner(acct.profile_id), ...(browser ? [browser] : [])];
       const hasCity = fs.existsSync(path.join(c.dataDir, "profiles", acct.handle, "city.html"));   // no repos yet: their page, not a 404
-      if (created && !back && opts.keepPage) { res.writeHead(302, { location: "/settings?new=1", "set-cookie": c.startOwner(acct.profile_id), "cache-control": "no-store" }); res.end(); return true; }   // a Google sign-up has only a name so far
-      if (created && pr.kind && !back) { res.writeHead(302, { location: `/settings?new=1#${pr.kind === "designer" ? "work" : "companies"}`, "set-cookie": c.startOwner(acct.profile_id), "cache-control": "no-store" }); res.end(); return true; }   // straight to adding their work
-      res.writeHead(302, { location: back || `/@${acct.handle}/${hasCity ? "city.html" : ""}?welcome=1`, "set-cookie": c.startOwner(acct.profile_id), "cache-control": "no-store" }); res.end(); return true;
+      if (created && !back && opts.keepPage) { res.writeHead(302, { location: "/settings?new=1", "set-cookie": signedIn, "cache-control": "no-store" }); res.end(); return true; }   // a Google sign-up has only a name so far
+      if (created && pr.kind && !back) { res.writeHead(302, { location: `/settings?new=1#${pr.kind === "designer" ? "work" : "companies"}`, "set-cookie": signedIn, "cache-control": "no-store" }); res.end(); return true; }   // straight to adding their work
+      res.writeHead(302, { location: back || `/@${acct.handle}/${hasCity ? "city.html" : ""}?welcome=1`, "set-cookie": signedIn, "cache-control": "no-store" }); res.end(); return true;
   }
 
   // "Continue with Google": name and email only (openid email profile), no access to mail. Client id + secret in data/google-oauth.json;

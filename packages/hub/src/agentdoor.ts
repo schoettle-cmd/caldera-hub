@@ -11,6 +11,7 @@
 import { agentNote } from "./agentbattle.js";
 import { resolveNight, nightOf, shotsFor, usdOf, fmtUsd, towersOf, RAIDERS, type Fighter, type Order, type Result, type Shot, type Weapon } from "./battle.js";
 import { laDayStart } from "./challenge.js";
+import { counted, ensureCountExcluded } from "./countexclude.js";
 type Q = (sql: string) => { run: (...a: any[]) => any; get: (...a: any[]) => any; all: (...a: any[]) => any[] };
 export const DOOR = { perDay: 3, days: 14, practicePerDay: 10, targetMax: 80, reportMax: 300 };
 export const TEAM_NAME = "Caldera team";
@@ -37,6 +38,7 @@ export function doorStore(q: Q, newId: () => string) {
   q(`CREATE TABLE IF NOT EXISTS agent_invites (code TEXT PRIMARY KEY, inviter TEXT NOT NULL, agent TEXT NOT NULL, target TEXT NOT NULL, ts INTEGER NOT NULL,
     opened INTEGER, opens INTEGER NOT NULL DEFAULT 0, by TEXT UNIQUE, by_at INTEGER, first_at INTEGER, gift_at INTEGER, closed INTEGER, team INTEGER NOT NULL DEFAULT 0)`).run();
   q("CREATE INDEX IF NOT EXISTS agent_invites_i ON agent_invites (inviter, ts)").run();
+  ensureCountExcluded(q);
   q("CREATE TABLE IF NOT EXISTS agent_ref (member TEXT PRIMARY KEY, ref TEXT NOT NULL, at INTEGER NOT NULL)").run();   // cal-growth-agent-marketplace-v1: where the member's agent came from (first one wins)
   q("CREATE TABLE IF NOT EXISTS agent_invite_blocks (blocker TEXT, blocked TEXT, ts INTEGER, PRIMARY KEY (blocker, blocked))").run();
   q("CREATE TABLE IF NOT EXISTS agent_invite_reports (code TEXT, reporter TEXT, reason TEXT, ts INTEGER, PRIMARY KEY (code, reporter))").run();
@@ -46,7 +48,7 @@ export function doorStore(q: Q, newId: () => string) {
     const out = new Map<string, { n: number; byRef: Record<string, number> }>(); for (let i = 0; i < days; i++) out.set(pt(at - i * DAY), { n: 0, byRef: {} });
     let rows: { f: number; ref: string | null }[] = [];
     try { rows = q(`SELECT MIN(t) f, (SELECT ref FROM agent_ref r WHERE r.member=x.member) ref FROM (SELECT member, at t FROM agent_battle_moves UNION ALL SELECT member, ts t FROM agent_practice WHERE team=0) x
-      WHERE member NOT IN (SELECT member FROM agent_team) GROUP BY member`).all() as any; } catch { /* tables not there yet */ }
+      WHERE member NOT IN (SELECT member FROM agent_team) AND ${counted("member")} GROUP BY member`).all() as any; } catch { /* tables not there yet */ }
     for (const r of rows) { const o = out.get(pt(Number(r.f))); if (!o) continue; o.n++; if (r.ref) o.byRef[r.ref] = (o.byRef[r.ref] || 0) + 1; }
     return [...out].map(([day, o]) => ({ day, n: o.n, byRef: o.byRef }));
   };

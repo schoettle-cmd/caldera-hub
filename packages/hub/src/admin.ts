@@ -89,6 +89,10 @@ try {
     out(a.agentDoor.set(cmd === "agent-team" ? "team" : "ban", argv[1], argv[2] === "on")); process.exit(0); }
   if (cmd === "agent-battles-stats") { out(a.agentBattles.stats()); process.exit(0); }
   if (cmd === "ref-stats") { out(a.refStats(Number(argv[1]) || 7)); process.exit(0); }   // member link counter: visits and sign-ups by source per LA day, viral factor (counts only)
+  if (cmd === "count-exclude") {   // keep accounts out of the member and sign-up counts (countexclude.ts); by creation time, so no handle is typed
+    const why = argv.includes("--why") ? argv[argv.indexOf("--why") + 1] || "" : "";
+    if (argv[1] !== "add" || !why) { out({ error: "count-exclude add <created YYYY-MM-DDTHH:MM:SS UTC>... --why <reason>" }); process.exit(1); }
+    const r = a.countExclude(argv.slice(2, argv.indexOf("--why")), why); out(r); process.exit(r.error ? 1 : 0); }
   if (cmd === "abuse-stats") { out(a.abuseStats(Number(argv[1]) || 4)); process.exit(0); }   // cal-product-abuse-caps-v1: engaged raw / without bursts, bursts, cap refusals per 7 days (counts only)
   if (cmd === "tie-stats") { out(a.tieStats(Number(argv[1]) || 30)); process.exit(0); }   // Caldera x Orpheus tie: {tie, tie_at} per LA day
   if (cmd === "growth-run") {   // the World's growth views: one tick now (poll GitHub, re-run the simulation); --polls N --backfills N; or one member: growth-run @handle [--backfill]

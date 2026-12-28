@@ -24,6 +24,9 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { rekeyOld, ID_KEEP_DAYS } from "./rekey";
+import { isTestAddress } from "./own";
+import { signupLimit } from "./signuplimit";
+import { counted, ensureCountExcluded, excludeCreatedAt } from "./countexclude";
 import * as C from "@caldera/core";
 import { github, cityForm } from "./github";
 import { connDots, type Conn } from "./settings";
@@ -846,14 +849,14 @@ export function createHub(opts: HubOptions) {
           if (f && f.id !== e.from) befriend(f.id, e.from, "founder", now());
         }
         if (!existing && !q("SELECT 1 FROM email_accounts WHERE profile_id=?").get(e.from) && !q("SELECT 1 FROM gh_accounts WHERE profile_id=?").get(e.from)) FLOWS.obsidian(e.from);   // a vault made this page
-        if (!existing) emit({ type: "signup", handle, name: nameNow, kind: EMP?.kindOf(e.from) || "developer", total: (q("SELECT COUNT(*) c FROM profiles").get() as any).c });
+        if (!existing) emit({ type: "signup", handle, name: nameNow, kind: EMP?.kindOf(e.from) || "developer", total: (q("SELECT COUNT(*) c FROM profiles WHERE " + counted("id")).get() as any).c });
         return { status: 200, body: { ok: true, id: e.from, handle } };
       }
       case "profile.delete": {
         // Owner-signed erasure: profile, page files, friendships, asks, offers, gravity, ledger and stored envelopes.
         const gone = profile(e.from);
         erase(e.from);
-        if (gone) emit({ type: "delete", handle: gone.handle, name: gone.name, total: (q("SELECT COUNT(*) c FROM profiles").get() as any).c });
+        if (gone) emit({ type: "delete", handle: gone.handle, name: gone.name, total: (q("SELECT COUNT(*) c FROM profiles WHERE " + counted("id")).get() as any).c });
         return { status: 200, body: { ok: true, deleted: e.from } };
       }
       case "friend.request": {
@@ -1334,7 +1337,7 @@ p{color:var(--muted)}ul{padding-left:18px}li{margin:6px 0}.card{border:1px solid
     try { q("DELETE FROM merged_sites WHERE key IN (SELECT key FROM traffic_sites WHERE owner=?)").run(id); } catch { /* no merges yet */ }
     q("DELETE FROM traffic_sites WHERE owner=?").run(id); q("DELETE FROM client_versions WHERE owner=?").run(id); q("DELETE FROM agent_keys WHERE owner=?").run(id); q("DELETE FROM agents WHERE owner=?").run(id);
     q("DELETE FROM owner_private WHERE owner=?").run(id); q("DELETE FROM owner_sessions WHERE owner=?").run(id); q("DELETE FROM owner_links WHERE owner=?").run(id); q("DELETE FROM signin_links WHERE owner=?").run(id); q("DELETE FROM pair_codes WHERE owner=?").run(id);
-    for (const sql of ["DELETE FROM profiles WHERE id=?", "DELETE FROM signup_via WHERE profile_id=?", "DELETE FROM orpheus_card WHERE profile_id=?", "DELETE FROM profile3 WHERE profile_id=?", "DELETE FROM home_visits WHERE profile_id=?", "DELETE FROM friends WHERE a=? OR b=?", "DELETE FROM repo_tombstones WHERE a=? OR b=?", "DELETE FROM gh_circle WHERE member=?", "DELETE FROM asks WHERE author=?", "DELETE FROM offers WHERE author=?",
+    for (const sql of ["DELETE FROM profiles WHERE id=?", "DELETE FROM count_excluded WHERE profile_id=?", "DELETE FROM signup_via WHERE profile_id=?", "DELETE FROM orpheus_card WHERE profile_id=?", "DELETE FROM profile3 WHERE profile_id=?", "DELETE FROM home_visits WHERE profile_id=?", "DELETE FROM friends WHERE a=? OR b=?", "DELETE FROM repo_tombstones WHERE a=? OR b=?", "DELETE FROM gh_circle WHERE member=?", "DELETE FROM asks WHERE author=?", "DELETE FROM offers WHERE author=?",
       "DELETE FROM gravity WHERE sender=? OR recipient=?", "DELETE FROM ledger WHERE who=?", "DELETE FROM envelopes WHERE sender=? OR recipient=?", "DELETE FROM tokens WHERE id=?", "DELETE FROM garden_notes WHERE owner=?", "DELETE FROM garden_links WHERE owner=?", "DELETE FROM kudos WHERE sender=? OR recipient=?", "DELETE FROM friend_intents WHERE owner=? OR target=?",
       // a deleted member gets no more email, and no trace of who invited whom (their inviter keeps the credits earned)
       "DELETE FROM email_subs WHERE owner=?", "DELETE FROM email_suggest WHERE owner=?", "DELETE FROM email_prompt WHERE owner=?", "DELETE FROM referrals WHERE invitee=? OR inviter=?", "DELETE FROM invites_sent WHERE inviter=?"]) {
@@ -2088,6 +2091,9 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
 
   const autoOff = (pr: any) => { const b = body(pr); return b.autoConnectGithub === false || b.autoConnectRepos === false; };
   const circleHooks: { joined?: (id: string) => void; signedIn?: (id: string) => void } = {};
+  // new accounts per browser; its counts live in signup_throttle (made further down, before any request)
+  const BROWSER = signupLimit({ q, count: (k, ms) => thrCount(k, ms), add: k => thrAdd(k), secure: (opts.publicUrl || "").startsWith("https:") });
+  ensureCountExcluded(q);
   const FUNNEL = funnel({ q, ipOf, botUa: BOT_UA });
   const AUTHO = authOutcome({ q, botUa: BOT_UA, vid: r => FUNNEL.vid(r), ownHost: (() => { try { return new URL(opts.publicUrl || "https://caldera.social").host.replace(/^www\./, ""); } catch { return ""; } })() });   // one outcome row per sign-in callback (cal-growth-auth-outcome-v1)
   { const go = () => { try { AUTHO.sweep(); } catch { /* next minute */ } }; setInterval(go, 60_000).unref?.(); }
@@ -2112,6 +2118,7 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
   // Caldera x Orpheus tie (tie.ts): the first-value card, once per member, and tie_show / tie_click per day for Growth
   const TIE = tie({ q, botUa: BOT_UA, ipOf, tooMany: (k, m) => tooMany(k, m), memberOf: r => memberOf(r), emailOf: memberEmail,
     founder: () => (opts.founder ? byHandle(String(opts.founder).toLowerCase())?.id : null) || null });
+  (admin as any).countExclude = (times: string[], why: string) => excludeCreatedAt(q, times, why, id => { const e = memberEmail(id); return !!e && isTestAddress(e); });   // admin.js count-exclude
   (admin as any).refStats = (days?: number) => REFS.stats(days);   // admin.js ref-stats
   /** the server's AGENT_BATTLES state: this process's env when set, else what the running hub wrote at start, else "unknown" */
   const agentBattlesFlag = (): string => {
@@ -2185,7 +2192,7 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
     activity: GROWTH ? (id => GROWTH.store.activity(id, BATTLE ? BATTLE.seasonStart() : Date.now() - WAR.seasonDays * DAY)) : undefined, firstValue: (o) => FLOWS.firstValue(o), listings: () => LISTINGS, track: (req, step, detail, owner) => { if (step === "auth_replay") return AUTHO.note(req, { skip: true }); FUNNEL.track(req, step, detail); AUTHO.step(req, step, detail, owner); if (step === "created") { REFS.signup(req, owner); JOIN?.signup(req); heroCreated(req); ghBtnCreated(req); }
     if (step === "click") { let u: URL | undefined; try { u = new URL(req.url || "/", "http://x"); } catch { /* none */ } FLOWS.start(req, "github", doorOf(req, u)); } else if (step === "fail") FLOWS.fail(req, "github"); else if (step === "signin" || step === "created") { FLOWS.ok(req, "github", owner, step === "created"); if (step === "created") FLOWS.firstValue(owner); }
     const a = AUTH_OF[step]; if (a) FUNNEL.track(req, a, step === "fail" ? detail : "github"); }, accountOk: ext.githubAccountOk, privateMode: PM, searchPref: { on: searchable, set: (o: string, on: boolean) => q("INSERT OR REPLACE INTO search_prefs VALUES (?,?,?)").run(o, on ? 1 : 0, now()) }, cityPref: CITY_PREF, ppForm: (o: string) => { const pr = profile(o); if (!pr?.handle) return ""; const st = ppState(o); return ppSettings(ppData(pr), st.on, st.show, PUB()); }, q, seal, unseal, accept, erase, dataDir: opts.dataDir, publicUrl: opts.publicUrl || "https://caldera.social", privateUrl: opts.privateUrl,
-    json, readBody, allowNewProfile, byHandle, reserved: TAKEN, fetch: opts.githubFetch,
+    json, readBody, allowNewProfile, browserLimit: BROWSER, byHandle, reserved: TAKEN, fetch: opts.githubFetch,
     verifyPublicCity: (id: string, login: string) => !!EMP?.verifyPublicCity(id, login), republishEmail: (id: string) => EMP?.republish(id), connectEmailGitHub: async (id: string, login: string) => !!(await EMP?.connectGitHub(id, login)), emailPageHandle: (id: string) => EMP?.handleOf(id) || null, merge: (from: string, into: string, reason: string) => mergeProfiles(from, into, reason), memberByEmail: (e: string) => memberByEmail(e), freshenMs: opts.githubFetch ? 0 : undefined,
     siteNav: () => siteHeader(),
     owner: { start: (id: string) => startOwner(id), of: (req: http.IncomingMessage) => ownerOf(req), usable: (pr: any) => !modOf(pr.handle, pr.id), bar: (id: string) => { const pr = profile(id); return pr?.handle ? calderaBar(opts.publicUrl || "https://caldera.social", pr.handle, navFor(pr, "private"), undefined, bellFor(id)) : ""; } },
@@ -2883,7 +2890,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
   JOIN = joinModule({ listedHandle: h => { const p = byHandle(h); return p?.handle && listed(p) && !modOf(p.handle, p.id) ? p.handle : null; }, preview: from => joinPreviewPool(from), googleFirst: (u) => !!EMP?.googleFirst(u), googleOn: () => !!EMP?.googleOn(), q, ipOf, page: emailPage, memberOf, byHandle, track: (req, step, detail) => FUNNEL.track(req, step as any, detail), devArm: (req) => { const v = FUNNEL.vid(req); return v ? devArm(v) : null; } });
   EMP = emailPages({ cityPref: { form: (o: string) => { const pr = profile(o), st = pr?.handle ? ppState(o) : null; return cityForm(CITY_PREF.get(o), "/settings/page") + (pr?.handle && st ? ppSettings(ppData(pr), st.on, st.show, PUB()) : ""); }, set: CITY_PREF.set }, tie: () => "",   // tie card off (test caldera_orpheus_tie ended 12-09, order cal-product-tie-card-off-v1)
     orpheus: o => { const pr = profile(o); if (!pr?.handle) return null; const f = ORPH.fleetOf(o); return { handle: pr.handle, fleet: f ? { founding: f.founding } : null }; }, asRemember: (r, e) => AS.remember(r, e), flows: { start: (r, m, d) => FLOWS.start(r, m, d), fail: (r, m) => FLOWS.fail(r, m), ok: (r, m, o, cr) => { if (m === "google") AUTHO.note(r, { outcome: cr ? "new" : "returning", member: o }); return FLOWS.ok(r, m, o, cr); }, firstValue: (o) => FLOWS.firstValue(o), door: (r, u) => doorOf(r, u) }, googleFetch: (opts.githubFetch || fetch) as typeof fetch, ghRead: (l, r) => GHP.get(l, r ?? null) as any, ghMember: (l) => memberOfLogin(l), ghVerified: (id) => !!q("SELECT 1 FROM gh_links WHERE profile_id=?").get(id), q, seal, unseal, accept, dataDir: opts.dataDir, publicUrl: opts.publicUrl || "https://caldera.social", reserved: TAKEN, byHandle, profile,
-    startOwner, memberOf, sameOrigin, allowNewProfile, tooMany, note: (m) => mail.note(m),
+    startOwner, memberOf, sameOrigin, allowNewProfile, browserLimit: BROWSER, tooMany, note: (m) => mail.note(m),
     page: emailPage,
     hasFollower: (id) => !!q("SELECT 1 FROM friends WHERE a=? OR b=? LIMIT 1").get(id, id) || !!q("SELECT 1 FROM friend_intents WHERE target=? AND kind='add' LIMIT 1").get(id),
     rememberEmail: (owner, email) => { try { mail.suggest(owner, email, true, "email-signup"); } catch { /* fine */ } },
@@ -3213,7 +3220,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
       if (/^\/(me\/building\/?|v1\/tags|v1\/people\/[a-z0-9-]+\/similar-stack$|v1\/intro\/|v1\/me\/intro-state|v1\/owner\/cal:[^/]+\/intros)/.test(p) && await B.route(req, res, url, p)) return;
 
       if (req.method === "GET" && p === "/v1/weather") { const w = await WX.forIp(ipOf(req)); res.setHeader("cache-control", "no-store"); return json(res, 200, w || { c: null }); }   // the requester's own weather, never stored
-      if (req.method === "GET" && p === "/v1/info") return json(res, 200, { name: "Caldera Hub", protocol: C.PROTOCOL_VERSION, profiles: (q("SELECT COUNT(*) c FROM profiles").get() as any).c, agent_posting: { endpoint: "/v1/agent/posts", docs: "/guide#f-agent-posts" } });
+      if (req.method === "GET" && p === "/v1/info") return json(res, 200, { name: "Caldera Hub", protocol: C.PROTOCOL_VERSION, profiles: (q("SELECT COUNT(*) c FROM profiles WHERE " + counted("id")).get() as any).c, agent_posting: { endpoint: "/v1/agent/posts", docs: "/guide#f-agent-posts" } });
       if (req.method === "GET" && p === "/v1/gardens/recent" && !C.gardenEnabled()) return json(res, 404, { error: "not found" });
       if (req.method === "GET" && (p === "/gardens" || p === "/gardens/") && !C.gardenEnabled()) { res.writeHead(301, { location: "/" }); return res.end(); }
       if (req.method === "GET" && p === "/v1/gardens/recent") return json(res, 200, { notes: recentGardenNotes(Math.max(1, Math.min(100, Number(url.searchParams.get("limit")) || 60))) });

@@ -22,6 +22,7 @@ import { cleanImage } from "./images";
 import { connectionsPanel, settingsNav, sectionHead, activityCard, SETTINGS_CSS, type Conn, type ActivityData } from "./settings";
 import { alertItem, ALERT_CSS, ALERT_JS, type AlertRow } from "./alerts";
 import { refParam } from "./refcount";
+import { LIMIT_TITLE, LIMIT_TEXT, type SignupLimit } from "./signuplimit";
 
 export interface GhPerson { login: string; avatar: string; url: string; relation: string; invited: boolean; canEmail: boolean }
 export interface GhCtx {
@@ -51,7 +52,7 @@ export interface GhCtx {
   /** the site header for pages shown without the owner bar */
   siteNav?: () => string;
   json: (res: http.ServerResponse, status: number, body: unknown) => void; readBody: (req: http.IncomingMessage) => Promise<any>;
-  allowNewProfile: (req: http.IncomingMessage) => boolean; byHandle: (h: string) => any; reserved: Set<string>;
+  allowNewProfile: (req: http.IncomingMessage) => boolean; /** new accounts per browser (signuplimit.ts) */ browserLimit: SignupLimit; byHandle: (h: string) => any; reserved: Set<string>;
   /** growth helpers from the hub: suggestions, open requests, referrals */
   social?: { suggest: (id: string, n?: number) => any[]; openRequests: (id: string) => { incoming: any[]; outgoing: any[] }; invitedCount: (id: string) => number;
     recordReferral: (invitee: string, inviterHandle: unknown, via: string) => string | null; email?: EmailHooks; pageState?: (id: string) => C.PageState | null; unlockState?: (id: string) => C.UnlockState | null;
@@ -873,6 +874,7 @@ ${sug.length ? `<p style="margin:.8em 0 .3em">People you might know:</p>${sug.ma
           }
         }
         const held = !(ctx.accountOk ? ctx.accountOk(me) : true);
+        if (ctx.browserLimit.refuse(req, "github")) { ctx.track?.(req, "fail", "browser limit (new accounts)"); page(res, 429, LIMIT_TITLE, `<h1>${LIMIT_TITLE}</h1><p>${LIMIT_TEXT}</p>`); return true; }
         if (!ctx.allowNewProfile(req)) { ctx.track?.(req, "fail", "rate limited (many sign-ups from one network)"); page(res, 429, "One moment", `<h1>Lots of people are joining from your network right now</h1><p>Give it a minute, then <a rel="nofollow" class="btn" href="/auth/github">try again</a>.</p>`); return true; }
         const id = C.newIdentity(), handle = handleFor(me.login), ck = cookies(req), grp0 = groupsFrom(ck.cal_grp);
         const edits0: any = grp0.length ? { groups: grp0 } : {};
@@ -881,7 +883,7 @@ ${sug.length ? `<p style="margin:.8em 0 .3em">People you might know:</p>${sug.ma
         q(`INSERT INTO gh_accounts (gh_id, login, profile_id, handle, key_sealed, token_sealed, edits, cache, created) VALUES (?,?,?,?,?,?,?,?,?)`)
           .run(me.id, me.login, id.id, handle, ctx.seal(JSON.stringify(id)), ctx.seal(JSON.stringify(tok)), JSON.stringify(edits0), "{}", new Date().toISOString());
         acct = q("SELECT * FROM gh_accounts WHERE gh_id=?").get(me.id);
-        startSession(res, me.id); const signupEmail = await captureEmail(id.id, tok.access, me);
+        addCookie(res, ctx.browserLimit.made(req)); startSession(res, me.id); const signupEmail = await captureEmail(id.id, tok.access, me);
         // daily email only when the box was ticked: a GitHub-verified address is on at once, a public one gets a confirmation link
         if (signupEmail && ck.cal_dig === "1" && ctx.social?.email?.subscribe) try { await ctx.social.email.subscribe(id.id, signupEmail); } catch (e: any) { console.error("signup digest", e.message); }
         setCookie(res, "cal_dig", "", 0);

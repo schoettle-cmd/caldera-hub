@@ -11,6 +11,7 @@
 import type http from "node:http";
 import crypto from "node:crypto";
 import { rekeyOld, ID_KEEP_DAYS } from "./rekey";
+import { counted, countedVisit, ensureCountExcluded } from "./countexclude";
 
 export const STEPS = ["agent_invite_made", "agent_invite_opened", "join_started", "agent_ask_shown", "google-signin", "door-google", "jd-a", "jd-b", "door-email", "door-code", "door-obsidian", "door-designer", "door-business", "form-submit", "confirm-open", "view", "preview", "view_filtered", "preview_filtered", "gate", "click", "back", "created", "signin", "fail", "landed", "email-start", "email-sent", "email-created", "gh-return", "click-ext", "career", "career-shared", "home-a", "home-b", "h2-a", "h2-b", "h2-c", "h2-d", "h2-e", "h2-f", "h2-g", "h2-h", "h2-i", "h2-j", "save-a", "save-b", "ghe-open", "ghe-sent", "cg-a", "cg-b", "cg-email", "pb-a", "pb-b", "pb-a-h", "pb-b-h", "cg-a-h", "cg-b-h", "auth_start", "auth_code_sent", "auth_ok", "auth_fail", "typed-form", "typed-sent", "typed-bot", "connect_source_card_shown", "connect_source_card_click", "door-nocookie", "google_start", "google_return", "suggest_shown", "suggest_connect", "badge_shown", "badge_click", "card_shown", "card_click", "card_dismiss", "since_strip_shown", "since_strip_click", "share_city_click", "share_menu_tap", "invited_signup", "join_preview_shown", "join_preview_click", "profile3_shown", "profile3_saved", "profile3_skip", "city_optin_saved", "city_landing", "intro_ask", "intro_seen", "intro_reply", "intro_dismiss", "badge_copy", "badge_visit", "a2hs_shown", "a2hs_accept", "a2hs_added", "a2hs_dismiss", "a2hs_ios_steps", "homescreen_open", "cal_sample_city_view", "cal_sample_city_tap", "cal_sample_city_created", "cal_invite_land_view", "cal_invite_join_click", "cal_invite_signup", "colleague_invite_copy", "colleague_card_shown", "colleague_join", "public_profile_on", "public_profile_view", "public_profile_join_click", "join_from_profile", "ret_push_optin_view", "ret_push_optin", "ret_push_sent", "ret_push_open", "gh_prefill_view", "gh_prefill_saved", "cal_gh_btn_view", "cal_gh_btn_tap", "cal_gh_btn_created", "meetup_view", "meetup_post", "meetup_join", "ret_upgrade_pending", "ret_upgrade_claim", "ret_return_with_pending", "cal_bld_share", "cal_bld_land", "cal_bld_join", "ret_cal_team_dm_sent", "ret_cal_team_dm_open", "ret_cal_team_dm_visit", "ret_cal_unread_ping", "ret_cal_unread_ping_open", "ret_push_page", "ret_push_blocked", "ret_push_unsupported", "follow_click", "follow_strip_view", "follow_strip_click", "session_return", "sayhi_open", "sayhi_sent", "sayhi_reply_7d", "fe_cal_tag_add", "fe_cal_tag_filter", "ret_cal_obsidian_week_view", "ret_cal_push_optin", "ret_cal_push_sent", "ret_cal_push_open", "ret_cal_push_ask_view", "fe_cal_plugin_readme", "ret_cal_obsidian_reconnect", "ret_cal_obsidian_reconnect_open", "ret_cal_friend_suggest_view", "ret_cal_friend_suggest_add", "fe_cal_hello_mail_sent", "fe_cal_hello_mail_click", "ret_cal_kudos_mail_sent", "ret_cal_kudos_mail_open", "ret_cal_summary_reply_click", "agent_battle_assign", "agent_battle_move", "agent_battle_record_view", "agent_battle_record_share", "cal_email_notif_v1", "cal_home_battle_v1_view", "cal_home_battle_v1_play", "cal_home_battle_v1_cta", "cal_home_battle_v1_signup", "home_battle_end_shown", "home_battle_end_click", "home_battle_end_signup"] as const;
 /** Crawlers, link previewers and scripts: never counted in the funnel or page views. Real browsers never match.
@@ -48,6 +49,7 @@ export function laMidnight(day: string): string {
 
 export function funnel(c: { q: (sql: string) => any; ipOf: (req: http.IncomingMessage) => string; botUa: RegExp }) {
   const { q } = c;
+  ensureCountExcluded(q);
   // a salt that survives restarts, so the same visitor is one visitor all day
   q("CREATE TABLE IF NOT EXISTS hub_meta (k TEXT PRIMARY KEY, v TEXT)").run();
   q("INSERT OR IGNORE INTO hub_meta VALUES ('funnel_salt', ?)").run(crypto.randomBytes(16).toString("hex"));
@@ -104,14 +106,14 @@ export function funnel(c: { q: (sql: string) => any; ipOf: (req: http.IncomingMe
     const out: any[] = [];
     for (let i = days - 1; i >= 0; i--) {
       const day = funnelDay(Date.now() - i * DAY), counts: Record<string, number> = {};
-      for (const r of q("SELECT step, COUNT(*) n FROM funnel_events WHERE day=? GROUP BY step").all(day) as any[]) counts[r.step] = r.n;
-      const fails = q("SELECT detail, COUNT(*) n FROM funnel_events WHERE day=? AND step='fail' GROUP BY detail").all(day) as any[];
+      for (const r of q("SELECT step, COUNT(*) n FROM funnel_events e WHERE day=? AND " + countedVisit + " GROUP BY step").all(day) as any[]) counts[r.step] = r.n;
+      const fails = q("SELECT detail, COUNT(*) n FROM funnel_events e WHERE day=? AND step='fail' AND " + countedVisit + " GROUP BY detail").all(day) as any[];
       // new members that day (GitHub sign-ups and Obsidian vaults), and whether we can reach them
       const start = laMidnight(day), end = laMidnight(funnelDay(Date.parse(start) + DAY + 3600_000)), next = funnelDay(Date.parse(end) + 3600_000);
       const tracked = !!q("SELECT 1 FROM member_days WHERE day=? LIMIT 1").get(next);   // no data for days before tracking began
       const members = (q(`SELECT p.id, p.handle, p.created, (SELECT 1 FROM gh_accounts g WHERE g.profile_id=p.id) gh,
           (SELECT verified FROM email_suggest e WHERE e.owner=p.id) sug, (SELECT confirmed FROM email_subs s WHERE s.owner=p.id) sub
-        FROM profiles p WHERE p.handle IS NOT NULL AND p.created >= ? AND p.created < ?`).all(start, end) as any[])
+        FROM profiles p WHERE p.handle IS NOT NULL AND p.created >= ? AND p.created < ? AND ${counted("p.id")}`).all(start, end) as any[])
         .map(m => ({ handle: m.handle, via: m.gh ? "GitHub" : "Obsidian", email: m.sub ? "subscribed" : m.sug === 1 ? "verified on file" : m.sug === 0 ? "unverified on file" : "none",
           // came back the next day (null while that day hasn't happened yet)
           back: next > funnelDay() || !tracked ? null : !!q("SELECT 1 FROM member_days WHERE owner=? AND day=?").get(m.id, next) }));

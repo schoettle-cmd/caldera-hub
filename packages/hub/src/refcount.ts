@@ -6,6 +6,7 @@
 import crypto from "node:crypto";
 import type http from "node:http";
 import { funnelDay, looksAutomated } from "./funnel";
+import { counted, ensureCountExcluded } from "./countexclude";
 
 export const REF_TAG = "cal-growth-ref-counter-v1";
 /** referrals.via: the door an invited member came in by (cal-growth-share-ref-fix-v1) */
@@ -44,6 +45,7 @@ export function isFollowUp(req: http.IncomingMessage, p: string): boolean {
 }
 
 export function refCounter(c: { q: (sql: string) => any; ipOf: (req: http.IncomingMessage) => string; idOf: (handle: string) => string | null; memberOf: (req: http.IncomingMessage) => string | null; now?: () => number }) {
+  ensureCountExcluded(c.q);
   const { q } = c, now = () => (c.now ? c.now() : Date.now());
   q("CREATE TABLE IF NOT EXISTS hub_meta (k TEXT PRIMARY KEY, v TEXT)").run();
   q("INSERT OR IGNORE INTO hub_meta VALUES ('ref_salt', ?)").run(crypto.randomBytes(32).toString("hex"));
@@ -112,7 +114,7 @@ export function refCounter(c: { q: (sql: string) => any; ipOf: (req: http.Incomi
   /** invited sign-ups in the referrals table (the record of who was invited: every door, form and cookie), by Pacific day and door */
   function invited(from: string) {
     const days = new Map<string, Record<string, number>>(), inviters = new Set<string>(); let n = 0;
-    for (const r of q("SELECT inviter, ts, via FROM referrals").all() as any[]) {
+    for (const r of q("SELECT inviter, ts, via FROM referrals WHERE " + counted("invitee")).all() as any[]) {
       const t = Date.parse(r.ts); if (!Number.isFinite(t)) continue;
       const day = funnelDay(t); if (day < from) continue;
       const via = (REF_VIAS as readonly string[]).includes(r.via) ? r.via : "other", o = days.get(day) || {};
@@ -135,7 +137,7 @@ export function refCounter(c: { q: (sql: string) => any; ipOf: (req: http.Incomi
       list.push(o);
     }
     const from = funnelDay(now() - 6 * DAY), sum = (ev: string) => Number((q("SELECT SUM(n) n FROM ref_counts WHERE day>=? AND ev=?").get(from, ev) as any)?.n || 0);
-    const signups = sum("signup"), later = sum("signup_later"), inv7 = invited(from), all = invited(""), viral = inv7.n + Math.max(0, signups - sum("signup_referred")), active = Number((q("SELECT COUNT(DISTINCT owner) n FROM member_days WHERE day>=?").get(from) as any)?.n || 0);
+    const signups = sum("signup"), later = sum("signup_later"), inv7 = invited(from), all = invited(""), viral = inv7.n + Math.max(0, signups - sum("signup_referred")), active = Number((q("SELECT COUNT(DISTINCT owner) n FROM member_days WHERE day>=? AND " + counted("owner")).get(from) as any)?.n || 0);
     return { tag: REF_TAG, days: list, last7: { ref_first_visits: sum("visit"), ref_signups: signups, invite_signups_later: later, invited_signups: inv7.n, invited_by_via: inv7.by_via, inviters: inv7.inviters, viral_signups: viral, active_players: active, viral_factor: active ? Math.round(viral / active * 10_000) / 10_000 : null },
       referrals_all: { invited_signups: all.n, by_via: all.by_via, inviters: all.inviters },
       note: "ref_signup = sign-up on the same day as the visit (no cookie). invite_signup_later = invite cookie, up to 30 days. invited_signup = the referrals table, by door (cal-growth-share-ref-fix-v1). viral_signups = invited_signups plus same-day ref sign-ups with no referrals row, each person once; viral_factor = viral_signups / active_players." };
