@@ -463,7 +463,7 @@ function fail(msg,n){ok.hidden=true;full.querySelector('.vs-new-h').textContent=
 var sent=false;function seen(){if(sent)return;sent=true;try{fetch('/v1/challenges/seen',{method:'POST',credentials:'same-origin',keepalive:true,headers:{'content-type':'application/json'},body:'{"place":"gh"}'}).catch(function(){});}catch(e){}}
 if('IntersectionObserver' in window){var io=new IntersectionObserver(function(es){for(var i=0;i<es.length;i++)if(es[i].isIntersecting){seen();io.disconnect();return;}},{threshold:0.6});io.observe(go);}else seen();
 go.addEventListener('click',function(){if(busy)return;busy=true;go.disabled=true;
-fetch('/v1/challenges',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({login:login})})
+fetch('/v1/challenges',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({login:login,place:'gh'})})
 .then(function(r){return r.json().catch(function(){return {};});})
 .then(function(d){busy=false;go.disabled=false;if(!d||!d.share){fail(d&&d.error,d&&d.left);return;}
 var u=String(d.share),txt='I challenged '+login+"'s GitHub city. Battle is tonight, 20:00 PT.";

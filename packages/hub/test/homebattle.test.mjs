@@ -201,3 +201,12 @@ test("short countdown at 0 (20:00 PT): one 'Battle running' swap, no null parent
   run(doc, f => { iv = f; }, {}, {}, () => ({ matches: false }));
   assert.doesNotThrow(() => { iv(); iv(); iv(); }); assert.equal(parent.textContent, "Battle running. Results in a moment.");
 });
+
+test("home challenge form: the night numbers before the lock, after it and after 20:00 PT", async () => {
+  const { build } = await import("esbuild"), o = await build({ entryPoints: [new URL("../src/homechallenge.ts", import.meta.url).pathname], bundle: true, platform: "node", format: "esm", write: false });
+  const { homeChallenge } = await import("data:text/javascript;base64," + Buffer.from(o.outputFiles[0].text).toString("base64"));
+  const at = iso => Object.fromEntries([...homeChallenge(3, Date.parse(iso)).matchAll(/data-(n0|at0|lock0|left)="(\d+)"/g)].map(m => [m[1], +m[2]]));
+  const a = at("2026-12-28T18:00:00Z"), b = at("2026-12-29T03:50:00Z"), c = at("2026-12-29T05:00:00Z");   // 10:00, 19:50 and 21:00 PT
+  assert.equal(a.at0, Date.parse("2026-12-29T04:00:00Z")); assert.equal(a.lock0, Date.parse("2026-12-29T03:45:00Z")); assert.equal(a.left, 3);
+  assert.deepEqual(b, a, "after the lock: the same night, the script reads lock0"); assert.equal(c.n0, a.n0 + 1); assert.equal(c.at0, Date.parse("2026-12-30T04:00:00Z"));
+});

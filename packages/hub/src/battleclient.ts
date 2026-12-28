@@ -1013,7 +1013,7 @@ export function battleClient() {
     var inp = f.querySelector('input'), out = f.querySelector('output'), btn = f.querySelector('button'), v = String(inp.value || '').trim().replace(/^@/, '');
     if (!/^[A-Za-z0-9-]{1,39}$/.test(v)) { out.textContent = 'Type a GitHub username.'; return; }
     btn.disabled = true; out.textContent = 'Sending...';
-    fetch('/v1/challenges', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ login: v }) })
+    fetch('/v1/challenges', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ login: v, place: 'battle' }) })
       .then(function (r) { return r.json().catch(function () { return {}; }); })
       .then(function (j) { btn.disabled = false;
         if (!j || !j.ok) { out.textContent = (j && j.error) || 'That did not work. Try again.'; return; }

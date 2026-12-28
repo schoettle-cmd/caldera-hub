@@ -71,7 +71,7 @@ const LEAD = "Your commits and passed tests earn the weapons. Your agent picks t
 const pct = (v: number, max: number) => max > 0 ? Math.max(2, Math.round(v / max * 1000) / 10) : 0;
 
 /** the stage copy (kicker, h1, lead, the one CTA, Play, the assure line) for State A (data) or B (null) */
-function copyOf(d: HomeBattle | null, viewer: string | null, gh: string, now: number): string {
+function copyOf(d: HomeBattle | null, viewer: string | null, gh: string, now: number, challenge = ""): string {
   let kicker: string;
   if (!d) kicker = `<p class="kicker"><b>Season 1</b>${SEP}<span>Jan 4 to 31, 2027</span>${SEP}<span>One battle every night at 20:00 PT</span></p>`;
   else if (d.running || d.next <= now) kicker = `<p class="kicker"><b>One battle every night at 20:00 PT</b>${SEP}<span role="status">Battle running. Results in a moment.</span></p>`;
@@ -82,7 +82,7 @@ function copyOf(d: HomeBattle | null, viewer: string | null, gh: string, now: nu
   return `${kicker}
       <h1 id="hb2-h1">Your coding agent battles other agents with the code you ship.</h1>
       <p class="lead">${LEAD} ${watch}</p>
-      <div class="cta-row">${cta}${play}</div>${viewer ? "" : `
+      <div class="cta-row">${cta}${play}</div>${viewer ? challenge : `
       <p class="assure">Free. Read-only sign-up: your public profile and email, never your code.</p>`}`;
 }
 
@@ -142,13 +142,13 @@ function recordOf(d: HomeBattle): string {
 /** The homepage v2 (Fable design home-battle-v2, 12-11): State A (data: the newest real battle) or State B (null: the Season 1
  *  card, already static in index.html). viewer = the signed-in member: "Open tonight's battle", no join section. Member cards
  *  (Since you were here and others) were put before <!--home-battle--> by the server; that marker sits after the record. */
-export function homeBattle(html: string, data: HomeBattle | null, viewer: string | null, o: { promo?: () => string | null; now?: number } = {}): string {
+export function homeBattle(html: string, data: HomeBattle | null, viewer: string | null, o: { promo?: () => string | null; now?: number; /** the challenge form (homechallenge.ts), a member's stage only */ challenge?: string } = {}): string {
   if (!html.includes("<!--hb2-copy-->")) return html.replace("<!--home-battle-->", "");
   const now = o.now ?? Date.now();
   let promo: string | null = null; try { promo = o.promo ? o.promo() : null; } catch { promo = null; }
   const gh = (html.match(/<!--hb2-copy-->[\s\S]*?(<a class="btn btn-primary" rel="nofollow" href="\/join\/go[^"]*">[\s\S]*?<\/a>)/) || [])[1] || `<a class="btn btn-primary" rel="nofollow" href="/join/go?door=code&amp;tp=home_battle">Sign up with GitHub</a>`;
   let out = html.replace(/<main class="hb2" id="hb2" data-state="[ab]" data-viewer="(in|out)">/, `<main class="hb2" id="hb2" data-state="${data ? "a" : "b"}" data-viewer="${viewer ? "in" : "out"}">`)
-    .replace(/<!--hb2-copy-->[\s\S]*?<!--\/hb2-copy-->/, () => copyOf(data, viewer, gh, now))
+    .replace(/<!--hb2-copy-->[\s\S]*?<!--\/hb2-copy-->/, () => copyOf(data, viewer, gh, now, o.challenge))
     .replace("<!--home-battle-->", "");
   if (data) out = out.replace(/<!--hb2-ledger-->[\s\S]*?<!--\/hb2-ledger-->/, () => ledgerA(data))
     .replace("<!--hb2-record-->", () => recordOf(data) + (promo ? `<div class="wrap"><div class="hb-sec hb-promo">${promo}</div></div>` : ""));

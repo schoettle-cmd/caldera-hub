@@ -79,6 +79,7 @@ import { growthHub, type GrowthMember } from "./growthhub";
 import { battleHub } from "./battlehub";
 import { WAR, season, lastNight, usdOf } from "./battle";
 import { challengeHub } from "./challenge";
+import { homeChallenge } from "./homechallenge";
 import { agentPageHtml, agentCard } from "./agentbattle";
 import { invBtn, INV_PANEL, INV_JS, PM_CSS, CT_CSS, TEAM_TAG } from "./agentdoorpage";
 import { invitesLive } from "./agentdoor";
@@ -2853,7 +2854,10 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
           if ((pn === "/" || pn === "/index.html") && out.includes("<!--home-battle-->") && !out.includes('id="profile-three"')) { try { const cc = connectSourceCard(EMP?.connectCard(memberOf(req)) || null); if (cc) { out = out.replace("<!--home-battle-->", () => cc + "<!--home-battle-->"); FUNNEL.track(req, "connect_source_card_shown", (/Don.t show again/.test(cc) ? "again" : "first") + (p3Of(memberOf(req)!) ? ":p3" : "")); } } catch (e: any) { console.error("connect card", e?.message); } }
           if ((pn === "/" || pn === "/index.html") && out.includes("<!--home-battle-->") && !out.includes('id="profile-three"')) { try { const me = memberOf(req), mp = me ? profile(me) : null; if (mp) { const ppl = pickPeople(suggestFor(me!, 30), memberKind(me!) || "developer", 3, me + new Date().toISOString().slice(0, 10)); const fl = (() => { try { const u = new URL(req.url || "/", "http://hub"); return { st: u.searchParams.get("ia") || "", h: u.searchParams.get("ih") || "" }; } catch { return { st: "", h: "" }; } })();
               const pc = peopleCard(ppl, { state: (h: string): IaState => fl.h === h && /^(sent|pending|cap|new|err)$/.test(fl.st) ? fl.st as IaState : (() => { const t = byHandle(h); return t && B.introState(me!, t.id) === "sent" ? "pending" : ""; })() }); if (pc) { out = out.replace("<!--home-battle-->", () => pc + "<!--home-battle-->"); FUNNEL.track(req, "suggest_shown", String(ppl.length)); } } } catch (e: any) { console.error("people card", e?.message); } }
-          if ((pn === "/" || pn === "/index.html") && out.includes("<!--home-battle-->") && !out.includes('id="connect-source"') && !out.includes('id="profile-three"')) { try {   // Orpheus strip for developers (homeorpheus.ts)
+          // the challenge form in the stage (homechallenge.ts): while it is on with challenges left, the Orpheus strip and the points promo give way
+          let chForm = "", chLeft = 0;
+          if ((pn === "/" || pn === "/index.html") && out.includes("<!--hb2-copy-->")) { try { const me = memberOf(req); if (me && CH?.canCreate(me) && profile(me)?.handle) { chLeft = CH.leftToday(me); chForm = homeChallenge(chLeft, opts.now ? opts.now() : Date.now()); } } catch (e: any) { console.error("home challenge", e?.message); } }
+          if (!chLeft && (pn === "/" || pn === "/index.html") && out.includes("<!--home-battle-->") && !out.includes('id="connect-source"') && !out.includes('id="profile-three"')) { try {   // Orpheus strip for developers (homeorpheus.ts)
             const me = memberOf(req), mp = me ? profile(me) : null, day = funnelDay();
             if (mp?.handle && !memberKind(me!) && !ORPH.fleetOf(me!) && Date.now() - Date.parse(mp.created || "") >= DAY) {
               const row = q("SELECT dismissed, days, last_day FROM orpheus_card WHERE profile_id=?").get(me) as any;
@@ -2863,7 +2867,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
                 FUNNEL.track(req, "card_shown", "home");
               }
             } } catch (e: any) { console.error("orpheus card", e?.message); } }
-          if ((pn === "/" || pn === "/index.html") && out.includes("<!--hb2-copy-->")) { FUNNEL.track(req, "cal_home_battle_v1_view", "v=2"); } if ((pn === "/" || pn === "/index.html") && out.includes("<!--home-battle-->")) out = homeBattle(out, BATTLE ? BATTLE.home() : null, memberOf(req), { promo: () => POINTS ? POINTS.promoCard("home", pointsViewer(req)) || null : null });
+          if ((pn === "/" || pn === "/index.html") && out.includes("<!--hb2-copy-->")) { FUNNEL.track(req, "cal_home_battle_v1_view", "v=2"); } if ((pn === "/" || pn === "/index.html") && out.includes("<!--home-battle-->")) out = homeBattle(out, BATTLE ? BATTLE.home() : null, memberOf(req), { challenge: chForm, promo: () => POINTS && !chLeft ? POINTS.promoCard("home", pointsViewer(req)) || null : null });
         } catch (e: any) { console.error("home battle", e?.message); out = homeStrip(out); }
         try { const gk = gateKindFor(req); if (gk && res.statusCode < 300 && !(held && held[0] >= 300)) out = out.replace(/<\/body>(?![\s\S]*<\/body>)/i, () => gateScript({ hub: PUB(), kind: gk }) + "</body>"); } catch { /* never break a page */ }
         chunk = out;

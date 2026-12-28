@@ -228,7 +228,7 @@ test("challenge counts: the button is counted once per member, place and LA day;
   h.set(Date.parse("2026-12-11T08:30:00Z")); await hit("m1", "gh");   // 00:30 PT: the next day
   await h.H.create("m1", "one"); await h.H.create("m1", "two");
   n = (await call(h, "/v1/challenges/counts")).body; assert.equal(n.all.challenge_button_seen, 4); assert.equal(n.days["2026-12-11"].challenge_button_seen, 1);
-  assert.deepEqual(n.last7, { since: "2026-12-05", made: 2, makers: 1, button_seen: { gh: 2, battle: 1, members: 2 } });
+  assert.deepEqual(n.last7, { since: "2026-12-05", made: 2, makers: 1, button_seen: { gh: 2, battle: 1, home: 0, members: 2 } });
   const off = ctx({ live: false }); assert.equal((await call(off, "/v1/challenges/seen", { method: "POST", member: "m1", body: { place: "gh" } })).status, 404);
 });
 
@@ -239,4 +239,12 @@ test("challenge counts: visitor hashes are re-keyed after 14 days, member rows s
   S.prune(Date.parse("2026-12-30T18:00:00Z"));
   assert.ok(!who().some(x => x.endsWith(":v1"))); assert.ok(who().includes("challenge_create:m1")); assert.equal((await call(h, "/v1/challenges/counts")).body.all.challenge_view, 1);
   h.H.erase("m1"); assert.deepEqual(who(), []); assert.equal(h.H.find("alice", "octocat"), null);
+});
+
+test("challenge place (cal-product-challenge-place-v1): a link stores where it was made; home is its own place", async () => {
+  const h = ctx(), mk = (login, place, o = {}) => call(h, "/v1/challenges", { method: "POST", member: "m1", body: { login, place }, ...o });
+  await mk("one", "home"); await mk("two", "battle"); await mk("three", "nowhere"); await mk("one", "gh", { member: "m2" }); await mk("two", undefined, { member: undefined, agent: "m3" });
+  assert.equal((await call(h, "/v1/challenges/seen", { method: "POST", member: "m1", body: { place: "home" } })).status, 200);
+  const n = (await call(h, "/v1/challenges/counts")).body;
+  assert.deepEqual(n.made_by_place, { gh: 1, battle: 1, home: 1, other: 2 }); assert.deepEqual(n.last7.button_seen, { gh: 0, battle: 0, home: 1, members: 1 }); assert.equal(n.last7.made, 5);
 });

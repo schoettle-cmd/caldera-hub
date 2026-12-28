@@ -22,8 +22,9 @@ type Q = (sql: string) => { run: (...a: any[]) => any; get: (...a: any[]) => any
 
 export const CHALLENGE = { perDay: 3, perTarget: 3, pairDays: 7, tag: "cal-product-challenge-link-v1", hitsTag: "cal-product-challenge-hits-v1" } as const;
 export const CH_EVENTS = ["challenge_create", "challenge_view", "challenge_claim_tap", "challenge_claim_tap_raw", "challenge_button_seen", "challenge_join", "challenge_optout", "challenge_target_cap_refused"] as const;
-/** where a member can see the create button: the /gh/<login> page and the battle screen */
-export const CH_PLACES = ["gh", "battle"] as const;
+/** where a member can see the create button: the /gh/<login> page, the battle screen and the signed-in home */
+export const CH_PLACES = ["gh", "battle", "home"] as const;
+export type ChPlace = typeof CH_PLACES[number];
 export type ChEvent = typeof CH_EVENTS[number];
 export const GH_LOGIN_RX = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 const DAY = 86_400_000;
@@ -107,16 +108,17 @@ export function challengeStore(q: Q) {
       for (const r of q("SELECT day, kind, COUNT(*) n FROM challenge_events GROUP BY day, kind ORDER BY day DESC").all() as any[]) {
         all[r.kind] = (all[r.kind] || 0) + r.n; if (Object.keys(out).length < days || out[r.day]) (out[r.day] ||= {})[r.kind] = r.n; }
       // cal-product-challenge-hits-v1: views that showed the hits block, and creates by the count left after them
-      const hits: Record<string, number> = { views_hits_shown: 0 }, leftAfter: Record<string, number> = {};
+      const hits: Record<string, number> = { views_hits_shown: 0 }, leftAfter: Record<string, number> = {}, madeBy: Record<string, number> = { gh: 0, battle: 0, home: 0, other: 0 };
       for (const r of q("SELECT kind, x FROM challenge_events WHERE x IS NOT NULL").all() as any[]) { let o: any = null; try { o = JSON.parse(r.x); } catch { continue; }
         if (r.kind === "challenge_view" && o?.hits_shown === 1) hits.views_hits_shown!++;
+        if (r.kind === "challenge_create") { const pl = CH_PLACES[Number(o?.place) - 1] || "other"; madeBy[pl] = (madeBy[pl] || 0) + 1; }   // other: an agent, or a page from before the place was sent
         if (r.kind === "challenge_create" && typeof o?.left_today === "number") leftAfter[o.left_today] = (leftAfter[o.left_today] || 0) + 1; }
       // the last 7 Los Angeles days, today included: people, not member-days
       const since = funnelDay(at - 6 * DAY), one = (sql: string, ...a: any[]) => (q(sql).get(...a) as any).n as number;
       const seen = (pl: string) => one("SELECT COUNT(DISTINCT who) n FROM challenge_events WHERE kind='challenge_button_seen' AND ch=? AND day>=?", pl, since);
       const last7 = { since, made: one("SELECT COUNT(*) n FROM challenge_events WHERE kind='challenge_create' AND day>=?", since), makers: one("SELECT COUNT(DISTINCT who) n FROM challenge_events WHERE kind='challenge_create' AND day>=?", since),
-        button_seen: { gh: seen("gh"), battle: seen("battle"), members: one("SELECT COUNT(DISTINCT who) n FROM challenge_events WHERE kind='challenge_button_seen' AND day>=?", since) } };
-      return { tag: CHALLENGE.tag, last7, hits_tag: CHALLENGE.hitsTag, hits, left_after_create: leftAfter, all, days: out, challenges: (q("SELECT COUNT(*) n FROM gh_challenges").get() as any).n, optouts: (q("SELECT COUNT(*) n FROM challenge_optout").get() as any).n };
+        button_seen: { gh: seen("gh"), battle: seen("battle"), home: seen("home"), members: one("SELECT COUNT(DISTINCT who) n FROM challenge_events WHERE kind='challenge_button_seen' AND day>=?", since) } };
+      return { tag: CHALLENGE.tag, last7, hits_tag: CHALLENGE.hitsTag, hits, made_by_place: madeBy, left_after_create: leftAfter, all, days: out, challenges: (q("SELECT COUNT(*) n FROM gh_challenges").get() as any).n, optouts: (q("SELECT COUNT(*) n FROM challenge_optout").get() as any).n };
     },
   };
 }
@@ -164,7 +166,7 @@ export function challengeHub(c: ChallengeCtx) {
   const vsUrl = (handle: string, login: string) => `/vs/${encodeURIComponent(handle)}/${encodeURIComponent(login.toLowerCase())}`;
   /** challenges this member may still send today (the Los Angeles day) */
   const leftToday = (by: string, t = now()) => Math.max(0, CHALLENGE.perDay - S.countSince(by, laDayStart(t)));
-  async function create(by: string, loginIn: string): Promise<{ ok: true; id: string; url: string; share: string; night: number; left: number } | { ok: false; status: number; error: string; left?: number }> {
+  async function create(by: string, loginIn: string, place?: ChPlace): Promise<{ ok: true; id: string; url: string; share: string; night: number; left: number } | { ok: false; status: number; error: string; left?: number }> {
     const login = String(loginIn || "").trim().replace(/^@/, ""), t = now(), handle = c.handleOf(by);
     if (!handle) return { ok: false, status: 403, error: "Sign in to send a challenge." };
     const m = GH_LOGIN_RX.test(login) ? c.memberByLogin(login) : null;
@@ -179,7 +181,7 @@ export function challengeHub(c: ChallengeCtx) {
     const id = crypto.randomBytes(6).toString("base64url"), night = nightFor(t);
     S.add({ id, by, login: login.toLowerCase(), night, at: t, tw });
     const left = leftToday(by, t);
-    S.event("challenge_create", id, by, t, { left_today: left });
+    S.event("challenge_create", id, by, t, { left_today: left, ...(place ? { place: CH_PLACES.indexOf(place) + 1 } : {}) });
     const url = vsUrl(handle, login);
     return { ok: true, id, url, share: c.hub() + url + refParam(handle, "?"), night, left };
   }
@@ -221,8 +223,8 @@ export function challengeHub(c: ChallengeCtx) {
       if (req.method === "GET") { const t = now(); c.json(res, 200, { left: leftToday(by, t), per_day: CHALLENGE.perDay, resets_at: laDayStart(laDayStart(t) + DAY + 3 * 3600_000) }); return true; }
       if (!viaAgent && !c.sameOrigin(req)) { c.json(res, 403, { error: "Bad origin." }); return true; }
       if (c.tooMany("ch:" + by, 20, 3600_000)) { c.json(res, 429, { error: "Too many tries. Wait a minute." }); return true; }
-      const b = await c.readBody(req).catch(() => ({})), r = await create(by, String(b?.login || ""));
-      if (!r.ok) { c.json(res, r.status, { error: r.error }); return true; }
+      const b = await c.readBody(req).catch(() => ({})), r = await create(by, String(b?.login || ""), CH_PLACES.find(x => x === b?.place));
+      if (!r.ok) { c.json(res, r.status, { error: r.error, ...(typeof r.left === "number" ? { left: r.left } : {}) }); return true; }
       c.json(res, 200, r); return true;
     }
     const m = p.match(/^\/vs\/([a-z0-9-]{1,39})\/([A-Za-z0-9-]{1,39})(\/card\.png|\/claim|\/optout|\/seen)?$/);

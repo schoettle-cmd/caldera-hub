@@ -19,7 +19,7 @@ test("challenge links live: button, /vs, clean counts with no cookie, claim door
     if (/\/users\/octo\/repos\?/i.test(u)) return J([{ name: "kit", full_name: "octo/kit", language: "Go", size: 900, fork: false, private: false, html_url: "https://github.com/octo/kit", pushed_at: new Date().toISOString() }]);
     if (/commit_activity/.test(u)) return J(Array.from({ length: 52 }, () => ({ total: 2 })));
     return J({}, 404); };
-  const hub = createHub({ dataDir: d, publicUrl: "http://hub.test", githubFetch: fake, growthPoll: false, limits: { newProfilesPerDay: 100 }, email: { send: async () => {} } });
+  const hub = createHub({ dataDir: d, siteDir: path.join(import.meta.dirname, "../../site"), publicUrl: "http://hub.test", githubFetch: fake, growthPoll: false, limits: { newProfilesPerDay: 100 }, email: { send: async () => {} } });
   const port = await hub.listen(0);
   // node:http, not fetch: fetch overwrites sec-fetch-mode
   const go = (p, h, method = "GET", body) => new Promise((ok, no) => { const r = http.request({ port, host: "127.0.0.1", path: p, method, headers: h }, s => { let t = ""; s.on("data", c => t += c); s.on("end", () => ok({ status: s.statusCode, headers: s.headers, text: t })); }); r.on("error", no); r.end(body); });
@@ -41,6 +41,17 @@ test("challenge links live: button, /vs, clean counts with no cookie, claim door
     assert.match((await go("/v1/world/battle/me", api(0, { cookie }))).text, /"chOn":1/);
     assert.equal((await go("/v1/challenges/seen", api(0, { cookie }), "POST", '{"place":"gh"}')).status, 200);
     const made = JSON.parse((await go("/v1/challenges", api(0, { cookie }), "POST", '{"login":"octo"}')).text); assert.equal(made.ok, true, JSON.stringify(made));
+
+    // the signed-in home (cal-product-challenge-place-v1): the form after the stage's button; the Orpheus strip gives way while challenges are left
+    hub.db.prepare("UPDATE profiles SET created=?").run(new Date(Date.now() - 20 * 864e5).toISOString());
+    const stage = t => t.slice(t.indexOf('class="cta-row"'), t.indexOf('id="ln-pstage"'));
+    const home = (await go("/", nav(0, { cookie }))).text; assert.match(stage(home), /id="home-challenge"[^>]* data-left="2"/); assert.doesNotMatch(home, /id="orpheus-home"|\{\{/);
+    new vm.Script(/<script>(\/\* Home challenge form[\s\S]*?)<\/script>/.exec(home)[1]);
+    assert.doesNotMatch((await go("/", nav(1))).text, /home-challenge|orpheus-home/, "a visitor sees no form");
+    assert.equal(JSON.parse((await go("/v1/challenges", api(0, { cookie }), "POST", '{"login":"octo","place":"home"}')).text).left, 2, "an error says what is left");
+    const ins = hub.db.prepare("INSERT INTO gh_challenges (id, by, login, night, at) VALUES (?,?,?,1,?)"); ins.run("x1", id.id, "o1", Date.now()); ins.run("x2", id.id, "o2", Date.now());
+    const zero = (await go("/", nav(0, { cookie }))).text; assert.match(zero, /id="home-challenge"[^>]* data-left="0"/); assert.match(zero, /id="orpheus-home"/, "with none left the strip is back");
+    hub.db.prepare("DELETE FROM gh_challenges WHERE id IN ('x1','x2')").run(); process.env.CHALLENGE_LIVE = "0"; assert.doesNotMatch((await go("/", nav(0, { cookie }))).text, /home-challenge/); process.env.CHALLENGE_LIVE = "1";
 
     // a robot reads the page and follows the claim link, no script: no clean count
     const vs = `/vs/${h}/octo`; await go(vs, nav(2)); await go(vs + "/claim", nav(2));
