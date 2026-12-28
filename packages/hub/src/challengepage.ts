@@ -2,7 +2,7 @@
 // Ported from Fable's design: caldera-studio/design/vs-page.html (VS_CSS, VS_JS, states a/b/c/c2/d, create panel),
 // vs-card.svg (before the night) and vs-card-after.svg (after the night). Order: cal-product-challenge-link-v1.
 // No free text from users: only handles, GitHub logins ([A-Za-z0-9-]) and numbers are interpolated, and all are escaped.
-import type { VsView } from "./challenge";
+import { nightWord, type VsView } from "./challenge";
 import { toPng } from "./cards";
 import { cardFonts } from "./battlecard";
 import { CLAIM_CSS } from "./frontierpage";
@@ -27,6 +27,12 @@ function dayLabel(ms: number): string {
   try { return new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", month: "short", day: "numeric" }).format(new Date(ms)); }
   catch { return new Date(ms - 8 * 3600_000).toISOString().slice(5, 10); }
 }
+
+/** the page's words: "tonight" or "tomorrow night" */
+const when = (v: VsView) => nightWord(v.battleAt, v.now), cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+/** the card's and the link preview's words: other sites keep them for days, so a battle that is not tonight is named by its date */
+const whenKept = (v: VsView) => when(v) === "tonight" ? "Tonight" : dayLabel(v.battleAt) + ",";
+const onDay = (v: VsView) => when(v) === "tonight" ? "tonight" : dayLabel(v.battleAt);
 
 // ---------- deterministic skyline (Fable used placeholder bars; this draws them from the tower count) ----------
 function rng(seed: string) {
@@ -246,41 +252,41 @@ function pair(v: VsView, capA: string, capB: string): string {
 
 function shareRow(v: VsView): string {
   const link = `${SITE}${v.url}${refParam(v.handle, "?")}`;
-  const text = `@${v.handle} challenged @${v.login} on Caldera. The battle is tonight at 20:00 PT.`;
+  const text = `@${v.handle} challenged @${v.login} on Caldera. The battle is ${when(v)} at 20:00 PT.`;
   return `<div class="vs-share"><div class="vs-new-share"><button type="button" data-copy="${esc(link)}">Copy link</button><button type="button" data-vs-share="${esc(text)}">Share</button></div></div>`;
 }
 
 function beforeMain(v: VsView): string {
   const h = esc(v.handle), l = esc(v.login), ms = v.battleAt - v.now, on = !(ms > 0);
-  const clockHtml = `<div class="vs-clock" role="timer" aria-label="Time until tonight's battle">
+  const clockHtml = `<div class="vs-clock" role="timer" aria-label="Time until ${when(v)}'s battle">
     <span class="vs-clock-l">${on ? "The battle is on" : "Battle starts in"}</span>
     <span class="vs-clock-t"${on ? "" : ` data-vs-until="${esc(v.battleAt)}"`}>${clock(ms)}</span>
-    <span class="vs-clock-at">20:00 PT tonight<br><span data-vs-local></span></span>
+    <span class="vs-clock-at">20:00 PT ${when(v)}<br><span data-vs-local></span></span>
   </div>`;
   if (v.claimed) {
     return `<main class="vs-main">
   <span class="vs-eyebrow ok">Dome up</span>
   <h1 class="vs-h1">@${l} claimed the city. Dome up.</h1>
-  <p class="vs-lede">Both cities fire tonight. Come back to watch.</p>
+  <p class="vs-lede">Both cities fire ${when(v)}. Come back to watch.</p>
   ${clockHtml}
-  ${pair(v, `<span class="vs-role">Fires tonight</span>`, `<span class="vs-chip ok">Beginner dome</span>`)}
-  <div class="vs-acts"><a class="vs-go" href="/world">Watch tonight's battle</a></div>
+  ${pair(v, `<span class="vs-role">Fires ${when(v)}</span>`, `<span class="vs-chip ok">Beginner dome</span>`)}
+  <div class="vs-acts"><a class="vs-go" href="/world">Watch ${when(v)}'s battle</a></div>
   ${shareRow(v)}
   <p class="vs-alt"><a href="/gh">See your own GitHub as a city</a></p>
   ${optOutBlock(v)}
 </main>`;
   }
   return `<main class="vs-main">
-  <span class="vs-eyebrow">Tonight's battle</span>
+  <span class="vs-eyebrow">${cap(when(v))}'s battle</span>
   <h1 class="vs-h1">@${h} challenged @${l}.</h1>
-  <p class="vs-lede">@${l}'s public GitHub is a city on Caldera. Tonight, @${h} fires missiles at it.</p>
+  <p class="vs-lede">@${l}'s public GitHub is a city on Caldera. ${cap(when(v))}, @${h} fires missiles at it.</p>
   ${clockHtml}
-  ${pair(v, `<span class="vs-role">Fires tonight</span>`, `<span class="vs-chip">No dome</span>`)}
+  ${pair(v, `<span class="vs-role">Fires ${when(v)}</span>`, `<span class="vs-chip">No dome</span>`)}
   <div class="vs-acts"><a class="vs-go" href="${esc(v.claimUrl)}">Claim your city to defend</a></div>
   <p class="vs-fine">Are you @${l}? Claim before 19:45 PT to get a beginner dome and fire back. Sign in with GitHub, Google or email. Ages 13 and up.</p>
   <p class="vs-note">If no one claims it, the city stays without a dome and takes the hits. Only @${h} can target it, and nothing is posted in @${l}'s name.</p>
   ${shareRow(v)}
-  <p class="vs-alt"><a href="/world">Watch tonight's battle</a><a href="/gh">See your own GitHub as a city</a></p>
+  <p class="vs-alt"><a href="/world">Watch ${when(v)}'s battle</a><a href="/gh">See your own GitHub as a city</a></p>
   ${optOutBlock(v)}
 </main>`;
 }
@@ -324,10 +330,10 @@ export function challengePage(v: VsView): string {
   <div class="vs-gone"><p>This page is not available.</p><a href="/">Go to Caldera</a></div>
 </main></div></body></html>`;
   }
-  const title = v.state === "after" ? resultLine(v) : `@${v.handle} challenged @${v.login}. Tonight 20:00 PT.`;
+  const title = v.state === "after" ? resultLine(v) : `@${v.handle} challenged @${v.login}. ${whenKept(v)} 20:00 PT.`;
   const desc = v.state === "after"
     ? (v.claimed ? "Both cities fought on Caldera. Watch the replay." : `@${v.login} had no dome and did not fire back. Claim the city and it fires in the next battle.`)
-    : v.claimed ? "Both cities fire tonight at 20:00 PT on Caldera." : `@${v.login}'s public GitHub is a city on Caldera. Claim it before 19:45 PT to get a dome and fire back.`;
+    : v.claimed ? `Both cities fire ${onDay(v)} at 20:00 PT on Caldera.` : `@${v.login}'s public GitHub is a city on Caldera. Claim it before 19:45 PT to get a dome and fire back.`;
   const og = [
     `<meta name="description" content="${esc(desc)}">`,
     `<meta property="og:type" content="website">`,
@@ -416,16 +422,16 @@ export function challengeCardSvg(v: VsView): string {
     block(48, 166, H, fit(H, 100), GOLD),
     `<g transform="translate(48 222) skewX(-8)"><text font-family="${F_SAIRA}" font-weight="900" font-size="54" letter-spacing="1" fill="#F4F6FA">CHALLENGED</text></g>`,
     block(48, 334, L, fit(L, 100), BLUE),
-    mono(48, 388, "A public GitHub, drawn as a city.") + mono(48, 416, "It joins tonight's battle."),
-    `<text x="688" y="116" font-family="${F_BAR}" font-weight="700" font-size="20" letter-spacing="3" fill="#FF6A3D">FIRES TONIGHT</text><rect x="688" y="126" width="224" height="1" fill="#fff" fill-opacity=".14"/><text x="928" y="116" font-family="${F_BAR}" font-weight="700" font-size="20" letter-spacing="3" fill="#58B4FF">TARGET</text><rect x="928" y="126" width="224" height="1" fill="#fff" fill-opacity=".14"/>`,
+    mono(48, 388, "A public GitHub, drawn as a city.") + mono(48, 416, when(v) === "tonight" ? "It joins tonight's battle." : `It joins the ${dayLabel(v.battleAt)} battle.`),
+    `<text x="688" y="116" font-family="${F_BAR}" font-weight="700" font-size="20" letter-spacing="3" fill="#FF6A3D">FIRES ${onDay(v).toUpperCase()}</text><rect x="688" y="126" width="224" height="1" fill="#fff" fill-opacity=".14"/><text x="928" y="116" font-family="${F_BAR}" font-weight="700" font-size="20" letter-spacing="3" fill="#58B4FF">TARGET</text><rect x="928" y="126" width="224" height="1" fill="#fff" fill-opacity=".14"/>`,
     cityCardSlot(688, 142, "h:" + v.handle, v.challengerTowers ?? 6),
     cityCardSlot(928, 142, "l:" + v.login, v.towers),
     v.claimed ? `<path d="M944 260 A96 92 0 0 1 1136 260" fill="#3DF2FF" fill-opacity=".09" stroke="#3DF2FF" stroke-width="2"/>` : "",
     `<text x="688" y="300" font-family="${F_BAR}" font-weight="700" font-size="28" letter-spacing=".8" fill="#F4F6FA">${esc(cut(H, 15))}</text>${mono(688, 326, "member city")}<text x="928" y="300" font-family="${F_BAR}" font-weight="700" font-size="28" letter-spacing=".8" fill="#F4F6FA">${esc(cut(L, 15))}</text>${mono(928, 326, v.claimed ? "dome up" : "no dome yet")}`,
-    v.claimed ? band("NEXT BATTLE", "TONIGHT 20:00 PT", "Dome up. Both cities fire.", "Come back to watch.", "WATCH TONIGHT")
-      : band("NEXT BATTLE", "TONIGHT 20:00 PT", "Claim the city by 19:45 PT.", "Get a dome. Fire back.", "CLAIM YOUR CITY"),
+    v.claimed ? band("NEXT BATTLE", `${whenKept(v).toUpperCase()} 20:00 PT`, "Dome up. Both cities fire.", "Come back to watch.", `WATCH ${onDay(v).toUpperCase()}`)
+      : band("NEXT BATTLE", `${whenKept(v).toUpperCase()} 20:00 PT`, "Claim the city by 19:45 PT.", "Get a dome. Fire back.", "CLAIM YOUR CITY"),
   ].join("\n");
-  return cardFrame("CHALLENGE", `@${v.handle} challenged @${v.login}. Tonight 20:00 PT.`, day, body);
+  return cardFrame("CHALLENGE", `@${v.handle} challenged @${v.login}. ${whenKept(v)} 20:00 PT.`, day, body);
 }
 
 export async function challengeCard(v: VsView): Promise<Buffer> {
@@ -456,7 +462,7 @@ const CB_CSS = `.vs-cb{--bg:#FAFAF7;--raised:#FFFFFF;--line:#E4E4DF;--text:#2626
 .vs-cb .vs-go[disabled]{background:var(--line);color:var(--muted);opacity:1;cursor:not-allowed}
 @media (prefers-reduced-motion:no-preference){.vs-cb .vs-go{transition:filter .12s}.vs-cb .vs-go:hover{filter:brightness(1.08)}}`;
 
-const CB_JS = `(function(s){var root=s.previousElementSibling;if(!root)return;var login=root.dataset.login,go=root.querySelector('[data-vs-go]'),ok=root.querySelector('.vs-new.ok'),full=root.querySelector('.vs-new.full'),busy=false;
+const CB_JS = `(function(s){var root=s.previousElementSibling;if(!root)return;var login=root.dataset.login,go=root.querySelector('[data-vs-go]'),ok=root.querySelector('.vs-new.ok'),full=root.querySelector('.vs-new.full'),busy=false,wh='tonight';
 function copy(t,text){var done=function(){var was=t.textContent;t.textContent='Copied';setTimeout(function(){t.textContent=was;},1600);};navigator.clipboard?navigator.clipboard.writeText(text).then(done,done):done();}
 var pre=root.querySelector('.vs-left.pre');function left(box,n){var p=pre||box.querySelector('.vs-left');if(typeof n!=='number'||n<0||n>3){if(!pre)p.hidden=true;return;}var dots=p.querySelectorAll('i');for(var i=0;i<3;i++)dots[i].className=i<n?'':'used';var t=n?n+' of 3 left today':'No challenges left today. You get 3 more tomorrow.';p.querySelector('span').textContent=t;p.setAttribute('aria-label',n?n+' of 3 challenges left today':t);p.hidden=false;if(n===0)go.disabled=true;}
 function fail(msg,n){ok.hidden=true;full.querySelector('.vs-new-h').textContent=msg||'That did not work. Try again.';full.querySelector('.vs-new-p').hidden=n!==0||!!pre;left(full,n);full.hidden=false;}
@@ -466,13 +472,13 @@ go.addEventListener('click',function(){if(busy)return;busy=true;go.disabled=true
 fetch('/v1/challenges',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({login:login,place:'gh'})})
 .then(function(r){return r.json().catch(function(){return {};});})
 .then(function(d){busy=false;go.disabled=false;if(!d||!d.share){fail(d&&d.error,d&&d.left);return;}
-var u=String(d.share),txt='I challenged '+login+"'s GitHub city. Battle is tonight, 20:00 PT.";
+wh=d.when||'tonight';ok.querySelector('.vs-new-h').textContent='@'+login+' is in '+wh+"'s battle.";var u=String(d.share),txt='I challenged '+login+"'s GitHub city. Battle is "+wh+', 20:00 PT.';
 ok.querySelector('input').value=u.replace(/^https?:\\/\\//,'');ok.querySelector('[data-copy]').dataset.copy=u;
 var a=ok.querySelectorAll('a[data-net]');for(var i=0;i<a.length;i++){var n=a[i].dataset.net;a[i].href=n==='x'?'https://twitter.com/intent/tweet?text='+encodeURIComponent(txt)+'&url='+encodeURIComponent(u):n==='li'?'https://www.linkedin.com/sharing/share-offsite/?url='+encodeURIComponent(u):'https://bsky.app/intent/compose?text='+encodeURIComponent(txt+' '+u);}
 left(ok,d.left);full.hidden=true;ok.hidden=false;go.hidden=true;ok.querySelector('[data-copy]').focus();})
 .catch(function(){busy=false;go.disabled=false;fail('');});});
 root.addEventListener('click',function(ev){var t=ev.target.closest('[data-copy],[data-vs-share]');if(!t)return;var u=ok.querySelector('[data-copy]').dataset.copy;if(!u)return;
-if(t.hasAttribute('data-copy'))copy(t,u);else if(navigator.share)navigator.share({text:'I challenged your GitHub city on Caldera. Battle is tonight at 20:00 PT. Claim it and fire back:',url:u}).catch(function(){});else copy(t,u);});
+if(t.hasAttribute('data-copy'))copy(t,u);else if(navigator.share)navigator.share({text:'I challenged your GitHub city on Caldera. Battle is '+wh+' at 20:00 PT. Claim it and fire back:',url:u}).catch(function(){});else copy(t,u);});
 })(document.currentScript);`;
 
 /** "Challenge @login" plus the create panel from the design (opens in place, not a modal). Self-contained: own CSS and script. */

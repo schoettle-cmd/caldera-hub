@@ -39,6 +39,9 @@ export function laDayStart(t: number): number {
 /** the night a challenge made at t fights in: tonight, or tomorrow once tonight's lock (19:45 PT) has passed */
 export function nightFor(t: number): number { const n = lastNight(t) + 1; return t < lockAt(n) ? n : n + 1; }
 
+/** the words for a battle at `at`, read at `now`: "tonight" on its Los Angeles day (and once it has started), else "tomorrow night" */
+export function nightWord(at: number, now: number): "tonight" | "tomorrow night" { return now >= at || funnelDay(at) === funnelDay(now) ? "tonight" : "tomorrow night"; }
+
 export interface ChallengeRow { id: string; by: string; login: string; night: number; at: number; tw: number[]; state: "open" | "gone"; claimed: string | null }
 export interface ChallengeCtx {
   q: Q;
@@ -166,7 +169,7 @@ export function challengeHub(c: ChallengeCtx) {
   const vsUrl = (handle: string, login: string) => `/vs/${encodeURIComponent(handle)}/${encodeURIComponent(login.toLowerCase())}`;
   /** challenges this member may still send today (the Los Angeles day) */
   const leftToday = (by: string, t = now()) => Math.max(0, CHALLENGE.perDay - S.countSince(by, laDayStart(t)));
-  async function create(by: string, loginIn: string, place?: ChPlace): Promise<{ ok: true; id: string; url: string; share: string; night: number; left: number } | { ok: false; status: number; error: string; left?: number }> {
+  async function create(by: string, loginIn: string, place?: ChPlace): Promise<{ ok: true; id: string; url: string; share: string; night: number; when: string; left: number } | { ok: false; status: number; error: string; left?: number }> {
     const login = String(loginIn || "").trim().replace(/^@/, ""), t = now(), handle = c.handleOf(by);
     if (!handle) return { ok: false, status: 403, error: "Sign in to send a challenge." };
     const m = GH_LOGIN_RX.test(login) ? c.memberByLogin(login) : null;
@@ -183,7 +186,7 @@ export function challengeHub(c: ChallengeCtx) {
     const left = leftToday(by, t);
     S.event("challenge_create", id, by, t, { left_today: left, ...(place ? { place: CH_PLACES.indexOf(place) + 1 } : {}) });
     const url = vsUrl(handle, login);
-    return { ok: true, id, url, share: c.hub() + url + refParam(handle, "?"), night, left };
+    return { ok: true, id, url, share: c.hub() + url + refParam(handle, "?"), night, when: nightWord(battleAt(night), t), left };
   }
 
   /** the newest challenge behind a /vs page */

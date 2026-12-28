@@ -43,6 +43,7 @@ const HC_CSS = String.raw`/* Home challenge form (cal-product-challenge-place-v1
 .hc-field{flex:1 1 200px;min-width:0;display:flex;align-items:center;height:48px;padding:0 12px 0 14px;border:1px solid var(--line-strong);border-radius:var(--r-ctl);background:var(--ink);transition:border-color .18s ease}
 .hc-field>span{flex:none;font:400 16px/1 var(--font-mono);color:var(--muted)}
 .hc-field input{flex:1;min-width:0;height:100%;margin:0;padding:0 0 0 2px;border:0;border-radius:0;background:none;color:var(--text-strong);font:400 16px/1 var(--font-mono);outline:0}
+.hb2 .hc .hc-field input:focus-visible{outline:0}   /* the ring is on .hc-field; homebattle.css sets one on every input */
 .hc-field input::placeholder{color:var(--muted);opacity:1}
 .hc-field:focus-within{border-color:var(--text-strong);box-shadow:0 0 0 1px var(--text-strong)}
 .hc-field.bad{border-color:var(--hc-err)}

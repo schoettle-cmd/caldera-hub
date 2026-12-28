@@ -1006,7 +1006,7 @@ export function battleClient() {
   var tnErr = '', tnBusy = false, armOpen = false, tnFocus = '';
   /** the Tonight state: run (the battle is on), lk (defenses locked) */
   // challenge links (order cal-product-challenge-link-v1): challenge a GitHub user who is not on Caldera; their preview city is your target tonight
-  function chForm() { return '<form class="b-ch" data-chform novalidate><label for="b-ch-in"><b>Challenge a GitHub user</b> <span>Their public GitHub city joins tonight\'s battle as your target. Send them the link so they can claim it and defend.</span></label>'
+  function chForm() { return '<form class="b-ch" data-chform novalidate><label for="b-ch-in"><b>Challenge a GitHub user</b> <span>Their public GitHub city joins your next battle as your target. Send them the link so they can claim it and defend.</span></label>'
     + '<span class="b-ch-row"><input id="b-ch-in" name="login" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="39" placeholder="GitHub username" pattern="[A-Za-z0-9-]{1,39}"><button type="submit" class="b-aim"><i>Challenge</i></button></span><output class="b-ch-out" aria-live="polite"></output></form>'; }
   document.addEventListener('submit', function (e) {
     var f = e.target && e.target.closest ? e.target.closest('[data-chform]') : null; if (!f) return; e.preventDefault();
@@ -1017,7 +1017,7 @@ export function battleClient() {
       .then(function (r) { return r.json().catch(function () { return {}; }); })
       .then(function (j) { btn.disabled = false;
         if (!j || !j.ok) { out.textContent = (j && j.error) || 'That did not work. Try again.'; return; }
-        out.innerHTML = '<b>@' + esc(v) + ' is in tonight\'s battle.</b> Only your missiles can hit that city. Send the link so they can claim it and fire back. <a href="' + esc(j.url) + '">See the page</a> <button type="button" class="b-ch-cp" data-ch-copy="' + esc(j.share) + '">Copy link</button>'; inp.value = ''; })
+        out.innerHTML = '<b>@' + esc(v) + ' is in ' + esc(j.when || 'tonight') + '\'s battle.</b> Only your missiles can hit that city. Send the link so they can claim it and fire back. <a href="' + esc(j.url) + '">See the page</a> <button type="button" class="b-ch-cp" data-ch-copy="' + esc(j.share) + '">Copy link</button>'; inp.value = ''; })
       .catch(function () { btn.disabled = false; out.textContent = 'That did not work. Try again.'; });
   });
   document.addEventListener('click', function (e) { var b = e.target && e.target.closest ? e.target.closest('[data-ch-copy]') : null; if (!b) return;

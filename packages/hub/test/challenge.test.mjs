@@ -248,3 +248,17 @@ test("challenge place (cal-product-challenge-place-v1): a link stores where it w
   const n = (await call(h, "/v1/challenges/counts")).body;
   assert.deepEqual(n.made_by_place, { gh: 1, battle: 1, home: 1, other: 2 }); assert.deepEqual(n.last7.button_seen, { gh: 0, battle: 0, home: 1, members: 1 }); assert.equal(n.last7.made, 5);
 });
+
+test("challenge night words: tonight on the battle's LA day, tomorrow night before it; the card and preview use the date", async () => {
+  const P = await load("challengepage.ts"), at = Date.parse("2026-12-29T04:00:00Z");   // Dec 28, 20:00 PT
+  const v = now => ({ id: "x", handle: "alice", login: "octocat", night: N, battleAt: at, lockAt: at - 900_000, now, state: "before", claimed: false, towers: 5, challengerTowers: 4, result: null,
+    url: "/vs/alice/octocat", card: "/vs/alice/octocat/card.png", claimUrl: "/vs/alice/octocat/claim", optoutUrl: "/vs/alice/octocat/optout" });
+  const eve = v(Date.parse("2026-12-28T07:16:00Z")), day = v(Date.parse("2026-12-28T18:00:00Z"));   // Dec 27, 23:16 PT; Dec 28, 10:00 PT
+  for (const claimed of [false, true]) {
+    const a = P.challengePage({ ...eve, claimed }), c = P.challengeCardSvg({ ...eve, claimed });
+    assert.doesNotMatch(a.replace(/<(script|style)>[\s\S]*?<\/\1>/g, ""), /tonight/i); assert.match(a, /tomorrow night/i); assert.match(a, /<title>@alice challenged @octocat\. Dec 28, 20:00 PT\./);
+    assert.doesNotMatch(c, /tonight/i); assert.match(c, /DEC 28, 20:00 PT/);
+    assert.doesNotMatch(P.challengePage({ ...day, claimed }), /tomorrow night/i); assert.match(P.challengeCardSvg({ ...day, claimed }), /TONIGHT 20:00 PT/);
+  }
+  const h = ctx(); assert.equal((await h.H.create("m1", "one")).when, "tonight"); h.set(Date.parse("2026-12-11T03:50:00Z")); assert.equal((await h.H.create("m1", "two")).when, "tomorrow night");
+});
