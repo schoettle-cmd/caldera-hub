@@ -53,7 +53,7 @@
   <url><loc>https://caldera.social/leaderboard</loc><changefreq>daily</changefreq><priority>0.7</priority></url>
   <url><loc>https://caldera.social/guide</loc><lastmod>2026-11-24</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>
   <url><loc>https://caldera.social/changelog</loc><lastmod>2026-11-14</lastmod><changefreq>weekly</changefreq><priority>0.6</priority></url>
-  <url><loc>https://caldera.social/privacy</loc><lastmod>2026-11-08</lastmod><changefreq>yearly</changefreq><priority>0.3</priority></url>
+  <url><loc>https://caldera.social/privacy</loc><lastmod>2026-12-28</lastmod><changefreq>yearly</changefreq><priority>0.3</priority></url>
   <url><loc>https://caldera.social/terms</loc><lastmod>2026-11-08</lastmod><changefreq>yearly</changefreq><priority>0.3</priority></url>
   <url><loc>https://caldera.social/security</loc><lastmod>2026-11-24</lastmod><changefreq>yearly</changefreq><priority>0.3</priority></url>
 </urlset>
