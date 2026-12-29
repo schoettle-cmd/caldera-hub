@@ -103,6 +103,7 @@ import { homeBattle, homeStrip } from "./homebattle";
 import { indexNow } from "./indexnow";
 import { authOutcome } from "./authoutcome";
 import { orpheusTie } from "./orpheustie";
+import { postWait } from "./postwait";
 import { FLEET_TOKENS, FLEET_LINK_CSS, fleetAgents, fleetProfile, fleetSettingsRow, FLEET_SETTINGS_CSS, FLEET_SETTINGS_JS, orphLevel } from "./fleet";
 import { refCounter, refParam } from "./refcount";
 export { profileMeta } from "./seometa";
@@ -1431,6 +1432,7 @@ p{color:var(--muted)}ul{padding-left:18px}li{margin:6px 0}.card{border:1px solid
         run("agent_invite_reports", "UPDATE OR IGNORE agent_invite_reports SET reporter=? WHERE reporter=?", I, F);
       }
       run("post_comments", "UPDATE post_comments SET author=? WHERE author=?", I, F);
+      run("post_drafts", "UPDATE OR IGNORE post_drafts SET member=? WHERE member=?", I, F);
       run("post_kudos", "UPDATE OR IGNORE post_kudos SET sender=? WHERE sender=?", I, F);
       run("post_links", "UPDATE OR IGNORE post_links SET src=? WHERE src=? AND dst<>?", I, F, I);
       run("post_links", "UPDATE OR IGNORE post_links SET dst=? WHERE dst=? AND src<>?", I, F, I);
@@ -2899,11 +2901,12 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
     eraseProfile: (id) => erase(id), track: (req, step, detail, owner) => { FUNNEL.track(req, step, detail); if (step === "google_return") AUTHO.step(req, step, detail); if (step === "email-created") { REFS.signup(req, owner); JOIN?.signup(req); heroCreated(req); } },
     onPublished: () => { worldCache = null; }, recordReferral });
   EMP.schedule();
-  GIFTS = gifts({ q, now, profile, byHandle, listed, modOf, memberOf, sameOrigin, readBody, json, tooMany, founder: opts.founder ? opts.founder.toLowerCase() : null,
+  const mayAct = (id: string, verb: string) => postWait({ profile, listed, modOf, opensAt: x => EMP?.opensAt(x) || null }, id, verb);
+  GIFTS = gifts({ wait: mayAct, q, now, profile, byHandle, listed, modOf, memberOf, sameOrigin, readBody, json, tooMany, founder: opts.founder ? opts.founder.toLowerCase() : null,
     publicRepos: (h) => ((publicCityOf(h)?.districts || []) as any[]).flatMap((d: any) => (d.repos || []).filter((r: any) => !r.locked && r.name).map((r: any) => String(r.name))),
     notify: (to, a) => { alerts.post({ title: a.title, body: a.body, ctaLabel: a.ctaLabel, ctaUrl: a.ctaUrl, target: to, key: a.key, by: "gifts" }); },
     onChange: () => FEED?.invalidate() });
-  FEED = feed({ agentBattle: id => BATTLE ? BATTLE.agentBattles.view(id) : null, agentAsk: id => BATTLE && BATTLE.agentDoor.card(id) && q("SELECT 1 FROM gh_accounts WHERE profile_id=?").get(id) ? (upCount(id, "agent_card_shown", "feed"), playCard("feed", hubUrl())) : "",
+  FEED = feed({ wait: mayAct, agentBattle: id => BATTLE ? BATTLE.agentBattles.view(id) : null, agentAsk: id => BATTLE && BATTLE.agentDoor.card(id) && q("SELECT 1 FROM gh_accounts WHERE profile_id=?").get(id) ? (upCount(id, "agent_card_shown", "feed"), playCard("feed", hubUrl())) : "",
     agentCard: (id, place) => BATTLE && BATTLE.agentDoor.card(id) ? (upCount(id, "agent_card_shown", place), playCard(place, hubUrl())) : "", orph: (id: string) => { const f = ORPH.fleetOf(id), n = fleetAgents(f); return n ? { n, gold: !!f!.founding } : null; }, track: (r, st, d) => FUNNEL.track(r, st as any, d), agentLimits: (opts as any).agentLimits, promo: POINTS ? { card: req => POINTS.promoCard("feed", pointsViewer(req)), css: PR_CSS } : undefined, q, now, hub: opts.publicUrl || "https://caldera.social", profile, byHandle, body, listed, modOf, areFriends, befriend: (a, b, kind, ts, why) => { befriend(a, b, kind, ts, why); worldCache = null; },
     memberOf, sameOrigin, readBody, json, navify, weekScore, tooMany, founder: opts.founder || null, ogTags, hasCity: (h: string) => fs.existsSync(path.join(opts.dataDir, "profiles", h, "city.html")), toolItems: () => TOOLS ? TOOLS.feedItems() : [],
     tagsOf: (pr: any) => B.tagsOf(pr), vocab: ext.tagVocab().problems, stackVocab: ext.tagVocab().stack, requestIntro: (from, to) => B.requestIntro(from, to), decide: (me, from, yes) => B.decide(me, from, yes),

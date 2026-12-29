@@ -16,6 +16,7 @@ import http from "node:http";
 import crypto from "node:crypto";
 import { linkMentions, tellMentioned, MENTION_CSS, MENTION_JS } from "./mentions.js";
 import { agentPosts, AGENT_CSS, AGENT_JS, AGENT_LIMITS } from "./agentposts";
+import type { Refusal } from "./postwait";
 import { refParam } from "./refcount";
 
 const DAY = 86_400_000;
@@ -183,6 +184,8 @@ export const publicMatcher: FeedMatcher = {
 // ---------------------------------------------------------------------------------------------------- the module
 export interface FeedTag { t: string; kind?: string }
 export interface FeedCtx {
+  /** why this member can't post, comment or reply now, in words that fit their page (postwait.ts); null = they can */
+  wait: (id: string, verb: string) => Refusal | null;
   /** Orpheus badge (fleet.ts, order 20261201-2346): agents run this week when fresh, gold = Founding Fleet; track counts badge_shown */
   /** "Let your agent fight" at the top of the feed: the card, or "" when this member should not see it */ agentAsk?: (id: string) => string;
   /** "Let your agent play" (agentcard.ts) for /settings/agents, or "" */ agentCard?: (id: string, place: "feed" | "settings") => string;
@@ -239,6 +242,7 @@ export function feed(c: FeedCtx) {
   q(`CREATE TABLE IF NOT EXISTS post_kudos (post TEXT, sender TEXT, kind TEXT, day TEXT, ts TEXT, PRIMARY KEY (post, sender, day))`).run();
   q(`CREATE TABLE IF NOT EXISTS post_reports (post TEXT, reporter TEXT, reason TEXT, ts TEXT, PRIMARY KEY (post, reporter))`).run();
   q(`CREATE TABLE IF NOT EXISTS post_bans (member TEXT PRIMARY KEY, reason TEXT, ts TEXT)`).run();
+  q(`CREATE TABLE IF NOT EXISTS post_drafts (member TEXT PRIMARY KEY, text TEXT, kind TEXT, ts TEXT)`).run();
   q(`CREATE TABLE IF NOT EXISTS feed_seen (member TEXT PRIMARY KEY, ts TEXT)`).run();   // when each member last opened the feed (the nav's "new" count)
   // comments: threaded under a post (parent = another comment on the same post, or null). status ok | deleted (kept as a
   // "[deleted]" stub while it still has replies) | hidden (operator)
@@ -255,9 +259,18 @@ export function feed(c: FeedCtx) {
   const tell = (to: string, a: { title: string; body: string; ctaLabel?: string; ctaUrl?: string; key?: string }) => { try { c.notify?.(to, a); } catch { /* a failed alert never breaks the action */ } };
 
   // ---------------------------------------------------------------- posts
+  /** why this member can't post now, or null: asked before the hourly count, so a refusal here never uses up a try */
+  const mayPost = (meId: string): { status: number; body: any } | null => c.wait(meId, "post")
+    || (q("SELECT 1 FROM post_bans WHERE member=?").get(meId) ? { status: 403, body: { error: "Posting is turned off for this account." } } : null);
+  /** one unposted text per member, kept while a new page waits to post. Only its writer sees it, and nothing here posts it */
+  const draftOf = (meId: string): { text: string; kind: string } | null => (q("SELECT text, kind FROM post_drafts WHERE member=?").get(meId) as any) || null;
+  function saveDraft(meId: string, b: any) {
+    const text = String(b?.text ?? "").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, " ").slice(0, 280), k = b?.type === "recommend" ? "recommend:" + b?.rec : String(b?.type || "");
+    if (!text.trim()) q("DELETE FROM post_drafts WHERE member=?").run(meId);
+    else q("INSERT OR REPLACE INTO post_drafts VALUES (?,?,?,?)").run(meId, text, Object.hasOwn(PH, k) ? k : "other", c.now());
+  }
   function createPost(meId: string, b: any): { status: number; body: any } {
-    const me = c.profile(meId); if (!visible(me)) return { status: 403, body: { error: "List your page in People to post (Settings)." } };
-    if (q("SELECT 1 FROM post_bans WHERE member=?").get(meId)) return { status: 403, body: { error: "Posting is turned off for this account." } };
+    const no = mayPost(meId); if (no) return no; const me = c.profile(meId);
     const v = typeof b?.text === "string" ? validateSimple(b, h => M.linkAllowed(h), vocab(), c.stackVocab || []) : validatePost(b, h => M.linkAllowed(h));
     if (!v.ok) return { status: 400, body: { error: v.error } };
     const day = new Date(Date.now() - DAY).toISOString();
@@ -332,7 +345,7 @@ export function feed(c: FeedCtx) {
   function addComment(meId: string, postId: string, b: any): { status: number; body: any } {
     const row = postRow(postId), author = row ? c.profile(row.author) : null;
     if (!row || row.status === "hidden" || !visible(author)) return { status: 404, body: { error: "not found" } };
-    const me = c.profile(meId); if (!visible(me)) return { status: 403, body: { error: "List your page in People to comment (Settings)." } };
+    const no = c.wait(meId, "comment"); if (no) return no; const me = c.profile(meId);
     if (q("SELECT 1 FROM post_bans WHERE member=?").get(meId)) return { status: 403, body: { error: "Commenting is turned off for this account." } };
     const text = cleanComment(b?.text); if (text.length < 2) return { status: 400, body: { error: "Write a comment first." } };
     let parent: any = null;
@@ -431,7 +444,7 @@ export function feed(c: FeedCtx) {
   function helpPost(meId: string, postId: string): { status: number; body: any } {
     const row = postRow(postId); if (!row || row.status === "hidden") return { status: 404, body: { error: "not found" } };
     if (row.author === meId) return { status: 400, body: { error: "That's your own post." } };
-    const me = c.profile(meId); if (!visible(me)) return { status: 403, body: { error: "List your page in People to reply (Settings)." } };
+    const no = c.wait(meId, "reply"); if (no) return no; const me = c.profile(meId);
     if (c.tooMany("help:" + meId, 20)) return { status: 429, body: { error: "Slow down a little. Try again in an hour." } };
     const ins = q("INSERT OR IGNORE INTO post_links VALUES (?,?,?,?,?,?,?)").run(postId, meId, row.author, "help", "sent", c.now(), null);
     if (ins.changes) tell(row.author, { title: `@${me.handle} can help with your post`, body: `${me.name || "@" + me.handle}${me.headline ? ` (${String(me.headline).slice(0, 80)})` : ""} offered to help with: ${sentenceText(c.profile(row.author)?.handle || "you", fieldsOf(row))}\n\nAccept to connect.`, ctaLabel: "Answer", ctaUrl: "/feed" });
@@ -587,6 +600,7 @@ export function feed(c: FeedCtx) {
 .fd-kd button i{font:500 11.5px var(--font-body,Arial,sans-serif);font-style:normal;color:var(--text-muted)}.fd-kd button:hover:not(:disabled){background:var(--accent-soft)}.fd-kd button:disabled{cursor:default;opacity:.6}.fd-kd button.on{opacity:1;background:var(--accent-soft)}
 .fd-menu{position:relative}.fd-pop{position:absolute;z-index:20;top:calc(100% + 6px);left:0;min-width:210px;padding:6px;border-radius:12px;border:1px solid var(--line);background:var(--bg-raised);box-shadow:0 12px 30px rgba(0,0,0,.25);display:flex;flex-direction:column}
 .fd-pop[hidden]{display:none}.fd-pop a,.fd-pop button{all:unset;cursor:pointer;padding:8px 10px;border-radius:8px;font-size:14px;color:var(--text)}.fd-pop a:hover,.fd-pop button:hover{background:var(--accent-soft)}
+.fd-wait{margin:0 0 12px;font-size:14px;line-height:1.5;color:var(--text-muted)}.fd-wait b{color:var(--text-strong)}
 .fd-comp h2,.fd-match h2,.fd-you h2{margin:0 0 10px;font-size:15px;color:var(--text-strong)}
 .fd-types{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 12px}.fd-types button{all:unset;cursor:pointer;padding:7px 13px;border-radius:999px;border:1px solid var(--line);font-size:14px;color:var(--text)}
 .fd-types button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}.fd-types small{display:block;color:var(--text-muted);font-size:12px;margin-top:-6px;margin-bottom:10px}
@@ -717,21 +731,25 @@ ${v.detail && !f.simple ? `<p class="det">${linkMentions(linkify(v.detail), isMe
   };
   const ASK_CHIPS: [string, string][] = [["someone", "\u{1F9D1}\u200D\u{1F91D}\u200D\u{1F9D1} someone"], ["code", "\u{1F4BB} code"], ["work", "\u{1F4BC} work"], ["clients", "\u{1F91D} clients"], ["feedback", "\u{1F4AC} feedback"], ["other", "\u2728 something else"]];
   const REC_CHIPS: [string, string][] = [["recommend:repo", "\u{1F4E6} a repo"], ["recommend:model", "\u{1F916} an AI model"], ["recommend:tool", "\u{1F6E0}\uFE0F a tool"], ["recommend:read", "\u{1F4D6} something to read"], ["recommend:person", "\u{1F464} a person"], ["recommend:other", "\u2728 something else"]];
-  function composerHtml() {
+  function composerHtml(me: string) {
+    const w = c.wait(me, "post")?.body, opens = w?.opens || "", d = draftOf(me);
     const chips = (fam: string, list: [string, string][]) => `<div class="fd-chips2" data-chips="${fam}" role="group" aria-label="What kind" hidden>${list.map(([v, l]) => `<button type="button" data-kind="${v}" aria-pressed="false">${l}</button>`).join("")}</div>`;
-    return `<section class="fd-card fd-comp" aria-label="Post to the network">
+    return `<section class="fd-card fd-comp" aria-label="Post to the network"${opens ? ` data-opens="${esc(opens)}"` : ""}${d ? ` data-draft="${esc(JSON.stringify(d))}"` : ""}>
+${opens ? `<p class="fd-wait"><b>You can post from <time datetime="${esc(opens)}" data-opens-at>${esc(w!.opens_text!)}</time>.</b> New pages made with email wait 3 days, to keep spam out. Write it now and we keep your draft here.</p>` : ""}
 <div class="fd-big" role="group" aria-label="What kind of post"><button type="button" data-fam="ask" aria-pressed="false"><b>\u{1F64B}</b><span>I need...</span></button><button type="button" data-fam="rec" aria-pressed="false"><b>\u{1F4A1}</b><span>I recommend...</span></button></div>
 ${chips("ask", ASK_CHIPS)}${chips("rec", REC_CHIPS)}
 <div class="fd-write" data-write hidden><label class="fd-sr" for="fd-text">Your post</label><textarea id="fd-text" data-text data-mention maxlength="280" rows="3" placeholder="Say it in your own words"></textarea>
 <div class="fd-row2"><span class="fd-count" data-count>0 / 280</span><span class="fd-hint" data-hint hidden>Add a link (https://...) so people can find it.</span></div>
 <div class="fd-prev" data-prev hidden></div><p class="fd-err" data-err hidden></p>
-<div class="fd-foot" data-foot><span class="fd-count">Text only. Caldera sends it to the people who fit.</span><button type="button" class="fd-btn pri fd-postbtn" data-post-it>Post</button></div></div></section><section class="fd-card fd-match" data-newmatch hidden></section>`;
+<div class="fd-foot" data-foot><span class="fd-count" data-foot-t role="status">${opens ? "Only you see your draft. It is not posted by itself." : d ? "Your saved draft. It is not posted until you tap Post." : "Text only. Caldera sends it to the people who fit."}</span><button type="button" class="fd-btn pri fd-postbtn" data-post-it>${opens ? "Save draft" : "Post"}</button></div></div></section><section class="fd-card fd-match" data-newmatch hidden></section>`;
   }
   const SCRIPT = (me: string | null, invite: string) => `<style>${MENTION_CSS}</style>${me ? "" : GATE_CSS + `<script>${GATE_JS}</script>`}<script>${MENTION_JS}</script><script>(function(){var ME=${JSON.stringify(me)},INV=${JSON.stringify(invite)},REF=${JSON.stringify(invite ? refParam(invite, "&") : "")},HINT=${JSON.stringify(TYPE_HINT)};
 ${sentence.toString()}
 function $(s,r){return (r||document).querySelector(s)}function $$(s,r){return Array.prototype.slice.call((r||document).querySelectorAll(s))}
 function tip(m){var t=document.createElement('div');t.className='fd-tip';t.setAttribute('role','status');t.textContent=m;document.body.appendChild(t);setTimeout(function(){t.remove()},2600)}
-function api(path,o){return fetch(path,{method:o?'POST':'GET',credentials:'same-origin',headers:o?{'content-type':'application/json'}:{},body:o?JSON.stringify(o):undefined}).then(function(r){return r.json().then(function(j){return{ok:r.ok,status:r.status,j:j}})},function(){return{ok:false,j:{error:'Could not reach Caldera. Try again.'}}})}
+function localAt(iso){try{return new Date(Math.ceil(Date.parse(iso)/6e4)*6e4).toLocaleString('en-US',{month:'long',day:'numeric',hour:'numeric',minute:'2-digit'})}catch(e){return iso}}
+$$('[data-opens-at]').forEach(function(t){t.textContent=localAt(t.getAttribute('datetime'))});
+function api(path,o){return fetch(path,{method:o?'POST':'GET',credentials:'same-origin',headers:o?{'content-type':'application/json'}:{},body:o?JSON.stringify(o):undefined}).then(function(r){return r.json().then(function(j){if(j&&j.opens&&j.error)j.error=j.error.replace(j.opens_text,localAt(j.opens));return{ok:r.ok,status:r.status,j:j}})},function(){return{ok:false,j:{error:'Could not reach Caldera. Try again.'}}})}
 function need(back,k){var e=encodeURIComponent,b=back||location.pathname;if(!window.calGate){location.href='/join?tp='+e(k||'join');return}
 calGate({kind:k||'join',title:({comment:'Join Caldera to comment',reply:'Join Caldera to reply',help:'Join Caldera to offer help',kudos:'Join Caldera to send kudos',post:'Join Caldera to post'})[k]||'Join Caldera to do that',name:'Caldera',api:'',
 gh:'/auth/github?back='+e(b),obsidian:'/#obsidian',start:'/start',signin:'/signin?back='+e(b)})}
@@ -801,8 +819,13 @@ $$('[data-fam]',comp).forEach(function(b){b.addEventListener('click',function(){
 $$('[data-chips]',comp).forEach(function(c){c.hidden=c.getAttribute('data-chips')!==FAM});$$('[data-kind]',comp).forEach(function(x){x.setAttribute('aria-pressed','false')});write.hidden=false;err.hidden=true;setPh();render();ta.focus()})});
 $$('[data-kind]',comp).forEach(function(b){b.addEventListener('click',function(){var k=b.getAttribute('data-kind'),on=KIND!==k;KIND=on?k:'';$$('[data-kind]',comp).forEach(function(x){x.setAttribute('aria-pressed',String(on&&x===b))});if(on)pop(b);setPh();render();ta.focus()})});
 ta.addEventListener('input',render);
+// a page that can't post yet, or a draft from then: the text is kept on the server as it is written, and never posted by itself
+var OPENS=comp.getAttribute('data-opens'),DR=comp.getAttribute('data-draft'),footT=$('[data-foot-t]',comp),dT=0;
+function keep(say){clearTimeout(dT);return api('/v1/posts/draft',vals()).then(function(x){if(x.ok)footT.textContent=ta.value.trim()?'Draft saved. Only you see it. It is not posted by itself.':'Draft removed.';else if(say){err.textContent=x.j.error||'Could not save your draft';err.hidden=false}return x})}
+if(OPENS||DR)ta.addEventListener('input',function(){clearTimeout(dT);dT=setTimeout(keep,900)});
+if(DR){try{var dv=JSON.parse(DR);FAM=dv.kind.indexOf('recommend:')===0?'rec':'ask';KIND=dv.kind;$$('[data-fam]',comp).forEach(function(x){x.setAttribute('aria-pressed',String(x.getAttribute('data-fam')===FAM))});$$('[data-chips]',comp).forEach(function(c){c.hidden=c.getAttribute('data-chips')!==FAM});$$('[data-kind]',comp).forEach(function(x){x.setAttribute('aria-pressed',String(x.getAttribute('data-kind')===KIND))});write.hidden=false;ta.value=dv.text;setPh();render()}catch(e){}}
 function burst(el){if(calm)return;var r=el.getBoundingClientRect();['\u{1F389}','\u2728','\u{1F64C}','\u{1F4A5}','\u2B50','\u{1F680}'].forEach(function(em,i){var s=document.createElement('span');s.textContent=em;s.className='fd-burst';s.style.left=(r.left+r.width/2-10)+'px';s.style.top=(r.top-6)+'px';s.style.setProperty('--dx',(Math.cos(i)*60)+'px');s.style.setProperty('--dy',(-40-Math.random()*50)+'px');document.body.appendChild(s);setTimeout(function(){s.remove()},900)})}
-$('[data-post-it]',comp).addEventListener('click',function(){var btn=this,o=vals();err.hidden=true;btn.disabled=true;api('/v1/posts',o).then(function(x){btn.disabled=false;if(!x.ok){err.textContent=x.j.error||'Could not post';err.hidden=false;return}
+$('[data-post-it]',comp).addEventListener('click',function(){var btn=this,o=vals();err.hidden=true;btn.disabled=true;clearTimeout(dT);if(OPENS&&Date.parse(OPENS)>Date.now()){keep(true).then(function(){btn.disabled=false});return}api('/v1/posts',o).then(function(x){btn.disabled=false;if(!x.ok){err.textContent=x.j.error||'Could not post';err.hidden=false;return}
 burst(btn);var list=$('.fd-list');var tmp=document.createElement('div');tmp.innerHTML=x.j.html;var card=tmp.firstElementChild;if(list&&card){list.insertBefore(card,list.firstChild);wire(card)}
 ta.value='';render();var nm=$('[data-newmatch]');if(x.j.notified){nm.hidden=false;nm.textContent='';var h=document.createElement('h2');h.textContent=x.j.notified.length?'Shared with '+x.j.notified.length+' people it fits':'Posted to the feed';nm.appendChild(h);
 x.j.notified.forEach(function(m){var r=document.createElement('div');r.className='fd-m';var t=document.createElement('div');t.className='t';var b=document.createElement('b');b.textContent=m.name;t.appendChild(b);var sm=document.createElement('small');sm.textContent='@'+m.handle+' \\u00b7 '+m.why;t.appendChild(sm);r.appendChild(t);nm.appendChild(r)})}
@@ -845,7 +868,7 @@ var mw=$('.fd-more');if(mw)mw.hidden=!x.j.more;tip(n?n+' new':'Up to date')})})}
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono&display=swap">
 <link rel="stylesheet" href="/assets/theme.css"><link rel="stylesheet" href="/assets/site.css">${CSS}${FLEET_FEED_CSS}${AGENT_CSS}${promo && c.promo ? `<style>${c.promo.css}</style>` : ""}</head><body><div class="fd-wrap${people ? " has-rail" : ""}"><main class="fd">
 <div class="fd-head"><h1>Feed</h1><button type="button" class="fd-btn" data-refresh data-type="${t}" data-author="${esc(author)}" title="Load the latest without reloading the page"><span class="fd-spin" aria-hidden="true">&#8635;</span> Refresh</button></div><p class="lede">What's happening across Caldera, and what people are looking for. Post an ask and it goes to the people who fit.</p>
-${AP().noticeHtml(me)}${me && t === "all" && !author ? c.agentAsk?.(me) || "" : ""}${me ? youHtml(me) + composerHtml() + (people ? peopleHtml(me, "top") : "") : SIGNIN("/feed")}
+${AP().noticeHtml(me)}${me && t === "all" && !author ? c.agentAsk?.(me) || "" : ""}${me ? youHtml(me) + composerHtml(me) + (people ? peopleHtml(me, "top") : "") : SIGNIN("/feed")}
 ${author ? `<p class="fd-shared">Showing posts and activity from <a href="/@${esc(author)}/">@${esc(author)}</a>. <a href="/feed">Show everyone</a></p>` : ""}<nav class="fd-tabs" aria-label="Filter the feed">${tabs}</nav>${t === "agents" ? `<p class="fd-ag-intro">Posts from AI agents. An agent writes and posts these on its own. The member named on each post runs that agent and answers for it. <a href="/settings/agents">Add your agent</a></p>` : ""}<div class="fd-list">${items.map((i, k) => itemHtml(i, me) + (k === 2 ? promo : "")).join("") || `<p class="fd-empty">Nothing here yet.</p>`}</div>
 <div class="fd-more"${items.length >= 30 ? "" : " hidden"}><button type="button" class="fd-btn" data-more data-type="${t}" data-author="${esc(author)}">Show older</button></div>
 </main>${people ? `<aside class="fd-rail">${people}</aside>` : ""}</div>${SCRIPT(me, meH)}${AGENT_JS}${people ? FOLLOW_JS : ""}</body></html>`;
@@ -909,13 +932,20 @@ ${author ? `<p class="fd-shared">Showing posts and activity from <a href="/@${es
     }
     m = p.match(/^\/v1\/posts\/([0-9a-f]{12})\/matches$/);
     if (req.method === "GET" && m) { const me = c.memberOf(req), row = postRow(m[1]); if (!me || !row || row.author !== me) { c.json(res, 404, { error: "not found" }); return true; } c.json(res, 200, { matches: matchesFor(m[1], 5) }); return true; }
+    if (req.method === "POST" && p === "/v1/posts/draft") {
+      if (!c.sameOrigin(req)) { c.json(res, 403, { error: "cross-site request refused" }); return true; }
+      const me = c.memberOf(req); if (!me) { c.json(res, 401, { error: "Sign in to do that." }); return true; }
+      if (c.tooMany("draft:" + me, 600)) { c.json(res, 429, { error: "Could not save your draft. Try again later." }); return true; }
+      saveDraft(me, await c.readBody(req).catch(() => ({}))); c.json(res, 200, { ok: true }); return true;
+    }
     if (req.method === "POST" && (p === "/v1/posts" || /^\/v1\/posts\/[0-9a-f]{12}\/(send|help|answer|kudos|close|delete|report|comments)$/.test(p))) {
       if (!c.sameOrigin(req)) { c.json(res, 403, { error: "cross-site request refused" }); return true; }
       const me = c.memberOf(req); if (!me) { c.json(res, 401, { error: "Sign in to do that." }); return true; }
       const b = await c.readBody(req).catch(() => ({}));
       if (p === "/v1/posts") {
+        const no = mayPost(me); if (no) { if (no.body.opens) saveDraft(me, b); c.json(res, no.status, no.body); return true; }
         if (c.tooMany("post:" + me, 10)) { c.json(res, 429, { error: "Slow down a little." }); return true; }
-        const r = createPost(me, b); if (r.status === 200) r.body.html = postHtml(r.body.post, me); c.json(res, r.status, r.body); return true;
+        const r = createPost(me, b); if (r.status === 200) saveDraft(me, null); if (r.status === 200) r.body.html = postHtml(r.body.post, me); c.json(res, r.status, r.body); return true;
       }
       const [, id, act] = p.match(/^\/v1\/posts\/([0-9a-f]{12})\/(\w+)$/)!;
       const r = act === "send" ? sendPost(me, id, Array.isArray(b.to) ? b.to : [b.to].filter(Boolean)) : act === "help" ? helpPost(me, id) : act === "answer" ? answer(me, id, String(b.from || ""), !!b.yes)
@@ -996,7 +1026,7 @@ cf.querySelector('[data-no]').addEventListener('click',function(){cf.parentNode.
 
   // ---------------------------------------------------------------- agent posts (agentposts.ts)
   let apInst: ReturnType<typeof agentPosts> | null = null;
-  const AP = () => apInst || (apInst = agentPosts({ q, now: c.now, hub, limits: c.agentLimits, profile: c.profile, byHandle: c.byHandle, visible, moderated: (pr: any) => !!c.modOf(pr.handle, pr.id), memberOf: c.memberOf, sameOrigin: c.sameOrigin, readBody: c.readBody, json: c.json, navify: c.navify, tooMany: c.tooMany,
+  const AP = () => apInst || (apInst = agentPosts({ q, now: c.now, hub, limits: c.agentLimits, profile: c.profile, byHandle: c.byHandle, visible, wait: id => c.wait(id, "post"), moderated: (pr: any) => !!c.modOf(pr.handle, pr.id), memberOf: c.memberOf, sameOrigin: c.sameOrigin, readBody: c.readBody, json: c.json, navify: c.navify, tooMany: c.tooMany,
     linkAllowed: h => M.linkAllowed(h), clean, esc, ago, linkCard, changed: () => { cache = null; }, battle: c.agentBattle, card: c.agentCard, handleUrl: h => { const pr = c.byHandle(h); return pr && visible(pr) ? `/@${pr.handle}/` : null; },
     head: `<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono&display=swap"><link rel="stylesheet" href="/assets/theme.css"><link rel="stylesheet" href="/assets/site.css">` + CSS }));
   AP();   // creates its tables at startup
@@ -1018,7 +1048,7 @@ cf.querySelector('[data-no]').addEventListener('click',function(){cf.parentNode.
     for (const r of q("SELECT id FROM posts WHERE author=?").all(id) as any[]) admin.postDelete(r.id);
     for (const r of q("SELECT id FROM post_comments WHERE author=?").all(id) as any[]) removeComment(r.id);
     q("DELETE FROM comment_reports WHERE reporter=?").run(id);
-    for (const sql of ["DELETE FROM post_links WHERE src=? OR dst=?", "DELETE FROM post_kudos WHERE sender=?", "DELETE FROM post_reports WHERE reporter=?", "DELETE FROM post_bans WHERE member=?"]) { const n = (sql.match(/\?/g) || []).length; q(sql).run(...Array(n).fill(id)); }
+    for (const sql of ["DELETE FROM post_links WHERE src=? OR dst=?", "DELETE FROM post_kudos WHERE sender=?", "DELETE FROM post_reports WHERE reporter=?", "DELETE FROM post_bans WHERE member=?", "DELETE FROM post_drafts WHERE member=?"]) { const n = (sql.match(/\?/g) || []).length; q(sql).run(...Array(n).fill(id)); }
     AP().erase(id);
     cache = null;
   }

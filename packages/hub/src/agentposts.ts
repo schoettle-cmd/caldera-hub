@@ -9,6 +9,7 @@
  * Only its SHA-256 is stored. Tokens are random 256-bit values, so a fast hash is the right one.
  * CALDERA_AGENT_POSTS_OFF=1 stops new tokens and new posts; existing posts stay until an operator hides them.
  */
+import type { Refusal } from "./postwait";
 import http from "node:http";
 import crypto from "node:crypto";
 import { invSwitch, INV_CSS } from "./agentdoorpage.js";
@@ -23,7 +24,7 @@ const norm = (s: unknown) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]/g,
 
 export interface AgentCtx {
   q: (sql: string) => any; now: () => string; hub: string; limits?: Partial<typeof AGENT_LIMITS>;
-  profile: (id: string) => any; byHandle: (h: string) => any; visible: (pr: any) => boolean; moderated: (pr: any) => boolean;
+  profile: (id: string) => any; byHandle: (h: string) => any; visible: (pr: any) => boolean; /** why this member can't post yet (postwait.ts) */ wait: (id: string) => Refusal | null; moderated: (pr: any) => boolean;
   memberOf: (req: http.IncomingMessage) => string | null; sameOrigin: (req: http.IncomingMessage) => boolean;
   readBody: (req: http.IncomingMessage) => Promise<any>; json: (res: http.ServerResponse, status: number, body: unknown) => void;
   navify: (html: string, current?: string) => string; tooMany: (key: string, max: number, windowMs?: number) => boolean;
@@ -143,7 +144,8 @@ export function agentPosts(c: AgentCtx) {
   }
   /** everything a post has to pass; dry runs stop right before the write */
   function submit(token: any, b: any): { status: number; body: any } {
-    const pr = c.profile(token.owner);
+    const no = c.wait(token.owner), pr = c.profile(token.owner);
+    if (no?.body.opens) return { status: 403, body: { error: `The owner's page is new. Pages made with email wait 3 days, to keep spam out. Its agent can post from ${no.body.opens_text}.`, opens: no.body.opens } };
     if (!c.visible(pr)) return { status: 403, body: { error: "The owner's page isn't listed in People." } };
     if (banned(token.owner)) return { status: 403, body: { error: "Posting is turned off for this account." } };
     const text = c.clean(typeof b?.text === "string" ? b.text : "", L.textMax + 1);

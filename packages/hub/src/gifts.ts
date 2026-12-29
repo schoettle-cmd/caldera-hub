@@ -7,10 +7,13 @@
  * Rules: listed members only, never yourself, one gift per city per giver per day; a repo must be a public building in
  * the recipient's public city (padlocked buildings have no names, so they can only be lit as part of the city).
  */
+import type { Refusal } from "./postwait";
 import type http from "node:http";
 
 const H24 = 24 * 3600_000;
 export interface GiftsCtx {
+  /** why this member can't light up a city yet (postwait.ts); null = they can */
+  wait: (id: string, verb: string) => Refusal | null;
   q: (sql: string) => any; now: () => string;
   profile: (id: string) => any; byHandle: (h: string) => any; listed: (pr: any) => boolean; modOf: (h: string | null, id?: string) => any;
   memberOf: (req: http.IncomingMessage) => string | null; sameOrigin: (req: http.IncomingMessage) => boolean;
@@ -49,7 +52,7 @@ export function gifts(c: GiftsCtx) {
     return { member: true, listed: true, handle: pr.handle, left: Math.max(0, maxFor(pr) - today.length), max: maxFor(pr), today };
   }
   function give(meId: string, toHandle: string, repoIn: string): { status: number; body: any } {
-    const me = c.profile(meId); if (!visible(me)) return { status: 403, body: { error: "List your page in People to light up cities (Settings)." } };
+    const me = c.profile(meId); const no = c.wait(meId, "light up cities"); if (no) return no;
     const to = c.byHandle(String(toHandle || "").toLowerCase().replace(/^@/, "")); if (!visible(to)) return { status: 404, body: { error: "That city isn't on the map." } };
     if (to.id === meId) return { status: 400, body: { error: "That's your own city. Light up someone else's." } };
     let repo = String(repoIn || "").slice(0, 100);

@@ -197,6 +197,8 @@ export function emailPages(c: EmailCtx) {
   const photoDir = (id: string) => path.join(c.dataDir, "uploads", "email", id.replace(/[^A-Za-z0-9]/g, "_"));
   const photoOf = (id: string): { file: string; ext: string } | null => { for (const ext of ["jpg", "png", "webp"]) { const f = path.join(photoDir(id), `photo.${ext}`); if (fs.existsSync(f)) return { file: f, ext }; } return null; };
   /** build and publish the page and city from what they've told us */
+  /** spam: a new email page is listed after 3 days, or once someone follows it */
+  const mayList = (acct: any, now = Date.now()) => Date.parse(acct.created) < now - 3 * DAY || c.hasFollower(acct.profile_id);
   function publish(acct: any): string {
     const pr: Profile = JSON.parse(acct.content || "{}"), log: { ts: string; project: string; what: string }[] = JSON.parse(acct.log || "[]");
     if (acct.claimed || !acct.key_sealed) return;   // lives in a vault now
@@ -236,7 +238,7 @@ export function emailPages(c: EmailCtx) {
       for (const w of pr.work || []) for (const im of w.images) { const f = path.join(photoDir(acct.profile_id), "work", im); if (fs.existsSync(f)) files[`img/work/${im}`] = fs.readFileSync(f); }
       for (const co of pr.companies || []) if (co.logo) { const f = path.join(photoDir(acct.profile_id), "logos", co.logo); if (fs.existsSync(f)) files[`img/logos/${co.logo}`] = fs.readFileSync(f); }
     }
-    const listed = Date.parse(acct.created) < now - 3 * DAY || c.hasFollower(acct.profile_id);
+    const listed = mayList(acct, now);
     const manifest = C.sign(id, "profile.manifest", { name, handle, boxKey: id.boxPublic, headline: p.headline, links: p.links, sections: Object.keys(p.sections).filter(k => (p.sections as any)[k]),
       stats: p.stats, topics: (pr.topics || []).map(t => [t, 1]), asks: [], offers: [], listed, page: "index.html", updated: p.updated, hosted: "email", ...(ph ? { photos: { avatar: p.avatar } } : {}) });
     const r = c.accept(manifest); if (r.status !== 200) throw new Error(r.body?.error || "couldn't publish");
@@ -819,6 +821,15 @@ ${(o => o ? `${SETTINGS_CSS}<div class="conn" id="connections">${fleetSettingsRo
     a.content = JSON.stringify(pr); q("UPDATE email_accounts SET content=? WHERE profile_id=?").run(a.content, id); publish(a); c.flows?.firstValue(id); return true;
   }
   function republish(id: string) { const a = acctOf(id); if (a) publish(a); }
+  /** an email page that isn't listed yet: when it will be (ISO). The nightly republish runs once a day, so a page whose 3 days
+   *  are over (or that has a follower now) is listed here, on time. null = listed, or not an email page (postwait.ts) */
+  function opensAt(id: string): string | null {
+    const a = acctOf(id) as any, pr = a && !a.claimed ? c.profile(id) : null; if (!pr) return null;
+    let on = true; try { on = JSON.parse(pr.manifest).body?.listed !== false; } catch { /* unreadable: leave it to the caller's own check */ }
+    if (on) return null;
+    if (mayList(a)) { try { publish(a); return null; } catch (e: any) { console.error("email page listing", e?.message); } }
+    return new Date(Date.parse(a.created) + 3 * DAY).toISOString();
+  }
   /** GitHub connected from an email page (Settings > Connect GitHub, or a GitHub sign-in that matched this page's
    *  verified address): its public repos become the page's city and GitHub goes on its links. Before 2026-11-02 that
    *  path only signed the member in, so "connect" changed nothing (Arsen Yeremin, "Is github integration not working yet?"). */
@@ -832,5 +843,5 @@ ${(o => o ? `${SETTINGS_CSS}<div class="conn" id="connections">${fleetSettingsRo
     a.content = JSON.stringify(pr); q("UPDATE email_accounts SET content=? WHERE profile_id=?").run(a.content, id); publish(a); c.flows?.firstValue(id);
     return true;
   }
-  return { googleFirst, googleOn: () => !!googleClient(), verifyPublicCity, connectGitHub, handleOf: (id: string) => (acctOf(id) as any)?.handle || null, republish, stuckClaim, route, publish, daily, schedule, erase, isEmailPage: (id: string) => !!acctOf(id), accountByEmail, signinLinkFor, kindOf, connectCard, connectReport };
+  return { googleFirst, googleOn: () => !!googleClient(), verifyPublicCity, connectGitHub, handleOf: (id: string) => (acctOf(id) as any)?.handle || null, republish, opensAt, stuckClaim, route, publish, daily, schedule, erase, isEmailPage: (id: string) => !!acctOf(id), accountByEmail, signinLinkFor, kindOf, connectCard, connectReport };
 }
