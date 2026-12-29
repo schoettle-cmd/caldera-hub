@@ -48,6 +48,7 @@ html.w-battle .f-bar,html.w-grow .f-bar,html.w-replay .f-bar{display:none}
 html:not(.w-battle):not(.w-grow):not(.w-replay) .c-stage:has(.f-bar) .c-bnote{top:auto!important;bottom:76px!important}
 @media (min-width:701px) and (max-width:1100px){html:not(.w-film) .f-bar~.c-hint,html:not(.w-film) .c-stage:has(.f-bar) .c-hint{display:none}}
 @media (max-width:700px){
+ html:not(.w-battle):not(.w-grow):not(.w-replay) .c-stage:has(.f-bar) .c-live{bottom:76px}
  .f-bar{bottom:8px}.f-bar button{font-size:13px;padding:0 10px}
  html.w-film .f-bar{width:calc(100% - 16px);grid-template-columns:44px 1fr 1fr;grid-template-areas:"s s s" "p a b";gap:4px 6px;padding:6px 8px 8px}
  .f-scrub{grid-area:s;margin:0 10px}.f-bar .f-play{grid-area:p}.f-bar [data-f="build"]{grid-area:a}.f-bar [data-f="battle"]{grid-area:b}
