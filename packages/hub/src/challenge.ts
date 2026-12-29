@@ -1,26 +1,26 @@
 /**
  * Challenge links (Studio order cal-product-challenge-link-v1, 12-09).
  *
- * A member challenges a GitHub login. That login's preview city (public GitHub counts only, no member data, no mail) joins
- * tonight's battle as a target for that challenger only. The public page /vs/<handle>/<login> shows who challenged whom, the
- * countdown, both cities and "Claim your city to defend"; after the night, the result. Claiming goes through the existing
- * /join/developer?gh=<login> door (GitHub, Google, email; 13+ block). A claimed city before the lock is a member with the
- * beginner dome and fires back. "Do not challenge me" puts the login on an opt-out list: no new challenges, and the page shows
- * nothing more.
+ * A member challenges a GitHub login and sends them the link. The challenge waits for the claim: until the person joins, nobody
+ * can hit their city (cal-product-no-hit-nonmembers-v1; battle.ts resolveNight drops every "uc:" id). A claim within 7 days = one
+ * duel, on the first night whose lock comes after the claim; both cities fire and a new member has the beginner dome. After 7 days
+ * the challenge closes. The public page /vs/<handle>/<login> shows who challenged whom and both cities; after a duel, the result.
+ * Claiming goes through the existing /join/developer?gh=<login> door (GitHub, Google, email; 13+ block). "Do not challenge me" puts
+ * the login on an opt-out list: no new challenges, and the page shows nothing more.
  *
  * Switch: CHALLENGE_LIVE=1. Off (the default): every route here answers 404 and no create button shows.
- * We never contact the challenged person. All page text is handles and numbers only (no free text from anyone).
+ * The member sends the link; nothing here sends a message to the challenged person. All page text is handles and numbers only (no free text from anyone).
  */
 import crypto from "node:crypto";
 import type http from "node:http";
-import { battleAt, lockAt, lastNight, towersOf, type Fighter } from "./battle";
+import { battleAt, lockAt, lastNight, towersOf } from "./battle";
 import { refParam } from "./refcount";
 import { funnelDay } from "./funnel";
 import { rekeyOld, ID_KEEP_DAYS } from "./rekey";
 
 type Q = (sql: string) => { run: (...a: any[]) => any; get: (...a: any[]) => any; all: (...a: any[]) => any[] };
 
-export const CHALLENGE = { perDay: 3, perTarget: 3, pairDays: 7, tag: "cal-product-challenge-link-v1", hitsTag: "cal-product-challenge-hits-v1" } as const;
+export const CHALLENGE = { perDay: 3, perTarget: 3, pairDays: 7, claimDays: 7, tag: "cal-product-challenge-link-v1", hitsTag: "cal-product-challenge-hits-v1" } as const;
 export const CH_EVENTS = ["challenge_create", "challenge_view", "challenge_claim_tap", "challenge_claim_tap_raw", "challenge_button_seen", "challenge_join", "challenge_optout", "challenge_target_cap_refused"] as const;
 /** where a member can see the create button: the /gh/<login> page, the battle screen and the signed-in home */
 export const CH_PLACES = ["gh", "battle", "home"] as const;
@@ -36,13 +36,15 @@ export function laDayStart(t: number): number {
   const wall = Date.UTC(+p.year!, +p.month! - 1, +p.day!, +p.hour!, +p.minute!, +p.second!);
   return t - (wall - Date.UTC(+p.year!, +p.month! - 1, +p.day!));
 }
-/** the night a challenge made at t fights in: tonight, or tomorrow once tonight's lock (19:45 PT) has passed */
+/** the first night whose lock comes after t (a claim made at t fights in it): tonight, or tomorrow once tonight's lock (19:45 PT) has passed */
 export function nightFor(t: number): number { const n = lastNight(t) + 1; return t < lockAt(n) ? n : n + 1; }
 
 /** the words for a battle at `at`, read at `now`: "tonight" on its Los Angeles day (and once it has started), else "tomorrow night" */
 export function nightWord(at: number, now: number): "tonight" | "tomorrow night" { return now >= at || funnelDay(at) === funnelDay(now) ? "tonight" : "tomorrow night"; }
 
-export interface ChallengeRow { id: string; by: string; login: string; night: number; at: number; tw: number[]; state: "open" | "gone"; claimed: string | null }
+/** night: 0 while the challenge waits for the claim, then the duel's night. A row from before 12-29 can hold a night that was already
+ *  fought with no claim: it keeps its stored result. claimed_at: when the person joined. */
+export interface ChallengeRow { id: string; by: string; login: string; night: number; at: number; tw: number[]; state: "open" | "gone"; claimed: string | null; claimed_at: number | null }
 export interface ChallengeCtx {
   q: Q;
   now?: () => number;
@@ -51,7 +53,8 @@ export interface ChallengeCtx {
   /** the member who owns the agent token in "authorization: Bearer" (the member API), or null */ agentOwner: (req: http.IncomingMessage) => string | null;
   handleOf: (id: string) => string | null;
   /** member id by handle */ byHandle: (handle: string) => string | null;
-  /** the member who holds this GitHub login (a claimed city), or null */ memberByLogin: (login: string) => { id: string; created: number } | null;
+  /** the member who holds this GitHub login (a claimed city), or null; created = when they joined, or added that GitHub if later */ memberByLogin: (login: string) => { id: string; created: number } | null;
+  /** this member is in the battles (absent: yes) */ fights?: (id: string) => boolean;
   /** a login we must not show: removed.txt, a hidden or blocked Frontier land */ hidden: (login: string) => boolean;
   /** public GitHub repos for the preview city (cached a day by ghpreview), or null when GitHub has no such user */ ghRepos: (login: string) => Promise<{ commits?: number; week?: number; kind?: string }[] | null>;
   sameOrigin: (req: http.IncomingMessage) => boolean; readBody: (req: http.IncomingMessage) => Promise<any>;
@@ -66,14 +69,14 @@ export interface ChallengeCtx {
   hub: () => string;
 }
 export interface VsView {
-  id: string; handle: string; login: string; night: number; battleAt: number; lockAt: number; now: number;
-  state: "before" | "after" | "optout"; claimed: boolean; towers: number; challengerTowers: number | null;
+  id: string; handle: string; login: string; /** the duel's night, 0 before a claim */ night: number; battleAt: number; /** the last moment to claim */ claimBy: number; now: number;
+  state: "before" | "after" | "closed" | "optout"; claimed: boolean; /** claimed, but not in the battles: no duel */ out?: boolean; towers: number; challengerTowers: number | null;
   result: { hits: number; misses: number; blocked: number; fired: number; usd: number; replay: string } | null; url: string; card: string; claimUrl: string; optoutUrl: string;
 }
 
 const sha = (s: string) => crypto.createHash("sha256").update("caldera-challenge:" + s).digest("hex");
 
-export function challengeStore(q: Q) {
+export function challengeStore(q: Q, at0 = Date.now()) {
   q(`CREATE TABLE IF NOT EXISTS gh_challenges (id TEXT PRIMARY KEY, by TEXT NOT NULL, login TEXT NOT NULL, night INTEGER NOT NULL, at INTEGER NOT NULL,
      tw TEXT NOT NULL DEFAULT '[]', state TEXT NOT NULL DEFAULT 'open', claimed TEXT)`).run();
   q(`CREATE INDEX IF NOT EXISTS gh_challenges_by ON gh_challenges(by, at)`).run();
@@ -85,6 +88,9 @@ export function challengeStore(q: Q) {
   q(`CREATE TABLE IF NOT EXISTS challenge_events (day TEXT, kind TEXT, ch TEXT, who TEXT, PRIMARY KEY (day, kind, ch, who))`).run();
   // extra fields per event (cal-product-challenge-hits-v1): challenge_view hits_shown, challenge_create left_today; JSON, counts only
   try { q(`ALTER TABLE challenge_events ADD COLUMN x TEXT`).run(); } catch { /* there already */ }
+  // cal-product-no-hit-nonmembers-v1: a challenge waits for the claim. Once: open challenges whose night was not fought yet go back to waiting.
+  let moved = 0;
+  try { q(`ALTER TABLE gh_challenges ADD COLUMN claimed_at INTEGER`).run(); moved = q("UPDATE gh_challenges SET night=0, claimed=NULL WHERE night>?").run(lastNight(at0)).changes || 0; if (moved) console.log(`[challenge] ${moved} open challenges now wait for the claim`); } catch { /* there already */ }
   const row = (r: any): ChallengeRow | null => r ? { ...r, tw: JSON.parse(r.tw || "[]") } : null;
   return {
     get: (id: string) => row(q("SELECT * FROM gh_challenges WHERE id=?").get(id)),
@@ -93,9 +99,12 @@ export function challengeStore(q: Q) {
     countSince: (by: string, t: number) => (q("SELECT COUNT(*) n FROM gh_challenges WHERE by=? AND at>=?").get(by, t) as any).n as number,
     /** challenges to this login from all members since t (cal-product-abuse-caps-v1) */
     targetSince: (login: string, t: number) => (q("SELECT COUNT(*) n FROM gh_challenges WHERE login=? AND at>=?").get(login.toLowerCase(), t) as any).n as number,
-    add: (r: Omit<ChallengeRow, "state" | "claimed">) => { q("INSERT INTO gh_challenges (id, by, login, night, at, tw) VALUES (?,?,?,?,?,?)").run(r.id, r.by, r.login.toLowerCase(), r.night, r.at, JSON.stringify(r.tw)); },
+    add: (r: Pick<ChallengeRow, "id" | "by" | "login" | "at" | "tw">) => { q("INSERT INTO gh_challenges (id, by, login, night, at, tw) VALUES (?,?,?,0,?,?)").run(r.id, r.by, r.login.toLowerCase(), r.at, JSON.stringify(r.tw)); },
     forNight: (night: number) => (q("SELECT * FROM gh_challenges WHERE night=? AND state='open'").all(night) as any[]).map(r => row(r)!),
-    claim: (id: string, member: string) => q("UPDATE gh_challenges SET claimed=? WHERE id=? AND claimed IS NULL").run(member, id).changes > 0,
+    /** open challenges nobody claimed yet, made since t */
+    waiting: (t: number) => (q("SELECT * FROM gh_challenges WHERE night=0 AND claimed_at IS NULL AND state='open' AND at>=?").all(t) as any[]).map(r => row(r)!),
+    /** the first claim sticks: it sets the one duel night (0: claimed after the 7 days, no duel) */
+    claim: (id: string, member: string, at: number, night: number) => q("UPDATE gh_challenges SET claimed=?, claimed_at=?, night=? WHERE id=? AND claimed_at IS NULL AND night=0").run(member, at, night, id).changes > 0,
     optedOut: (login: string) => !!q("SELECT 1 FROM challenge_optout WHERE h=?").get(sha("lg:" + login.toLowerCase())),
     optOut: (login: string, at: number) => { q("INSERT OR IGNORE INTO challenge_optout VALUES (?,?)").run(sha("lg:" + login.toLowerCase()), at); q("UPDATE gh_challenges SET state='gone' WHERE login=?").run(login.toLowerCase()); },
     event: (kind: ChEvent, ch: string, who: string, at: number, x?: Record<string, number>) => { q("INSERT OR IGNORE INTO challenge_events (day, kind, ch, who, x) VALUES (?,?,?,?,?)").run(funnelDay(at), kind, ch, who, x ? JSON.stringify(x) : null); },
@@ -104,7 +113,7 @@ export function challengeStore(q: Q) {
     /** visitor hashes are re-keyed after 14 days like the other visitor ids (rekey.ts); member rows stay */
     prune: (at: number) => { rekeyOld(q, "challenge_events", "who", "kind IN ('challenge_view','challenge_claim_tap','challenge_claim_tap_raw','challenge_optout') AND day < ?", funnelDay(at - ID_KEEP_DAYS * DAY)); },
     /** a deleted member leaves no challenges and no counts */
-    erase: (id: string) => { q("DELETE FROM challenge_events WHERE who=? OR ch IN (SELECT id FROM gh_challenges WHERE by=?)").run(id, id); q("DELETE FROM gh_challenges WHERE by=?").run(id); q("UPDATE gh_challenges SET claimed=NULL WHERE claimed=?").run(id); },
+    erase: (id: string, at = Date.now()) => { q("DELETE FROM challenge_events WHERE who=? OR ch IN (SELECT id FROM gh_challenges WHERE by=?)").run(id, id); q("DELETE FROM gh_challenges WHERE by=?").run(id); q("UPDATE gh_challenges SET night=0 WHERE claimed=? AND night>?").run(id, lastNight(at)); q("UPDATE gh_challenges SET claimed=NULL WHERE claimed=?").run(id); },
     /** counts per kind, per day (last `days`), and in all */
     counts: (days = 14, at = Date.now()) => {
       const out: Record<string, Record<string, number>> = {}, all: Record<string, number> = {};
@@ -139,21 +148,11 @@ export function createError(S: ChallengeStore, o: { by: string; byLogin?: string
   return null;
 }
 
-/** the night's challenge targets for resolveNight: challenger -> preview cities ("uc:<login>"), and duel aims for claimed ones */
-export function nightTargets(rows: ChallengeRow[], o: { memberByLogin: (login: string) => { id: string; created: number } | null; fighting: Set<string>; lock: number }) {
-  const challenges = new Map<string, Fighter[]>(), duels: [string, string][] = [], joined: [string, string][] = [];
-  for (const r of rows) {
-    if (!o.fighting.has(r.by)) continue;
-    const m = o.memberByLogin(r.login);
-    if (m) {   // claimed: a member now. Before the lock, a duel both ways (the beginner dome comes with a new member); after it, nothing tonight
-      if (m.id !== r.by && m.created < o.lock && o.fighting.has(m.id)) { duels.push([r.by, m.id], [m.id, r.by]); joined.push([r.id, m.id]); }
-      continue;
-    }
-    if (!r.tw.length) continue;
-    const f: Fighter = { id: "uc:" + r.login, h: r.login, ars: { shots: [], usd: 0, ammo: 0, n: 0, cepX: 1, reach: 0 } as any, sh: 0, beg: false, lots: "", towers: r.tw.length, tw: r.tw, side: 0, out7: 0, heads: 1, idle: null };
-    const l = challenges.get(r.by) || []; if (!l.some(x => x.id === f.id)) l.push(f); challenges.set(r.by, l);
-  }
-  return { challenges, duels, joined };
+/** the one duel night of a claim made at `at`: the first night whose lock comes after it. A claim seen only after that night ran
+ *  (or was skipped: 20 hours, as in the battle hub's tick) fights in the next one. 0: the claim came after the 7 days, no duel. */
+export function duelNight(r: { at: number }, at: number, now: number, ran: (night: number) => boolean): number {
+  if (at > r.at + CHALLENGE.claimDays * DAY) return 0;
+  const n = nightFor(at); return ran(n) || now - battleAt(n) >= 20 * 3600_000 ? nightFor(now) : n;
 }
 /** put each duel target first in the attacker's aims (manual aims keep their order after it) */
 export function withDuels(aims: Map<string, string[]>, duels: [string, string][]): Map<string, string[]> {
@@ -163,13 +162,23 @@ export function withDuels(aims: Map<string, string[]>, duels: [string, string][]
 }
 
 export function challengeHub(c: ChallengeCtx) {
-  const S = challengeStore(c.q), now = () => (c.now ? c.now() : Date.now());
+  const now = () => (c.now ? c.now() : Date.now()), S = challengeStore(c.q, now());
   const prune = () => { try { S.prune(now()); } catch (e: any) { console.error("[challenge] rekey", e?.message); } };
   prune(); setInterval(prune, DAY).unref();
+  /** the claim of a waiting challenge, or null: who, when, and the duel night (0: too late) */
+  function claimOf(r: ChallengeRow): { member: string; at: number; night: number } | null {
+    const t = now(), m = c.memberByLogin(r.login); if (!m || m.id === r.by) return null;
+    const at = m.created > r.at && m.created <= t ? m.created : t;   // an old date (the GitHub was added to an older account): the moment we see it
+    return { member: m.id, at, night: duelNight(r, at, t, c.ran) };
+  }
+  const settle = (r: ChallengeRow) => { if (r.night || r.claimed_at || r.state !== "open") return r; const k = claimOf(r); if (k) S.claim(r.id, k.member, k.at, k.night); return k ? S.get(r.id)! : r; };
+  /** claims are stored within a minute, so a claim just before the lock counts for that night */
+  const sweep = () => { if (!c.live()) return; try { for (const r of S.waiting(now() - 30 * DAY)) settle(r); } catch (e: any) { console.error("[challenge] claims", e?.message); } };
+  setInterval(sweep, 60_000).unref();
   const vsUrl = (handle: string, login: string) => `/vs/${encodeURIComponent(handle)}/${encodeURIComponent(login.toLowerCase())}`;
   /** challenges this member may still send today (the Los Angeles day) */
   const leftToday = (by: string, t = now()) => Math.max(0, CHALLENGE.perDay - S.countSince(by, laDayStart(t)));
-  async function create(by: string, loginIn: string, place?: ChPlace): Promise<{ ok: true; id: string; url: string; share: string; night: number; when: string; left: number } | { ok: false; status: number; error: string; left?: number }> {
+  async function create(by: string, loginIn: string, place?: ChPlace): Promise<{ ok: true; id: string; url: string; share: string; claim_by: number; left: number } | { ok: false; status: number; error: string; left?: number }> {
     const login = String(loginIn || "").trim().replace(/^@/, ""), t = now(), handle = c.handleOf(by);
     if (!handle) return { ok: false, status: 403, error: "Sign in to send a challenge." };
     const m = GH_LOGIN_RX.test(login) ? c.memberByLogin(login) : null;
@@ -181,28 +190,27 @@ export function challengeHub(c: ChallengeCtx) {
     const tw = towersOf(repos); if (!tw.length) return { ok: false, status: 400, error: "That GitHub account has no public repos to build a city from." };
     // checked again after the GitHub wait: two taps at once still make one challenge
     const err2 = createError(S, { by, byLogin: handle, login, now: t, member: false, hidden: false }); if (err2) { capped(err2); return { ok: false, status: 400, error: err2, left: leftToday(by, t) }; }
-    const id = crypto.randomBytes(6).toString("base64url"), night = nightFor(t);
-    S.add({ id, by, login: login.toLowerCase(), night, at: t, tw });
+    const id = crypto.randomBytes(6).toString("base64url");
+    S.add({ id, by, login: login.toLowerCase(), at: t, tw });
     const left = leftToday(by, t);
     S.event("challenge_create", id, by, t, { left_today: left, ...(place ? { place: CH_PLACES.indexOf(place) + 1 } : {}) });
     const url = vsUrl(handle, login);
-    return { ok: true, id, url, share: c.hub() + url + refParam(handle, "?"), night, when: nightWord(battleAt(night), t), left };
+    return { ok: true, id, url, share: c.hub() + url + refParam(handle, "?"), claim_by: t + CHALLENGE.claimDays * DAY, left };
   }
 
   /** the newest challenge behind a /vs page */
   function find(handle: string, login: string): ChallengeRow | null { const by = c.byHandle(handle.toLowerCase()); return by ? S.pair(by, login) : null; }
 
-  function view(r: ChallengeRow, handle: string): VsView {
-    const t = now(), url = vsUrl(handle, r.login), m = c.memberByLogin(r.login);
-    if (m && !r.claimed) S.claim(r.id, m.id);
-    const after = c.ran(r.night) && t >= battleAt(r.night);
+  function view(r0: ChallengeRow, handle: string): VsView {
+    const t = now(), r = settle(r0), url = vsUrl(handle, r.login), m = c.memberByLogin(r.login), claimBy = r.at + CHALLENGE.claimDays * DAY;
+    const after = r.night > 0 && c.ran(r.night) && t >= battleAt(r.night), closed = !after && !r.night && (!!r.claimed_at || t > claimBy);
     let result: VsView["result"] = null;
     if (after) { const d = new Set(["uc:" + r.login, ...(m ? [m.id] : [])]); const sh = c.shots(r.night).filter(s => s.a === r.by && d.has(s.d));
       // only stored shots: no shot, no mark (cal-product-challenge-hits-v1)
       const hits = sh.filter(s => s.f > 0).length, blocked = sh.filter(s => !(s.f > 0) && s.blocked).length;
       result = { hits, misses: sh.length - hits - blocked, blocked, fired: sh.length, usd: Math.round(sh.reduce((x, s) => x + (s.usd || 0), 0)), replay: "/world?view=battle&replay=1" }; }
-    return { id: r.id, handle, login: r.login, night: r.night, battleAt: battleAt(r.night), lockAt: lockAt(r.night), now: t, state: S.optedOut(r.login) ? "optout" : after ? "after" : "before",
-      claimed: !!m, towers: r.tw.length, challengerTowers: null, result, url, card: url + "/card.png", claimUrl: url + "/claim", optoutUrl: url + "/optout" };
+    return { id: r.id, handle, login: r.login, night: r.night, battleAt: r.night ? battleAt(r.night) : 0, claimBy, now: t, state: S.optedOut(r.login) ? "optout" : after ? "after" : closed ? "closed" : "before",
+      claimed: !!m, out: !!m && !!c.fights && (!c.fights(m.id) || !c.fights(r.by)), towers: r.tw.length, challengerTowers: null, result, url, card: url + "/card.png", claimUrl: url + "/claim", optoutUrl: url + "/optout" };
   }
 
   async function route(req: http.IncomingMessage, res: http.ServerResponse, url: URL, p: string): Promise<boolean> {
@@ -269,14 +277,18 @@ export function challengeHub(c: ChallengeCtx) {
     res.writeHead(status, { "content-type": type, "cache-control": cache, "x-content-type-options": "nosniff" }); res.end(body);
   }
 
-  /** for the night run (battlehub): tonight's targets; marks claims and counts challenge_join */
-  function forNight(night: number, fighting: Set<string>, mark = true) {
-    if (!c.live()) return { challenges: new Map<string, Fighter[]>(), duels: [] as [string, string][] };
-    const rows = S.forNight(night), t = nightTargets(rows, { memberByLogin: c.memberByLogin, fighting, lock: lockAt(night) });
-    if (mark) for (const [id, mid] of t.joined) { S.claim(id, mid); S.event("challenge_join", id, mid, now()); }
-    return { challenges: t.challenges, duels: t.duels };
+  /** for the night run (battlehub): the duels of this night. mark: store the claims and count challenge_join (a dry run writes nothing) */
+  function forNight(night: number, fighting: Set<string>, mark = true): { duels: [string, string][] } {
+    const duels: [string, string][] = []; if (!c.live()) return { duels };
+    const due = S.waiting(now() - 30 * DAY).flatMap(r => { const k = claimOf(r); if (k && mark) S.claim(r.id, k.member, k.at, k.night); return k && k.night === night ? [{ ...r, claimed: k.member }] : []; });
+    const seen = new Set<string>();
+    for (const r of [...S.forNight(night), ...due]) {
+      const m = r.claimed; if (!m || seen.has(r.id) || m === r.by || !fighting.has(r.by) || !fighting.has(m)) continue;
+      seen.add(r.id); duels.push([r.by, m], [m, r.by]); if (mark) S.event("challenge_join", r.id, m, now());
+    }
+    return { duels };
   }
   /** can this member send challenges (the create button shows) */
   const canCreate = (id: string | null) => !!id && c.live();
-  return { store: S, create, route, forNight, canCreate, view, find, leftToday, erase: S.erase, counts: () => S.counts(14, now()) };
+  return { store: S, create, route, forNight, canCreate, view, find, leftToday, sweep, erase: (id: string) => S.erase(id, now()), counts: () => S.counts(14, now()) };
 }

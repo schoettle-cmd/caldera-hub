@@ -1,9 +1,8 @@
 /** "Challenge a GitHub user" on the signed-in home (order cal-product-challenge-place-v1; Fable design
  *  ~/.claude/cockpit/designs/caldera-challenge-home). It sits in the stage after the "Open tonight's battle" row, only for a member
  *  who may challenge. Same POST /v1/challenges as /world and /gh, with place "home". The section ships hidden: no script, no form. */
-import { battleAt, lastNight, lockAt } from "./battle";
 
-const HC_HTML = String.raw`<section class="hc" id="home-challenge" aria-labelledby="hc-h" data-n0="{{n0}}" data-at0="{{at0}}" data-lock0="{{lock0}}" data-left="{{left}}" hidden>
+const HC_HTML = String.raw`<section class="hc" id="home-challenge" aria-labelledby="hc-h" data-left="{{left}}" hidden>
   <form class="hc-f" novalidate>
     <h2 class="hc-h" id="hc-h"><label for="hc-in">Challenge a GitHub user</label></h2>
     <div class="hc-row">
@@ -11,7 +10,7 @@ const HC_HTML = String.raw`<section class="hc" id="home-challenge" aria-labelled
       <button type="submit" class="hc-go">Challenge</button>
     </div>
     <p class="hc-msg" id="hc-msg" role="status"></p>
-    <p class="hc-p" id="hc-hint"><span data-hc-lock hidden>Tonight's battle locked at 19:45 PT. </span>Their public GitHub city joins <span data-hc-when>tonight's battle</span> as your target. You send them the link. We never contact them.</p>
+    <p class="hc-p" id="hc-hint">Send them the link. If they claim their city within 7 days, you two fight in the next battle. Until then nobody can hit it.</p>
     <p class="hc-left" id="hc-left" hidden><i></i><i></i><i></i><span></span></p>
   </form>
   <div class="hc-made" role="group" aria-labelledby="hc-made-h" hidden>
@@ -88,19 +87,13 @@ const HC_CSS = String.raw`/* Home challenge form (cal-product-challenge-place-v1
 const HC_JS = String.raw`/* Home challenge form (cal-product-challenge-place-v1). No dependencies. One instance on the home: #home-challenge. */
 (function () {
   if (!window.fetch) return;
-  var DAY = 864e5, FAIL = 'That did not work. Try again.';
+  var FAIL = 'That did not work. Try again.';
   var WARN = '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.5v4.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="11.2" r="1" fill="currentColor"/></svg>';
-  function ptDay(t) { try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(new Date(t)); } catch (e) { return ''; } }
   function init(root) {
     var $ = function (s) { return root.querySelector(s); };
     var f = $('form'), inp = $('input[name=login]'), field = $('.hc-field'), go = $('.hc-go'), msg = $('.hc-msg'), leftP = $('.hc-left'), made = $('.hc-made');
-    var whenS = $('[data-hc-when]'), lockS = $('[data-hc-lock]'), copyB = $('[data-hc-copy]'), shareB = $('[data-hc-share]'), linkIn = $('.hc-link input'), img = $('.hc-card');
-    var n0 = +root.dataset.n0, at0 = +root.dataset.at0, lock0 = +root.dataset.lock0, left = parseInt(root.dataset.left, 10), busy = false, share = '', shareWhen = '';
-    /** tonight | tomorrow | next: the PT day of night n's battle against today's PT day */
-    function day(n) { var now = Date.now(), d = n0 && at0 ? ptDay(at0 + (n - n0) * DAY) : ''; return !d ? 'next' : d === ptDay(now) ? 'tonight' : d === ptDay(now + DAY) ? 'tomorrow' : 'next'; }
-    function battle(n) { var d = day(n); return d === 'tonight' ? "tonight's battle" : d === 'tomorrow' ? "tomorrow night's battle" : 'the next battle'; }
-    function at(n) { var d = day(n); return (d === 'tonight' ? 'tonight ' : d === 'tomorrow' ? 'tomorrow night ' : '') + 'at 20:00 PT'; }
-    function hint() { var late = !!lock0 && Date.now() >= lock0, n = late ? n0 + 1 : n0; whenS.textContent = battle(n); lockS.hidden = !(late && day(n) === 'tomorrow'); }
+    var copyB = $('[data-hc-copy]'), shareB = $('[data-hc-share]'), linkIn = $('.hc-link input'), img = $('.hc-card');
+    var left = parseInt(root.dataset.left, 10), busy = false, share = '';
     function say(text, kind) { msg.className = 'hc-msg' + (kind ? ' ' + kind : ''); msg.textContent = text || ''; if (kind === 'err' && text) msg.insertAdjacentHTML('afterbegin', WARN);
       field.classList.toggle('bad', kind === 'err'); if (kind === 'err') inp.setAttribute('aria-invalid', 'true'); else inp.removeAttribute('aria-invalid'); }
     function setLeft(n) { if (typeof n !== 'number' || isNaN(n)) return; left = Math.max(0, Math.min(3, Math.floor(n)));
@@ -109,16 +102,15 @@ const HC_JS = String.raw`/* Home challenge form (cal-product-challenge-place-v1)
       leftP.hidden = false; root.classList.toggle('is-zero', !left); inp.disabled = !left; go.disabled = !left || busy; }
     function idle() { busy = false; inp.readOnly = false; go.textContent = 'Challenge'; go.disabled = left === 0; f.removeAttribute('aria-busy'); }
     function show(login, j, user) {
-      var n = +j.night || n0, late = !!n0 && n !== n0 && day(n) === 'tomorrow';
-      share = String(j.share); shareWhen = at(n);
-      $('.hc-made-h').textContent = '@' + login + ' is in ' + battle(n) + '.';
-      $('.hc-made-p').textContent = (late ? "Tonight's battle locked at 19:45 PT, so this counts for tomorrow night. " : '') + 'Only your missiles can hit that city. Send the link so they can claim it and fire back.';
+      share = String(j.share);
+      $('.hc-made-h').textContent = 'Your link for @' + login + ' is ready.';
+      $('.hc-made-p').textContent = 'Send them the link. If they claim their city within 7 days, you two fight in the next battle. Until then nobody can hit it.';
       linkIn.value = share.replace(/^https?:\/\//, '');
-      $('[data-hc-x]').href = 'https://twitter.com/intent/tweet?text=' + encodeURIComponent('I challenged ' + login + "'s GitHub city. Battle is " + shareWhen + '.') + '&url=' + encodeURIComponent(share);
+      $('[data-hc-x]').href = 'https://twitter.com/intent/tweet?text=' + encodeURIComponent('I challenged ' + login + "'s GitHub city on Caldera. The battle starts when they claim it.") + '&url=' + encodeURIComponent(share);
       $('[data-hc-see]').href = j.url;
       img.onerror = function () { img.hidden = true; }; img.alt = 'The card people see when you share the link'; img.src = j.card || (j.url + '/card.png'); img.hidden = false;
       if (navigator.share) shareB.hidden = false;
-      copyB.textContent = 'Copy link'; inp.value = ''; say(''); setLeft(j.left); made.hidden = false; hint();
+      copyB.textContent = 'Copy link'; inp.value = ''; say(''); setLeft(j.left); made.hidden = false;
       if (user) { try { copyB.focus({ preventScroll: true }); made.scrollIntoView({ block: 'nearest' }); } catch (x) { copyB.focus(); } }
     }
     f.addEventListener('submit', function (e) {
@@ -134,24 +126,22 @@ const HC_JS = String.raw`/* Home challenge form (cal-product-challenge-place-v1)
         .catch(function () { idle(); say(FAIL, 'err'); });
     });
     inp.addEventListener('input', function () { if (msg.classList.contains('err')) say(''); });
-    inp.addEventListener('focus', hint);
     made.addEventListener('click', function (e) {
       var t = e.target.closest ? e.target.closest('[data-hc-copy],[data-hc-share]') : null; if (!t || !share) return;
-      if (t === shareB && navigator.share) { navigator.share({ text: 'I challenged your GitHub city on Caldera. Battle is ' + shareWhen + '. Claim it and fire back:', url: share }).catch(function () {}); return; }
+      if (t === shareB && navigator.share) { navigator.share({ text: 'I challenged your GitHub city on Caldera. Claim it within 7 days and we battle:', url: share }).catch(function () {}); return; }
       var ok = function () { copyB.textContent = 'Copied'; say('Link copied.', 'sr'); setTimeout(function () { copyB.textContent = 'Copy link'; }, 1600); };
       var old = function () { try { linkIn.focus(); linkIn.select(); document.execCommand('copy'); } catch (x) {} ok(); };
       if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(share).then(ok, old); else old();
     });
     // challenge_button_seen, place home: once, when the button is 60% on screen (the same signal as /gh)
     var sent = false, seen = function () { if (sent) return; sent = true; try { fetch('/v1/challenges/seen', { method: 'POST', credentials: 'same-origin', keepalive: true, headers: { 'content-type': 'application/json' }, body: '{"place":"home"}' }).catch(function () {}); } catch (e) {} };
-    root.hidden = false; hint(); setLeft(left);
+    root.hidden = false; setLeft(left);
     if ('IntersectionObserver' in window) { var io = new IntersectionObserver(function (es) { for (var i = 0; i < es.length; i++) if (es[i].isIntersecting) { seen(); io.disconnect(); return; } }, { threshold: 0.6 }); io.observe(go); } else seen();
   }
-  var roots = document.querySelectorAll('.hc[data-n0]'); for (var i = 0; i < roots.length; i++) init(roots[i]);
+  var roots = document.querySelectorAll('.hc[data-left]'); for (var i = 0; i < roots.length; i++) init(roots[i]);
 })();`;
 
-/** left = challenges this member may still send today. The script turns the night numbers into "tonight" or "tomorrow night". */
-export function homeChallenge(left: number, now = Date.now()): string {
-  const n0 = lastNight(now) + 1, v: Record<string, number> = { n0, at0: battleAt(n0), lock0: lockAt(n0), left };
-  return `<style>${HC_CSS}</style>${HC_HTML.replace(/\{\{(\w+)\}\}/g, (_, k) => String(v[k]))}<script>${HC_JS}</script>`;
+/** left = challenges this member may still send today */
+export function homeChallenge(left: number): string {
+  return `<style>${HC_CSS}</style>${HC_HTML.replace("{{left}}", String(left))}<script>${HC_JS}</script>`;
 }

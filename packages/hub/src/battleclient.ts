@@ -759,11 +759,11 @@ export function battleClient() {
   var BNAME = { sparkler: 'Sparkler', thunderbolt: 'Thunderbolt', inferno: 'Inferno', nova: 'Nova' };
   function bIcon(k) { return '<i class="b-bi" data-k="' + esc(k) + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (BICON[k] || '') + '</svg></i>'; }
   var cart = [], armSkew = 0, armT = 0, armBusy = false, armOk = '', armErr = '', armTzSent = false;
-  // the target picker (frontier-design D): a button per bomb row, an inline list of battle cities, and a GitHub lookup that can add an unclaimed land
+  // the target picker (frontier-design D): a button per bomb row, an inline list of battle cities, and a GitHub lookup. Members only: a person who did not join can't be hit (cal-product-no-hit-nonmembers-v1)
   var armShow = true; try { armShow = localStorage.getItem('caldera.armory.showName') !== '0'; } catch (e) {}
   /* Show my name (frontier-design K6): one switch for the order, only when a bomb aims at a member; the target gets a gift email */
   function armWho() {
-    var hs = []; cart.forEach(function (r) { if (r.target && !isLand(r.target)) { var h = '@' + String(r.target).replace(/^@/, ''); if (hs.indexOf(h) < 0) hs.push(h); } });
+    var hs = []; cart.forEach(function (r) { if (r.target) { var h = '@' + String(r.target).replace(/^@/, ''); if (hs.indexOf(h) < 0) hs.push(h); } });
     if (!hs.length) return '';
     var d = hs.length === 1 ? esc(hs[0]) + ' gets an email about this bomb.' : hs.length === 2 ? esc(hs[0]) + ' and ' + esc(hs[1]) + ' each get an email about their bomb.' : hs.length + ' members each get an email about their bomb.';
     return '<div class="b-arm-who"><button type="button" class="b-sw b-arm-sw" id="b-arm-sw" role="switch" aria-checked="' + armShow + '" aria-labelledby="b-arm-who-l" aria-describedby="b-arm-who-d"></button>'
@@ -771,10 +771,9 @@ export function battleClient() {
   }
   function armSay() { return armShow ? '' : 'It says the bomb is from "Someone".'; }
   var pick = -1, pq = '', pAct = 0, gl = null, glT = 0, glX = null, armAim = '', GHL = /^(?!.*--)[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
-  function isLand(h) { return !!(h && me && me.armory && (me.armory.lands || []).indexOf(h) >= 0); }
   function pOpts() {
     var A2 = me.armory, q = pq.toLowerCase(), by = function (a, b) { return a.toLowerCase() < b.toLowerCase() ? -1 : 1; };
-    var all = A2.targets.slice().sort(by).map(function (h) { return { h: h, t: 'member' }; }).concat((A2.lands || []).slice().sort(by).map(function (h) { return { h: h, t: 'unclaimed' }; }));
+    var all = A2.targets.slice().sort(by).map(function (h) { return { h: h, t: 'member' }; });
     if (!q) return [{ h: '', t: 'any city in the battle' }].concat(all);
     var a = [], b = []; all.forEach(function (o) { var s = o.h.replace(/^@/, '').toLowerCase(), i = s.indexOf(q); if (i === 0) a.push(o); else if (i > 0) b.push(o); });
     return a.concat(b);
@@ -783,19 +782,14 @@ export function battleClient() {
     if (!gl) return '';
     var L = '@' + gl.login, j = gl.j || {}, st = gl.st, T = '', D = '', M = '', B = '', k = 'bad';
     if (st === 'wait') { k = 'wait'; T = 'Checking GitHub for ' + esc(L); D = 'This takes a second.'; }
-    else if (st === 'new' && j.left === 0) { k = 'limit'; T = 'You added 20 GitHubs today'; D = 'That is the daily limit. You can add more after midnight Pacific. You can still target any land on the map.'; }
-    else if (st === 'new') { k = 'new'; T = esc(L) + ' <small>on GitHub</small>'; D = esc(j.name || gl.login) + ' &middot; ' + (j.repos || 0) + ' public repo' + (j.repos === 1 ? '' : 's');
-      M = j.famous ? 'Not on Caldera yet. Adding puts an unclaimed land on the frontier, built from public GitHub data. Caldera does not contact them.' : 'Not on Caldera yet. Only well-known GitHubs and members\' friends go on the map. If ' + esc(L) + ' is your friend, add them: when they claim the land, you two become friends. Caldera does not contact them.';
-      B = '<button type="button" class="b-gh-go" data-gh="add">' + (j.famous ? 'Add to the map and target' : 'Add as my friend and target') + '</button>'; }
-    else if (st === 'land') { k = 'new'; T = esc(L) + ' <small>unclaimed land</small>'; D = 'Added by ' + esc(j.by || 'Caldera') + ' &middot; ' + (j.repos || 0) + ' public repo' + (j.repos === 1 ? '' : 's'); B = '<button type="button" class="b-gh-go" data-gh="aim">Target ' + esc(L) + '</button>'; }
-    else if (st === 'limit') { k = 'limit'; T = 'You added 20 GitHubs today'; D = 'That is the daily limit. You can add more after midnight Pacific. You can still target any land on the map.'; }
+    else if (st === 'new' || st === 'land' || st === 'limit') { k = 'new'; T = esc(L) + ' is not on Caldera'; D = 'Their city can\'t be hit.'; M = 'Challenge them: the battle starts if they claim it.'; B = '<a class="b-gh-go" href="/gh/' + encodeURIComponent(gl.login) + '">Challenge ' + esc(L) + '</a>'; }
     else if (st === 'missing') { T = 'No GitHub user named ' + esc(L); D = 'Check the spelling. Use the username from github.com/username.'; }
-    else if (st === 'removed') { T = esc(L) + ' can\'t be added'; D = 'This person asked not to be on Caldera. Pick another target.'; }
-    else if (st === 'nocode') { T = esc(L) + ' has no public code yet'; D = 'There is no city to draw, so it can\'t be a land.'; }
-    else if (st === 'org') { T = esc(L) + ' is an organization'; D = 'Only a person\'s GitHub can be a land. Type a person\'s username.'; }
+    else if (st === 'removed') { T = esc(L) + ' can\'t be a target'; D = 'This person asked not to be on Caldera. Pick another target.'; }
+    else if (st === 'nocode') { T = esc(L) + ' has no public code yet'; D = 'There is no city to hit. Pick another target.'; }
+    else if (st === 'org') { T = esc(L) + ' is an organization'; D = 'Only members\' cities can be hit. Pick another target.'; }
     else if (st === 'member') { T = esc('@' + (j.handle || gl.login)) + ' is on Caldera'; D = 'Their city is not in the next battle. Pick another target.'; }
     else if (st === 'busy') { k = 'limit'; T = 'Too many lookups'; D = 'Try again in an hour. You can still target any city in the list.'; }
-    else { T = 'Could not reach GitHub'; D = 'Nothing was added.'; B = '<button type="button" class="b-gh-go ghost" data-gh="retry">Try again</button>'; }
+    else { T = 'Could not reach GitHub'; D = 'Nothing changed.'; B = '<button type="button" class="b-gh-go ghost" data-gh="retry">Try again</button>'; }
     return '<div class="b-gh" data-st="' + k + '" role="' + (k === 'bad' || k === 'limit' ? 'alert' : 'status') + '"><span class="b-gh-av" aria-hidden="true">' + (k === 'wait' ? '<span class="b-spin"></span>' : esc(gl.login.charAt(0).toUpperCase())) + '</span>'
       + '<span class="b-gh-n">' + T + '</span><span class="b-gh-d">' + D + '</span>' + (M ? '<p class="b-gh-m">' + M + '</p>' : '') + B + '</div>';
   }
@@ -819,15 +813,6 @@ export function battleClient() {
       .then(function (x) { if (pq.toLowerCase() !== q.toLowerCase()) return; gl = { st: x.j.st || 'github', login: x.j.login || q, j: x.j }; pPaint(); })
       .catch(function (e) { if (e && e.name === 'AbortError') return; if (pq.toLowerCase() === q.toLowerCase()) { gl = { st: 'github', login: q }; pPaint(); } });
   }
-  function pAdd(i) {
-    var login = gl && gl.login; if (!login) return; var bt = panel.querySelector('[data-gh="add"]'); if (bt) { bt.disabled = true; bt.setAttribute('aria-busy', 'true'); }
-    fetch('/v1/frontier/add', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ login: login, friend: !(gl && gl.j && gl.j.famous) }) })
-      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { status: r.status, j: j }; }); })
-      .then(function (x) {
-        if (x.status === 200 && x.j.login) { var h = '@' + x.j.login; if (x.j.land && window.CALDERA_FRONTIER_ADD) try { window.CALDERA_FRONTIER_ADD(x.j.land.district, x.j.land.meta, false); } catch (e2) {} if (!isLand(h)) (me.armory.lands = me.armory.lands || []).push(h); armOk = h + ' is on the frontier. Caldera does not contact them.'; pSet(i, h); return; }
-        gl = { st: x.status === 429 ? 'limit' : x.j.st || 'github', login: login, j: x.j }; pPaint();
-      }).catch(function () { gl = { st: 'github', login: login }; pPaint(); });
-  }
   function pPaint() {   // the list and the lookup card only: the input keeps its caret
     var d = armEl(), r = d && d.querySelector('.b-tp-r'), inp = d && d.querySelector('.b-tp-in input'); if (!r) return;
     r.innerHTML = pList(pick + 1); if (inp) inp.setAttribute('aria-activedescendant', 'b-tp-o-' + (pick + 1) + '-' + pAct); pWireList();
@@ -835,7 +820,7 @@ export function battleClient() {
   function pWireList() {
     var d = armEl(); if (!d || pick < 0) return; var i = pick;
     Array.prototype.slice.call(d.querySelectorAll('.b-tp-l li')).forEach(function (li) { li.onclick = function () { pSet(i, li.getAttribute('data-h')); }; });
-    var g = d.querySelector('.b-gh-go'); if (g) g.onclick = function () { var a = g.getAttribute('data-gh'); if (a === 'add') pAdd(i); else if (a === 'aim') { var h = '@' + gl.login; if (!isLand(h)) (me.armory.lands = me.armory.lands || []).push(h); pSet(i, h); } else pLook(gl.login); };
+    var g = d.querySelector('.b-gh-go'); if (g && g.getAttribute('data-gh') === 'retry') g.onclick = function () { pLook(gl.login); };
   }
   function pWire() {
     var d = armEl(); if (!d || pick < 0) return; var i = pick, inp = d.querySelector('.b-tp-in input'); if (!inp) return;
@@ -848,15 +833,15 @@ export function battleClient() {
     inp.onkeydown = function (ev) {
       var o = pOpts();
       if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); if (!o.length) return; pAct = (pAct + (ev.key === 'ArrowDown' ? 1 : o.length - 1)) % o.length; pPaint(); var a = d.querySelector('#b-tp-o-' + (i + 1) + '-' + pAct); if (a && a.scrollIntoView) a.scrollIntoView({ block: 'nearest' }); }
-      else if (ev.key === 'Enter') { ev.preventDefault(); if (o.length) pSet(i, o[pAct].h); else if (gl && gl.st === 'new' && gl.j && gl.j.left !== 0) pAdd(i); else if (gl && gl.st === 'land') { var h = '@' + gl.login; if (!isLand(h)) (me.armory.lands = me.armory.lands || []).push(h); pSet(i, h); } }
+      else if (ev.key === 'Enter') { ev.preventDefault(); if (o.length) pSet(i, o[pAct].h); }
       else if (ev.key === 'Escape') { ev.preventDefault(); pClose(i); }
     };
     pWireList();
   }
-  // "Target in the Armory" on an unclaimed land's card (cityfrontier.ts): open the Armory and aim a bomb there
+  // a tap on a member's city on the map: open the Armory and aim a bomb there
   window.CALDERA_ARMORY_TARGET = function (h) {
     if (!me || !me.armory) return false; if (h === null) return true;
-    if (!isLand(h) && me.armory.targets.indexOf(h) < 0) return false;   // a city not in tonight's battle can't be aimed at (Mike 11-22)
+    if (me.armory.targets.indexOf(h) < 0) return false;   // a city not in tonight's battle can't be aimed at (Mike 11-22), nor a person who did not join
     var r = cart.filter(function (x) { return !x.target; })[0];
     if (r) { r.target = h; armOk = 'Bomb ' + (cart.indexOf(r) + 1) + ' now aims at ' + h + '.'; armRender('#b-ar-t-' + (cart.indexOf(r) + 1)); }
     else { armAim = h; armOk = 'Pick a bomb. It aims at ' + h + '.'; armRender('.b-bc:not([disabled])'); }
@@ -905,7 +890,7 @@ export function battleClient() {
       var n = i + 1, tl = r.target || 'Random rival';
       return '<li class="b-ar' + (r.err ? ' bad' : '') + '" data-k="' + esc(r.k) + '" data-i="' + i + '">' + bIcon(r.k)
         + '<label class="b-ar-w"><span class="sr">Word for bomb ' + n + ', ' + esc(BNAME[r.k] || r.k) + '</span><input id="b-ar-w-' + n + '" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="' + A2.wordMax + '" placeholder="Your word" aria-describedby="b-ar-e-' + n + '" value="' + esc(r.word) + '"' + (r.err ? ' aria-invalid="true"' : '') + '><span class="b-ar-cnt" aria-hidden="true">' + Array.from(r.word).length + '/' + A2.wordMax + '</span></label>'
-        + '<button type="button" class="b-ar-tb" id="b-ar-t-' + n + '" aria-haspopup="listbox" aria-expanded="' + (pick === i) + '" aria-label="Target for bomb ' + n + ': ' + esc(tl) + (isLand(r.target) ? ', unclaimed land' : '') + '">' + (r.target ? avHtml(r.target) : '') + '<span>' + esc(tl) + '</span>' + (isLand(r.target) ? '<i class="b-un">Unclaimed</i>' : '') + '</button>'
+        + '<button type="button" class="b-ar-tb" id="b-ar-t-' + n + '" aria-haspopup="listbox" aria-expanded="' + (pick === i) + '" aria-label="Target for bomb ' + n + ': ' + esc(tl) + '">' + (r.target ? avHtml(r.target) : '') + '<span>' + esc(tl) + '</span>' + '</button>'
         + '<button type="button" class="b-ar-x" aria-label="Remove bomb ' + n + '">&times;</button><p class="b-ar-e" id="b-ar-e-' + n + '" role="alert"' + (r.err ? '' : ' hidden') + '>' + esc(r.err || '') + '</p>' + (pick === i ? pHtml(n) : '') + '</li>';
     }).join('');
     var bl = armBuyLabel();
@@ -1005,8 +990,8 @@ export function battleClient() {
   var ORDN = { atk: 'All-in attack', bal: 'Balanced', tur: 'Turtle' }, AVC = ['#6D4AE8', '#138A6A', '#B5650A', '#2F6FD0', '#B2394B', '#5A6478'];
   var tnErr = '', tnBusy = false, armOpen = false, tnFocus = '';
   /** the Tonight state: run (the battle is on), lk (defenses locked) */
-  // challenge links (order cal-product-challenge-link-v1): challenge a GitHub user who is not on Caldera; their preview city is your target tonight
-  function chForm() { return '<form class="b-ch" data-chform novalidate><label for="b-ch-in"><b>Challenge a GitHub user</b> <span>Their public GitHub city joins your next battle as your target. Send them the link so they can claim it and defend.</span></label>'
+  // challenge links (order cal-product-challenge-link-v1): challenge a GitHub user who is not on Caldera; the challenge waits for the claim, then the two cities fight once
+  function chForm() { return '<form class="b-ch" data-chform novalidate><label for="b-ch-in"><b>Challenge a GitHub user</b> <span>Send them the link. If they claim their city within 7 days, you two fight in the next battle. Until then nobody can hit it.</span></label>'
     + '<span class="b-ch-row"><input id="b-ch-in" name="login" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="39" placeholder="GitHub username" pattern="[A-Za-z0-9-]{1,39}"><button type="submit" class="b-aim"><i>Challenge</i></button></span><output class="b-ch-out" aria-live="polite"></output></form>'; }
   document.addEventListener('submit', function (e) {
     var f = e.target && e.target.closest ? e.target.closest('[data-chform]') : null; if (!f) return; e.preventDefault();
@@ -1017,7 +1002,7 @@ export function battleClient() {
       .then(function (r) { return r.json().catch(function () { return {}; }); })
       .then(function (j) { btn.disabled = false;
         if (!j || !j.ok) { out.textContent = (j && j.error) || 'That did not work. Try again.'; return; }
-        out.innerHTML = '<b>@' + esc(v) + ' is in ' + esc(j.when || 'tonight') + '\'s battle.</b> Only your missiles can hit that city. Send the link so they can claim it and fire back. <a href="' + esc(j.url) + '">See the page</a> <button type="button" class="b-ch-cp" data-ch-copy="' + esc(j.share) + '">Copy link</button>'; inp.value = ''; })
+        out.innerHTML = '<b>Your link for @' + esc(v) + ' is ready.</b> Send it. If they claim their city within 7 days, you two fight in the next battle. Until then nobody can hit it. <a href="' + esc(j.url) + '">See the page</a> <button type="button" class="b-ch-cp" data-ch-copy="' + esc(j.share) + '">Copy link</button>'; inp.value = ''; })
       .catch(function () { btn.disabled = false; out.textContent = 'That did not work. Try again.'; });
   });
   document.addEventListener('click', function (e) { var b = e.target && e.target.closest ? e.target.closest('[data-ch-copy]') : null; if (!b) return;
@@ -1531,7 +1516,6 @@ html.w-replay .b-chip{display:none}   /* the replay bar says the same (strike, c
 @media (max-width:599px){html.w-battle .c-heli{display:none!important}}   /* look-check 12-16: the replay button covered the viewers pill on phones */
 .w-battle-only{display:none}html.w-battle .w-battle-only{display:revert}html.w-battle .w-now-only,html.w-battle .w-grow-only{display:none}
 @media (max-width:600px){.b-chip{top:52px;bottom:auto;left:12px}.c-stage.c-full .b-play{bottom:calc(10px + env(safe-area-inset-bottom,0px))}.c-stage.c-full .b-chip{top:calc(52px + env(safe-area-inset-top,0px))}}   /* BATTLE.md U2: on small panes the chip sits under the World | Battle switch; the bottom edge is for Replay */
-.b-un{flex:none;font:600 10px/1 var(--font-mono,'IBM Plex Mono',monospace);letter-spacing:.06em;text-transform:uppercase;padding:3px 5px;border-radius:4px;border:1px dashed rgba(201,210,230,.55);color:#C9D2E6}
 .b-tp{grid-area:p;display:grid;gap:8px;margin:2px 0 4px;padding:8px;border-radius:10px;border:1px solid rgba(61,242,255,.28);background:#12141D;min-width:0}
 .b-tp-in{position:relative}
 .b-tp-in>span{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:#9A9AA5;font:600 13px/1 var(--font-mono,'IBM Plex Mono',monospace);pointer-events:none}
@@ -1555,6 +1539,7 @@ html.w-replay .b-chip{display:none}   /* the replay bar says the same (strike, c
 .b-gh-d{min-width:0}
 .b-gh-m{grid-column:1/-1;margin:4px 0 0}
 .b-board li .b-gh-go,.b-gh-go{grid-column:1/-1;justify-self:start;margin-top:6px;font:600 13px/1 var(--font-sans,'IBM Plex Sans',sans-serif);background:#8B6CF6;color:#fff;border:0;border-radius:999px;padding:0 14px;min-height:36px;cursor:pointer}
+a.b-gh-go{display:inline-flex;align-items:center;text-decoration:none}
 .b-board li .b-gh-go:hover,.b-gh-go:hover{background:#7A5BEA}.b-gh-go:focus-visible{outline:2px solid #3DF2FF;outline-offset:2px}
 .b-board li .b-gh-go.ghost,.b-gh-go.ghost{background:transparent;border:1px solid rgba(255,255,255,.25);color:#E8EEF8}
 .b-spin{width:16px;height:16px;border:2px solid rgba(255,255,255,.2);border-top-color:#3DF2FF;border-radius:50%;animation:b-spin .8s linear infinite}

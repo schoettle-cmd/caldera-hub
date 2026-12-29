@@ -30,7 +30,7 @@ import { AB, abPlace, agentBattleStore, agentBattlesOn, agentNote, agentHowTo, t
 import { doorStore, invitesLive, plainFighter } from "./agentdoor";
 import { doorHub } from "./agentdoorhub";
 import { battleAiStore, aiMovesOf, aiPower, readBack, BAI, type AiMove } from "./battleai";
-import { shotsFor, countOf, costOf } from "./battle";
+import { shotsFor, countOf, costOf, isUnclaimed } from "./battle";
 
 type Q = (sql: string) => { run: (...a: any[]) => any; get: (...a: any[]) => any; all: (...a: any[]) => any[] };
 export interface BattleMail { to: string; subject: string; html: string; text: string; headers?: Record<string, string>; src?: string; kind?: string; learnProgram?: string; /** the member: adds the per-send click token (email.ts mail_tokens) */ clickOwner?: string }
@@ -41,10 +41,10 @@ export interface BattleHubCtx {
     /** owner: count by member (agents call from curl, which the visitor count drops as a bot) */ track: (req: http.IncomingMessage, step: string, detail: string, owner?: string) => void; page: (v: AgentPageView) => string; card: (v: AgentPageView) => Promise<Buffer>;
     /** the agent door (agentdoorhub.ts) */ newId?: () => string; gift?: (id: string, key: string) => boolean; msgBlocked?: (blocker: string, blocked: string) => boolean;
     /** the handle of any member who is not moderated, listed or not */ ownHandle?: (id: string) => string | null };
-  /** challenge links (challenge.ts forNight): challenger -> preview-city targets, and duel aims; mark = count joins */
   /** challenge links on (CHALLENGE_LIVE) for this member: the battle screen shows the challenge form */
   challengeOn?: (id: string) => boolean;
-  challenges?: (night: number, fighting: Set<string>, mark: boolean) => { challenges: Map<string, Fighter[]>; duels: [string, string][] };
+  /** challenge links (challenge.ts forNight): duel aims for challenged people who claimed their city; mark = store claims, count joins */
+  challenges?: (night: number, fighting: Set<string>, mark: boolean) => { duels: [string, string][] };
   growth: { sim: () => { sims: Map<string, SimOut>; events: GEvent[]; ai: Map<string, Map<string, number>> }; onTick: (fn: () => void | Promise<void>) => void;
     /** the farm recount reads the event log and AI map directly */ store?: { events: (since?: number) => GEvent[]; ai: () => Map<string, Map<string, number>> } };
   members: () => GrowthMember[];
@@ -60,7 +60,7 @@ export interface BattleHubCtx {
   /** the one-click unsubscribe-from-all link for a member */ unsubAll?: (profileId: string) => string | null;
   /** CALDERA_ARMORY_EMAIL=1: the once-a-day "Armory open" email may go out (off until Mike approves sending) */ armoryEmailOn?: () => boolean;
   /** the member's last signed-in day, "YYYY-MM-DD" Los Angeles (null: none on record); absent = no stop rule for the Armory email */ lastSeen?: (profileId: string) => string | null | undefined;
-  /** Frontier lands (frontier.ts) on the map now: Armory bombs can aim at them */ lands?: () => { login: string; repos: any[] }[];
+  /** Frontier lands (frontier.ts) on the map now. Never a target: the Armory names them only to refuse them */ lands?: () => { login: string }[];
   /** the feed post id written for a sysposts key ("battle:<day>"), for the gift email's summary link */ sysPosted?: (key: string) => string | null;
   /** SVG -> PNG (cards.ts toPng), for the bomb images in the gift email */ png?: (svg: string, width: number) => Promise<Buffer>;
   /** a member's public avatar path on the hub ("/@h/avatar.png"), or null: the battle deck shows it next to their name (Mike 11-20) */ avatar?: (profileId: string) => string | null;
@@ -127,12 +127,8 @@ export function battleHub(c: BattleHubCtx) {
     return { sims, events, ai, ms, byId, evBy, reverted, handle, pts };
   }
   type Ctx = ReturnType<typeof ctxFor>;
-  /** Frontier lands as targets only: no arsenal, no shield, never idle; damage is for show (frontier-design F8) */
-  function landsNow(): Fighter[] {
-    let L: { login: string; repos: any[] }[] = []; try { L = c.lands ? c.lands() : []; } catch (e: any) { console.error("[battle] lands", e?.message); }
-    return L.map(l => { const tw = towersOf(l.repos || []);
-      return { id: "uc:" + l.login, h: l.login, ars: { shots: [], usd: 0, ammo: 0, n: 0, cepX: 1, reach: 0 } as any, sh: 0, beg: false, lots: "", towers: tw.length, tw, side: 0, out7: 0, heads: 1, idle: null } as Fighter; });
-  }
+  /** names of the Frontier lands on the map: a bomb word can't name one, and a bomb can't aim at one */
+  function landNames(): string[] { try { return c.lands ? c.lands().map(l => l.login) : []; } catch (e: any) { console.error("[battle] lands", e?.message); return []; } }
   function snapOf(sim: SimOut, day: number) { return sim.snaps.get(day) || sim.snaps.get(day - 1) || { side: sim.side, lots: sim.lots, streak: sim.streak, tier: sim.tier, idle: sim.idle, bank: sim.bank }; }
   /** caldera_battle_ai_v1: the member's moves from real agent work in one work day (switch on only; team rows only in practice) */
   function aiFor(x: Ctx, id: string, day: number, practice = false): AiMove[] {
@@ -175,10 +171,10 @@ export function battleHub(c: BattleHubCtx) {
     const prev = S.shots(night - 1), lastPairs = new Set(prev.filter(s => s.f > 0).map(s => s.a + ">" + s.d));
     const week = new Map<string, number>(); for (const s of S.shots(night - 6, night - 1)) if (s.f > 0) week.set(s.d, (week.get(s.d) || 0) + dmgAll(s));
     const bombs = A.live(night).filter(b => b.state === "paid").map(b => ({ id: b.id, a: b.p, w: bombOf(b.kind)!.w, k: b.kind, word: b.word, target: b.target }));
-    // challenge links (challenge.ts): each challenger's unclaimed preview cities, and duels for cities claimed before the lock
+    // challenge links (challenge.ts): one duel for a city claimed within 7 days, on the first night that locks after the claim
     const ch = c.challenges?.(night, new Set(fighters.map(f => f.id)), !o.dry);
     const aims = ch?.duels.length ? withDuels(S.aims(night), ch.duels) : S.aims(night);
-    const r = resolveNight({ night, fighters, lastPairs, week, aims, strikes, open: openDamage(x, T, on), bombs, lands: landsNow(), challenges: ch?.challenges });
+    const r = resolveNight({ night, fighters, lastPairs, week, aims, strikes, open: openDamage(x, T, on), bombs });
     // orders and placement stay hidden until the replay: the night's meta keeps them (o: order, pl: guarded tower, sb: strike back)
     const meta = { night: dayKey(night), at: T, raiders: r.raiders, fighters: fighters.map(f => ({ id: f.id, h: f.h, ammo: f.ars.ammo, usd: f.ars.usd, n: f.ars.n, tech: f.ars.tech, guide: f.ars.guide, shots: f.ars.shots.length, best: f.ars.best, sh: f.sh, beg: f.beg ? 1 : 0, c: f.ars.c, pr: f.ars.pr, rel: f.ars.rel, ai: f.ars.aiX, st: f.ars.streakX,
       ...(f.order && f.order !== "bal" ? { o: f.order, fired: firedOf(f.ars, f.order).length } : {}), ...(f.place != null && f.place >= 0 ? { pl: f.place } : {}), ...(strikes.has(f.id) ? { sb: 1 } : {}) })) };
@@ -215,7 +211,7 @@ export function battleHub(c: BattleHubCtx) {
       const prev = S.shots(night - 1), lastPairs = new Set(prev.filter(s => s.f > 0).map(s => s.a + ">" + s.d));
       const week = new Map<string, number>(); for (const s of S.shots(night - 6, night - 1)) if (s.f > 0) week.set(s.d, (week.get(s.d) || 0) + dmgAll(s));
       const bombs = A.live(night).map(b => ({ id: b.id, a: b.p, w: bombOf(b.kind)!.w, k: b.kind, word: b.word, target: b.target }));
-      const inp = { night, lastPairs, week, aims: S.aims(night), strikes: new Map<string, string>(), open: openDamage(x, T, on), bombs, lands: landsNow() };
+      const inp = { night, lastPairs, week, aims: S.aims(night), strikes: new Map<string, string>(), open: openDamage(x, T, on), bombs };
       for (const f of base) for (const o of ["atk", "bal", "tur"] as Order[]) {
         const r = resolveNight({ ...inp, fighters: base.map(g => g.id === f.id ? { ...g, order: o } : g) });
         let v = 0; for (const s2 of r.shots) { if (s2.a === f.id) { v += usdOf(s2); if (o === "bal") fires.add(f.id); } if (s2.d === f.id) v -= usdOf(s2); }
@@ -233,7 +229,7 @@ export function battleHub(c: BattleHubCtx) {
   /** on each growth tick: resolve the night once its time has passed (a hub that was down more than 20 hours skips it: no
    *  retroactive damage), then the report email when it's on and past 9am Pacific */
   async function tick() {
-    const n = lastNight(now());
+    const n = lastNight(now()); landBombsBack();
     if (!S.hasNight(n) && now() - battleAt(n) < 20 * 3600_000) { try { resolve(n); } catch (e: any) { console.error("[battle] resolve", e?.message); } }
     // bombs of a night that will never run (the hub was down, or it is long past) get their credits back
     try { for (const b of A.stale(S.hasNight(n) || now() - battleAt(n) >= 20 * 3600_000 ? n : n - 1)) A.refund(b.id, "the night did not run", now()); } catch (e: any) { console.error("[armory] refund", e?.message); }
@@ -584,7 +580,7 @@ export function battleHub(c: BattleHubCtx) {
     return { opensAt: w.open, locksAt: w.lock, startAt: battleAt(w.night), state: w.state, now: now(), night: w.night, balance: A.balance(id), cap: ARMORY.perNight, wordMax: ARMORY.wordMax,
       kinds: ARMORY.types.map(t => ({ k: t.k, name: t.name, cost: t.cost, line: t.line })),
       bought: A.of(w.night, id).filter(b => b.state !== "refunded").map(b => ({ id: b.id, k: b.kind, word: b.word, target: b.target ? x.handle(b.target) : null })),
-      targets, lands: landsNow().filter(l => (l.towers || 0) > 0).map(l => "@" + l.h).sort((a, b) => a.localeCompare(b, "en", { sensitivity: "base" })),
+      targets,
       reward: A.rewarded(id, n), tz: pr.tz, alerts: { open: pr.open, remind: pr.remind } };
   }
   /** recap rows (armory-design C1): custom bombs that hit you last night, and how yours did */
@@ -985,16 +981,18 @@ var body={};body[b.dataset.k==='armory-open'?'armoryOpen':'armoryRemind']=on;fet
     const done = (status: number, body: any) => { if (key) idem.set(key, { at, v: { status, body } }); c.json(res, status, body); return true as const; };
     const x = ctxFor(), on = warSet(Infinity, x); if (!on.has(id)) return done(409, { error: "Join the battles first." });
     const list = Array.isArray(b.bombs) ? b.bombs.slice(0, ARMORY.perNight + 1) : []; if (!list.length) return done(400, { error: "Add a bomb to start." });
-    const lands = landsNow(), handles = [...x.ms.map(m => m.handle), ...lands.map(l => l.h)], byH = new Map(x.ms.map(m => [m.handle.toLowerCase(), m.id] as [string, string]));
+    const lands = landNames(), handles = [...x.ms.map(m => m.handle), ...lands], byH = new Map(x.ms.map(m => [m.handle.toLowerCase(), m.id] as [string, string]));
     const rows: { i: number; error: string }[] = [], items: { kind: BombKind; word: string; target: string | null; named?: boolean }[] = [];
     list.forEach((it: any, i: number) => {
       const kind = String(it?.k || ""); if (!bombOf(kind)) { rows.push({ i, error: "Pick a bomb." }); return; }
       const w = checkWord(String(it?.word || "").toUpperCase(), handles); if (!w.ok) { rows.push({ i, error: w.why }); return; }
       let target: string | null = null; const th = String(it?.target || "").replace(/^@/, "").toLowerCase();
-      if (th) { const tid = byH.get(th) || lands.find(l => l.h.toLowerCase() === th && (l.towers || 0) > 0)?.id; if (!tid || tid === id || (!tid.startsWith("uc:") && !on.has(tid))) { rows.push({ i, error: "That city isn't in the next battle. Pick another target." }); return; } target = tid; }
-      items.push({ kind: kind as BombKind, word: w.word.toUpperCase(), target, named: !!(b.showName ?? b.show) && !!target && !target.startsWith("uc:") });
+      if (th) { const tid = byH.get(th), land = tid ? null : lands.find(l => l.toLowerCase() === th);
+        if (land) { rows.push({ i, error: `@${land} is not on Caldera, so their city can't be hit. Pick a member.` }); return; }
+        if (!tid || tid === id || !on.has(tid)) { rows.push({ i, error: "That city isn't in the next battle. Pick another target." }); return; } target = tid; }
+      items.push({ kind: kind as BombKind, word: w.word.toUpperCase(), target, named: !!(b.showName ?? b.show) && !!target });
     });
-    if (rows.length) return done(422, { error: "Nothing was charged. Change the marked word and tap Buy again.", rows });
+    if (rows.length) return done(422, { error: "Nothing was charged. Change the marked bomb and tap Buy again.", rows });
     const w = armoryNow(at); if (w.state === "locked") return done(409, { error: "locked" });
     const r = A.buy(id, w.night, items, at);
     if (!r.ok) { const cap = /at most/.test(r.error); return done(cap ? 409 : 402, { error: cap ? `You have ${ARMORY.perNight} bombs for tonight. That is the most per night.` : `Your balance is now ${r.balance} credits. Remove a bomb or pick a smaller one.`, balance: r.balance, cap }); }
@@ -1017,6 +1015,13 @@ var body={};body[b.dataset.k==='armory-open'?'armoryOpen':'armoryRemind']=on;fet
     const t = "uc:" + login.toLowerCase(), w = armoryNow(now());
     for (const b of A.live(w.night)) if (b.state === "paid" && b.target && b.target.toLowerCase() === t) A.refund(b.id, "the land left the map", now());
     cache = null;
+  }
+  /** people who did not join are never a target (cal-product-no-hit-nonmembers-v1): a paid bomb still aimed at a "uc:" city, for
+   *  any night, gives its credits back to its owner; it never moves to another city. Returns how many. */
+  function landBombsBack(): number {
+    let k = 0; try { for (const b of A.stale(Number.MAX_SAFE_INTEGER)) if (b.target && isUnclaimed(b.target) && A.refund(b.id, "that person is not on Caldera", now())) k++; } catch (e: any) { console.error("[armory] land bombs", e?.message); }
+    if (k) { cache = null; console.log(`[armory] ${k} bombs at people who did not join: refunded`); }
+    return k;
   }
   /** a member who just claimed a Frontier land is not put in the battles (frontier-design H5) */
   const leave = (id: string) => { S.setWar(id, false, now()); cache = null; };
@@ -1047,7 +1052,7 @@ var body={};body[b.dataset.k==='armory-open'?'armoryOpen':'armoryRemind']=on;fet
   const seasonStart = () => { const f = season(lastNight(now()) + 1, launch()).from; return f === SWITCH_NIGHT ? (SWITCH_NIGHT - 1) * DAY : f > SWITCH_NIGHT ? lockAt(f - 1) : battleAt(f - 1); };   // work of night f starts at the lock of night f-1 (bdOf)
   /** public agent battle pages for the sitemap: every agent with a night on record, its newest night (page /a/<handle>/<day>) */
   const agentPages = () => ctxFor().ms.map(m => { const n = AGB.nights(m.id).find(x => S.hasNight(x)); return n == null ? null : { id: m.id, handle: m.handle, day: dayKey(n), team: D.isTeam(m.id) }; }).filter(Boolean) as { id: string; handle: string; day: string; team: boolean }[];
-  return { agentPages, seasonStart, standing, orderCheck, route, tick, resolve, restrikeNight, fairRecount, state, worldDyn, home, me, postSummary, sendReports, mailTest, summaryOf, newest, cardFor, og, store: S, armory: A, prefs: PR, armoryAlerts, gift: G, settingsHtml, landGone, leave, track: BT, agentBattles: { store: AGB, recent: agentRecent, on: (id: string) => agentBattlesOn(AGB, id), counts: () => AGB.counts(turnNight().night),
+  return { agentPages, seasonStart, standing, orderCheck, route, tick, resolve, restrikeNight, fairRecount, state, worldDyn, home, me, postSummary, sendReports, mailTest, summaryOf, newest, cardFor, og, store: S, armory: A, prefs: PR, armoryAlerts, gift: G, settingsHtml, landGone, landBombsBack, leave, track: BT, agentBattles: { store: AGB, recent: agentRecent, on: (id: string) => agentBattlesOn(AGB, id), counts: () => AGB.counts(turnNight().night),
     /** the switch on /settings/agents (cal-product-agent-switch-place-v1): null when agent battles are not open for this member */
     view: (id: string) => c.agent && agentBattlesOn(AGB, id) ? { on: AGB.assigned(id), names: c.agent.names(id), howto: agentHowTo(c.hub), ...doorView(id) } : null },
     /** admin battle-ai-stats <practice id | YYYY-MM-DD>: the moves with their source event kind; counts only, members as #1, #2 */

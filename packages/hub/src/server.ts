@@ -2049,7 +2049,7 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
         try { city = JSON.parse(/<script type="application\/json" id="city-data">([\s\S]{1,3000000}?)<\/script>/.exec(fs.readFileSync(path.join(opts.dataDir, "profiles", h, "city.html"), "utf8"))![1]!); } catch { return false; }
         return !!UPS.gift(id, key, workedOn(city, Date.now()) || topRepo(city)); } },
     challengeOn: (id: string) => !!CH?.canCreate(id),
-    challenges: (n, fighting, mark) => CH ? CH.forNight(n, fighting, mark) : { challenges: new Map(), duels: [] },
+    challenges: (n, fighting, mark) => CH ? CH.forNight(n, fighting, mark) : { duels: [] },
     growth: GROWTH, members: growthMembers, memberOf: r => memberOf(r), sameOrigin: r => sameOrigin(r), readBody: r => readBody(r), json: (r, s, b) => json(r, s, b), page: (t, h) => mail.page(t, h),
     emailOf: id => {
       const ok = (e: string | null | undefined) => e && !q("SELECT 1 FROM email_suppress WHERE hash=?").get(mail.hashOf(e)) ? e : null;
@@ -2061,7 +2061,7 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
     // the Armory (armory.ts): bell alerts always; the "Armory open" email only with CALDERA_ARMORY_EMAIL=1 (Mike's rule: no email without his OK)
     alertPost: o => { try { alerts.post(o); } catch (e: any) { console.error("[armory] alert", e?.message); } }, unsubAll: id => mail.unsubUrlOf(id), armoryEmailOn: () => process.env.CALDERA_ARMORY_EMAIL === "1",
     lastSeen: id => { try { return ((q("SELECT MAX(day) d FROM member_days WHERE owner=?").get(id) as any)?.d as string) || null; } catch { return undefined; } },
-    lands: () => FR ? FR.store.live().map(l => ({ login: l.login, repos: l.city })) : [],
+    lands: () => FR ? FR.store.live().map(l => ({ login: l.login })) : [],
     systemPost: (k, t, l) => SYS.systemPost(k, t, l), sysPosted: k => SYS.posted(k)?.post_id || null, png: (svg, w) => toPng(svg, w),
     avatar: id => { const pr = profile(id); const a = pr?.handle ? body(pr).photos?.avatar : null; return a ? `/@${pr.handle}/${String(a).replace(/^\.?\//, "")}` : null; },
     // the battle picture (battlecard.ts): the same public avatar file, read here (no fetch); the TTFs of packages/hub/fonts
@@ -2867,7 +2867,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
               const pc = peopleCard(ppl, { state: (h: string): IaState => fl.h === h && /^(sent|pending|cap|new|err)$/.test(fl.st) ? fl.st as IaState : (() => { const t = byHandle(h); return t && B.introState(me!, t.id) === "sent" ? "pending" : ""; })() }); if (pc) { out = out.replace("<!--home-battle-->", () => pc + "<!--home-battle-->"); FUNNEL.track(req, "suggest_shown", String(ppl.length)); } } } catch (e: any) { console.error("people card", e?.message); } }
           // the challenge form in the stage (homechallenge.ts): while it is on with challenges left, the Orpheus strip and the points promo give way
           let chForm = "", chLeft = 0;
-          if ((pn === "/" || pn === "/index.html") && out.includes("<!--hb2-copy-->")) { try { const me = memberOf(req); if (me && CH?.canCreate(me) && profile(me)?.handle) { chLeft = CH.leftToday(me); chForm = homeChallenge(chLeft, opts.now ? opts.now() : Date.now()); } } catch (e: any) { console.error("home challenge", e?.message); } }
+          if ((pn === "/" || pn === "/index.html") && out.includes("<!--hb2-copy-->")) { try { const me = memberOf(req); if (me && CH?.canCreate(me) && profile(me)?.handle) { chLeft = CH.leftToday(me); chForm = homeChallenge(chLeft); } } catch (e: any) { console.error("home challenge", e?.message); } }
           if (!chLeft && (pn === "/" || pn === "/index.html") && out.includes("<!--home-battle-->") && !out.includes('id="connect-source"') && !out.includes('id="profile-three"')) { try {   // Orpheus strip for developers (homeorpheus.ts)
             const me = memberOf(req), mp = me ? profile(me) : null, day = funnelDay();
             if (mp?.handle && !memberKind(me!) && !ORPH.fleetOf(me!) && Date.now() - Date.parse(mp.created || "") >= DAY) {
@@ -3029,6 +3029,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
   const FR: ReturnType<typeof frontier> | null = process.env.CALDERA_FRONTIER === "0" ? null : frontier({ q, hub: () => opts.publicUrl || "https://caldera.social",
     memberOf: r => memberOf(r), handleOf: id => profile(id)?.handle || null,
     memberByName: login => { const h = memberOfLogin(login) || (byHandle(login.toLowerCase()) ? login.toLowerCase() : null); const pr = h ? byHandle(h) : null; return pr ? { id: pr.id, handle: pr.handle } : null; },
+    memberLogin: login => !!memberOfLogin(login),
     ghAccount: r => { const a = GH.account(r); return a ? { gh_id: Number(a.gh_id), login: String(a.login || ""), profile_id: a.profile_id || null, handle: a.handle || (a.profile_id ? profile(a.profile_id)?.handle || null : null) } : null; },
     ghUser: login => GHP.user(login),
     ghRepos: async login => { const g = await GHP.get(login, null); return g.ok ? g.p.city.districts.flatMap((d: any) => d.repos || []) : null; },
@@ -3045,7 +3046,11 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
     agentOwner: r => { const m = /^Bearer\s+(\S+)$/i.exec(String(r.headers.authorization || "")); if (!m) return null;
       const t = q("SELECT owner FROM agent_tokens WHERE hash=? AND revoked IS NULL").get(crypto.createHash("sha256").update(m[1]!).digest("hex")) as any; return t?.owner || null; },
     handleOf: id => profile(id)?.handle || null, byHandle: h => byHandle(h)?.id || null,
-    memberByLogin: login => { const h = memberOfLogin(login); const pr = h ? byHandle(h) : null; return pr ? { id: pr.id, created: Date.parse(pr.created) || 0 } : null; },
+    memberByLogin: login => { const h = memberOfLogin(login); const pr = h ? byHandle(h) : null; if (!pr) return null;
+      // joined, or added this GitHub if that came later
+      const l = q("SELECT MAX(ts) t FROM gh_links WHERE profile_id=? AND lower(login)=?").get(pr.id, login.toLowerCase()) as any, a = q("SELECT MAX(created) t FROM gh_accounts WHERE profile_id=? AND lower(login)=?").get(pr.id, login.toLowerCase()) as any;
+      return { id: pr.id, created: Math.max(0, ...[pr.created, l?.t, a?.t].map(x => Date.parse(x || "") || 0)) }; },
+    fights: id => !BATTLE?.store.opts().some(o => o.p === id && o.out),
     hidden: login => { const l = FR?.store.get(login); return !!l && (l.state === "hidden" || l.state === "removed") || !!FR?.store.blocked(login); },
     ghRepos: async login => { const g = await GHP.get(login, null); return g.ok ? g.p.city.districts.flatMap((d: any) => d.repos || []) : null; },
     sameOrigin: r => sameOrigin(r), readBody: r => readBody(r), json: (r, s2, b) => json(r, s2, b), tooMany, ipOf,

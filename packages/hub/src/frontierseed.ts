@@ -1,5 +1,5 @@
 /** The Frontier's first lands (Mike 11-17: "about 200 famous GitHubs"): well-known people on GitHub, added by Caldera from
- *  public data only. Nobody on this list is contacted. Organizations, missing accounts and blocked names are skipped. */
+ *  public data only. A person can take their land off the map at any time. Organizations, missing accounts and blocked names are skipped. */
 export const FRONTIER_SEED: string[] = `
 torvalds gaearon yyx990803 sindresorhus tj addyosmani paulirish kentcdodds getify mojombo defunkt pjhyett wycats dhh antirez
 rauchg jeresig mrdoob fabpot taylorotwell karpathy gvanrossum mitsuhiko kennethreitz fchollet jakevdp wesm rasbt ry

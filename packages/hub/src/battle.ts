@@ -333,12 +333,9 @@ export interface NightIn {
   /** Armory bombs bought for this night (armory.ts). They fly after every normal shot, so a night nobody buys for is unchanged.
    *  target: a fighter id, or null for a random rival of the buyer */
   bombs?: NightBomb[];
-  /** Frontier lands (frontier.ts): only an Armory bomb aimed at one can hit it. They fire nothing, have no shield and are
-   *  nobody's rival. Ids are "uc:<login>". */ lands?: Fighter[];
-  /** Challenge links (challenge.ts): challenger -> the unclaimed preview cities they challenged for tonight ("uc:<login>").
-   *  A target for that challenger only: their first aimed shots go there, nobody else can pick it, and it fires nothing. */
-  challenges?: Map<string, Fighter[]>;
 }
+/** a city of a person who did not join (a Frontier land or a /gh preview): "uc:<login>". Never a target, in any night. */
+export const isUnclaimed = (id: string) => id.startsWith("uc:");
 export interface NightBomb { id: number; a: string; w: Weapon; k: string; word: string; target: string | null }
 export const band = (side: number) => side <= 3 ? 0 : side <= 5 ? 1 : side <= 8 ? 2 : 3;
 export const builtLots = (lots: string) => { const out: number[] = []; for (let i = 0; i < lots.length; i++) if (Number(lots[i]) >= 4) out.push(i); return out; };
@@ -392,11 +389,12 @@ export function fallenOf(shots: Shot[]): string | null {
 }
 
 /** Resolve one night. Deterministic for the same input. Raiders stand in for a missing fair rival, with the night's median
- *  budget (at least $500k, rockets at most), and they fire back. */
+ *  budget (at least $500k, rockets at most), and they fire back.
+ *  Only members fight: a "uc:" city that a caller passes in is dropped here, so no aim, strike or bomb can reach it
+ *  (cal-product-no-hit-nonmembers-v1). */
 export function resolveNight(o: NightIn): { shots: Shot[]; raiders: string[]; fired: { id: number; k: number }[]; unfired: number[] } {
   const R = rng("night:" + o.night), T0 = battleAt(o.night), shots: Shot[] = [];
-  const F = [...o.fighters].sort((a, b) => a.id < b.id ? -1 : 1), byId = new Map(F.map(f => [f.id, f] as [string, Fighter]));
-  const landById = new Map((o.lands || []).map(f => [f.id, f] as [string, Fighter]));
+  const F = o.fighters.filter(f => !isUnclaimed(f.id)).sort((a, b) => a.id < b.id ? -1 : 1), byId = new Map(F.map(f => [f.id, f] as [string, Fighter]));
   const targets = F.filter(targetable);
   const taken = new Map<string, number>();
   const lotDmg = new Map<string, Map<number, number>>();
@@ -435,8 +433,7 @@ export function resolveNight(o: NightIn): { shots: Shot[]; raiders: string[]; fi
   for (const a of F) {
     const pc = 1 / Math.max(1, a.heads), rivals = rivalsOf(a);
     const ok = (t: Fighter | undefined): t is Fighter => !!t && t.id !== a.id && targetable(t) && !o.lastPairs?.has(a.id + ">" + t.id);
-    const ch = (o.challenges?.get(a.id) || []).filter(t => t.id !== a.id && targetable(t) && !byId.has(t.id));   // challenge links: their own target only
-    const aimed = [...ch, ...(o.aims?.get(a.id) || []).map(id => byId.get(id)).filter(ok)].slice(0, WAR.manualCap);
+    const aimed = (o.aims?.get(a.id) || []).map(id => byId.get(id)).filter(ok).slice(0, WAR.manualCap);
     const sb = o.strikes?.get(a.id), sbt = sb ? byId.get(sb) : undefined; if (ok(sbt)) aimed.push(sbt);   // strike back: a 4th aimed shot, one of the city's own missiles
     // city vs city: every shot goes to another city, spread round-robin over the night's rivals (a city never targets itself)
     firedOf(a.ars, a.order).forEach((w, i) => fire(a.id, pc, a.ars.cepX || 1, w, i < aimed.length ? aimed[i]! : rivals.length ? rivals[(i - aimed.length) % rivals.length]! : null, i < aimed.length ? 1 : 0));
@@ -450,9 +447,9 @@ export function resolveNight(o: NightIn): { shots: Shot[]; raiders: string[]; fi
   const unfired: number[] = [], BR = rng("bombs:" + o.night);
   for (const bm of o.bombs || []) {
     const a = byId.get(bm.a); if (!a) { unfired.push(bm.id); continue; }
-    let d: Fighter | null = bm.target ? byId.get(bm.target) || landById.get(bm.target) || null : null;
+    let d: Fighter | null = bm.target ? byId.get(bm.target) || null : null;
     if (d && (d.id === a.id || !targetable(d))) d = null;
-    if (!d && bm.target) { unfired.push(bm.id); continue; }   // a named target that left the battles: refund rather than hit someone else
+    if (!d && bm.target) { unfired.push(bm.id); continue; }   // a named target that is not in the battles (it left, or never joined): refund rather than hit someone else
     if (!d) { const rv = rivalsOf(a); if (!rv.length) { unfired.push(bm.id); continue; } d = rv[Math.floor(BR() * rv.length)]!; }
     const n0 = shots.length; fire(a.id, 1 / Math.max(1, a.heads), a.ars.cepX || 1, bm.w, d, bm.target ? 1 : 0);
     const sh = shots[n0]!; sh.x = { ...(sh.x as ShotX), bk: bm.k, word: bm.word, bid: bm.id };

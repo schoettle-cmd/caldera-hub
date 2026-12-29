@@ -118,33 +118,48 @@ test("live frontier: lookup states, add (idempotent, daily limit), world map, bo
     assert.ok(ucd.every(d => d.repos.length === 2 && d.repos.every(x => x.public)));
     assert.equal(data.world.uc["@kestrel-dev"].by, "@ana");
 
-    // Armory: a land is a target; a word can't name it; a removed land's bomb is refunded
+    // Armory (cal-product-no-hit-nonmembers-v1): a land is never a target; the route refuses it and nothing is charged; an old queued bomb comes back
     const BT = h.admin.battle;
     assert.ok(BT, "battles on"); {
       BT.optIn(ids.ana.id, { since: 0 });
       h.db.prepare("INSERT INTO ledger VALUES (?,?,?,?,?)").run(ids.ana.id, 200, "test", "", new Date().toISOString());
-      const me = (await get("ana", "/v1/world/battle/me")).body;
-      assert.ok(me.armory, "the Armory is open"); {
-        assert.deepEqual(me.armory.lands, ["@hollis", "@kestrel-dev"]);
-        
-        r = await as("ana", "/v1/world/battle/armory", { bombs: [{ k: "inferno", word: "hello", target: "@hollis" }, { k: "sparkler", word: "hi", target: "@kestrel-dev" }] });
-        assert.equal(r.status, 200, JSON.stringify(r.body));
-        const bal = (await get("ana", "/v1/world/battle/me")).body.armory.balance;
-        // path B: hidden at once, no sign-in; the bomb at it comes back
-        let rm = await page("/claim/hollis/remove", "", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", origin: "https://hub.test" }, body: "act=hide&u=hollis&note=please" });
-        assert.equal(rm.status, 200); assert.match(rm.html, /The land is hidden\. Your request is sent\./);
-        assert.equal((await get("ana", "/v1/world/battle/me")).body.armory.balance, bal + 25, "refunded the inferno");
-        assert.equal((await look("hollis")).st, "removed", "nobody can add it again");
-        assert.equal((await page("/gh/hollis")).status, 410, "the /gh preview is hidden too");
-        assert.ok(!(await page("/world")).html.includes('"nb":"@hollis"'), "off the map");
-        assert.equal(FR.store.pending().length, 1); assert.equal(FR.store.pending()[0].note, "please");
-        FR.store.confirm("hollis", Date.now()); assert.equal(FR.store.pending().length, 0);
-        assert.equal(h.db.prepare("SELECT note FROM frontier_block WHERE note IS NOT NULL").all().length, 0, "the note is dropped once checked");
-        // the night: the bomb at the land flies and hits it
-        const night = me.armory.night; BT.resolve(night);
-        const hit = h.db.prepare("SELECT * FROM battle_shots WHERE night=?").all(night).map(s => ({ ...s, x: JSON.parse(s.x || "null") })).filter(s => s.x && s.x.bk);
-        assert.deepEqual(hit.map(s => [s.d, s.x.word]), [["uc:kestrel-dev", "HI"]]);
-      }
+      const armory = async () => (await get("ana", "/v1/world/battle/me")).body.armory, me = { armory: await armory() };
+      assert.ok(me.armory, "the Armory is open"); assert.equal(me.armory.lands, undefined); assert.deepEqual(me.armory.targets, ["@bo"], "members only");
+      const bal = me.armory.balance;
+      r = await as("ana", "/v1/world/battle/armory", { bombs: [{ k: "sparkler", word: "hello", target: "@bo" }, { k: "inferno", word: "hi", target: "@kestrel-dev" }] });
+      assert.equal(r.status, 422, JSON.stringify(r.body)); assert.deepEqual(r.body.rows, [{ i: 1, error: "@kestrel-dev is not on Caldera, so their city can't be hit. Pick a member." }]); assert.match(r.body.error, /Nothing was charged/);
+      let a2 = await armory(); assert.equal(a2.balance, bal, "all credits kept"); assert.equal(a2.bought.length, 0);
+      // bombs queued before the release: credits back on the next tick, not moved to another city; a bomb at a member stays
+      const put = h.db.prepare("INSERT INTO armory_bombs (night, p, kind, word, target, cost, ts, state) VALUES (?,?,?,?,?,?,?,'paid')"), night = me.armory.night;
+      put.run(night, ids.ana.id, "inferno", "HI", "uc:kestrel-dev", 25, Date.now()); put.run(night, ids.ana.id, "sparkler", "YO", ids.bo.id, 5, Date.now());
+      assert.equal(BT.landBombsBack(), 1); assert.equal(BT.landBombsBack(), 0, "once");
+      a2 = await armory(); assert.equal(a2.balance, bal + 25); assert.deepEqual(a2.bought.map(b => b.target), ["@bo"]);
+      // and one that slips in after that does not fly either
+      put.run(night, ids.ana.id, "inferno", "HI", "uc:kestrel-dev", 25, Date.now());
+      BT.resolve(night);
+      const shots = h.db.prepare("SELECT * FROM battle_shots WHERE night=?").all(night);
+      assert.ok(!shots.some(s => String(s.d).startsWith("uc:")), "no shot at a person who did not join"); assert.equal((await armory()).balance >= bal + 50, true, "refunded");
+      // path B: hidden at once, no sign-in
+      const hide = (u, p = u) => page(`/claim/${p}/remove`, "", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", origin: "https://hub.test" }, body: `act=hide&u=${u}&note=please` });
+      let rm = await hide("hollis");
+      assert.equal(rm.status, 200); assert.match(rm.html, /The city is hidden\. Your request is sent\./);
+      assert.equal((await look("hollis")).st, "removed", "nobody can add it again");
+      assert.equal((await page("/gh/hollis")).status, 410, "the /gh preview is hidden too");
+      assert.ok(!(await page("/world")).html.includes('"nb":"@hollis"'), "off the map");
+      assert.equal(FR.store.pending().length, 1); assert.equal(FR.store.pending()[0].note, "please");
+      FR.store.confirm("hollis", Date.now()); assert.equal(FR.store.pending().length, 0);
+      assert.equal(h.db.prepare("SELECT note FROM frontier_block WHERE note IS NOT NULL").all().length, 0, "the note is dropped once checked");
+      // a /gh city with no land: the same form takes the page, badge, card and career page down at once
+      let gp = await page("/gh/wren"); assert.equal(gp.status, 200); assert.match(gp.html, /href="\/claim\/wren\/remove"/); assert.doesNotMatch(gp.html, /within 7 days/);
+      assert.match((await page("/claim/wren/remove")).html, /Remove @wren from Caldera/);
+      rm = await hide("wren"); assert.equal(rm.status, 200); assert.match(rm.html, /Nobody can see the city of @wren/);
+      assert.deepEqual([(await page("/gh/wren")).status, (await page("/gh/wren/badge.svg")).status, (await page("/gh/wren/career")).status, (await page("/gh/wren/card.png")).loc], [410, 404, 404, "/world/preview.png"]);
+      assert.equal((await look("wren")).st, "removed"); assert.equal((await hide("wren")).status, 404, "already hidden");
+      assert.equal(FR.store.restore("wren"), true, "not genuine: it comes back"); assert.equal((await page("/gh/wren")).status, 200);
+      const wr = ghAs("wren", null, null); assert.match((await page("/claim/wren/remove?go=1", wr)).html, /Remove your city now\?/);
+      rm = await page("/claim/wren/remove", wr, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", origin: "https://hub.test" }, body: "act=remove" });
+      assert.match(rm.html, /Your city is removed\./); assert.equal((await page("/gh/wren")).status, 410); assert.equal(FR.store.pending().length, 0);
+      assert.equal((await page("/claim/blank/remove", wr, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", origin: "https://hub.test" }, body: "act=remove" })).status, 403, "only their own");
     }
 
     // claim page before sign-in: the facts, the GitHub button, no email asked
@@ -178,9 +193,9 @@ test("live frontier: lookup states, add (idempotent, daily limit), world map, bo
 
     // path A: sign in as the owner, confirm, removed at once
     assert.equal((await as("bo", "/v1/frontier/add", { login: "marrow" })).status, 200);
-    cp = await page("/claim/marrow/remove?go=1", wrong); assert.match(cp.html, /Remove your land now\?/);
+    cp = await page("/claim/marrow/remove?go=1", wrong); assert.match(cp.html, /Remove your city now\?/);
     cp = await page("/claim/marrow/remove", wrong, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", origin: "https://hub.test" }, body: "act=remove" });
-    assert.match(cp.html, /Your land is removed\./); assert.equal(FR.store.get("marrow").state, "removed"); assert.deepEqual(FR.store.get("marrow").city, []);
+    assert.match(cp.html, /Your city is removed\./); assert.equal(FR.store.get("marrow").state, "removed"); assert.deepEqual(FR.store.get("marrow").city, []);
     assert.equal((await get("bo", "/v1/frontier/lookup?u=marrow")).body.st, "removed");
     // and a cross-site post changes nothing
     assert.equal((await page("/claim/kestrel-dev/remove", "", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", origin: "https://evil.test" }, body: "act=hide&u=kestrel-dev" })).status, 403);
@@ -208,7 +223,8 @@ test("frontier UI: the World add box, the Armory target picker, and the owner-on
   assert.match(w.html, /class="b-ar-tb"/, "the picker replaces the target select");
   assert.ok(!/<select id="b-ar-t-/.test(w.html));
   assert.match(w.html, /window\.CALDERA_ARMORY_TARGET = function/);
-  assert.ok(w.html.includes("if (!isLand(h) && me.armory.targets.indexOf(h) < 0) return false;"), "a map tap on a city not in tonight's battle can't aim (Mike 11-22)");
+  assert.ok(w.html.includes("if (me.armory.targets.indexOf(h) < 0) return false;"), "a map tap on a city not in tonight's battle can't aim (Mike 11-22)");
+  assert.doesNotMatch(w.html, /data-uc-arm|Add to the map and target|friend and target|You can still target any land|does not contact|never contact/); assert.match(w.html, /is not on Caldera/); assert.match(w.html, /the battle starts if they claim it/);
   assert.match(w.html, /function ucCard\(/, "the unclaimed card is in the renderer");
   const mine = await page("/@ana/", await cookie("ana"));
   assert.match(mine.html, /Put a friend on the map/);
@@ -251,7 +267,7 @@ test("World page shell (map audit 11-20, PAGE.md 3, 5d, 6): one header row, the 
   assert.match(head, /<label class="sr" for="w-add-u">GitHub username of your friend<\/label>/);
   assert.match(head, /placeholder="GitHub username"/);
   assert.match(head, /<button type="submit" class="w-add-b">Add as my friend<\/button>/);
-  assert.match(head, />Their city appears at the edge of the map\. It is theirs when they claim it, and then you are friends\. Caldera does not contact them\.<\/p>/);
+  assert.match(head, />Their city appears at the edge of the map\. It is theirs when they claim it, and then you are friends\. Built from public GitHub data\. They can take it off the map at any time\.<\/p>/);
   assert.match(head, /<div class="w-add-so" hidden><p>Sign in to add a friend\.<\/p><a class="w-add-b" href="\/auth\/github\?back=%2Fworld">Sign in with GitHub<\/a><\/div>/, "signed-out content");
   // the add sends friend:true (the server adds a well-known GitHub as a plain land), and the strings follow PAGE.md 3
   assert.match(w, /body:JSON\.stringify\(\{login:l,friend:true\}\)/);

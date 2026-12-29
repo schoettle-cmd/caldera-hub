@@ -4,13 +4,15 @@
  * id must match), and the member who added it earns 50 credits. Anyone can remove a land: at once by signing in, or by a
  * request with no sign-in (hidden at once, deleted after a person checks it).
  *
- * Caldera never contacts an unclaimed person: no email, DM, GitHub mention, issue or push. No email is read or stored.
+ * Built from public GitHub data; the person can take the land off the map at any time. Nobody can hit it before the claim. This module
+ * sends no message to that person, and reads and stores no email.
  *
  *   GET  /v1/frontier/lookup?u=<login>   what adding would do (members only; 60 an hour)
  *   POST /v1/frontier/add {login}         add a land (members only; 20 a Pacific day; idempotent)
  *   GET  /v1/frontier/mine                the lands this member added (profile list)
  *   GET  /claim/<login>                   claim page (?go=1 after the GitHub sign-in claims it)
- *   GET  /claim/<login>/remove            remove page; POST act=remove (signed in) | act=hide (no sign-in)
+ *   GET  /claim/<login>/remove            remove page; POST act=remove (signed in) | act=hide (no sign-in). It works for any GitHub that is not
+ *                                         a member: a login with no land is put on the do-not-show list (its /gh page, badge, card and /vs go too)
  */
 import crypto from "node:crypto";
 import type http from "node:http";
@@ -82,12 +84,13 @@ export function frontierStore(q: Q) {
     pending: () => (q("SELECT lc, ts, note FROM frontier_block WHERE state='pending' AND lc IS NOT NULL ORDER BY ts").all() as any[]),
     /** operator: confirm a request: delete the land data, keep only the hashes, drop the note */
     confirm: (login: string, at: number): boolean => {
-      const l = S.get(login); if (!l) return false;
+      const l = S.get(login); if (!l) return q("UPDATE frontier_block SET state='done', note=NULL, lc=NULL WHERE h=? AND state='pending'").run(sha("lg:" + login.toLowerCase())).changes > 0;   // a /gh city with no land
       q("UPDATE frontier_lands SET state='removed', city='[]', name=login, repos=0 WHERE lc=?").run(l.lc);
       q("UPDATE frontier_block SET state='done', note=NULL, lc=NULL WHERE h=? OR h=?").run(sha("lg:" + l.lc), sha("id:" + l.gh_id)); return true;
     },
     /** operator: a request that was not genuine: the land comes back */
-    restore: (login: string): boolean => { const l = S.get(login); if (!l || l.state !== "hidden") return false; q("UPDATE frontier_lands SET state='live' WHERE lc=?").run(l.lc); S.unblock(l.lc, l.gh_id); return true; },
+    restore: (login: string): boolean => { const l = S.get(login); if (!l) return q("DELETE FROM frontier_block WHERE h=? AND state='pending'").run(sha("lg:" + login.toLowerCase())).changes > 0;
+      if (l.state !== "hidden") return false; q("UPDATE frontier_lands SET state='live' WHERE lc=?").run(l.lc); S.unblock(l.lc, l.gh_id); return true; },
     skip: (lc: string) => q("INSERT OR IGNORE INTO frontier_skip VALUES (?)").run(lc.toLowerCase()),
     skipped: (lc: string): boolean => !!q("SELECT 1 FROM frontier_skip WHERE lc=?").get(lc.toLowerCase()),
     paid: (lc: string): boolean => !!q("SELECT 1 FROM ledger WHERE reason LIKE 'frontier:%' AND ref=?").get("land:" + lc),
@@ -119,6 +122,7 @@ export interface FrontierCtx {
   handleOf: (profileId: string) => string | null;
   /** a member whose handle or linked GitHub login is this name */
   memberByName: (login: string) => { id: string; handle: string } | null;
+  /** a member holds this GitHub login (a handle with the same name is not enough) */ memberLogin?: (login: string) => boolean;
   /** the GitHub account signed in on this browser (gh_accounts), if any */
   ghAccount: (req: http.IncomingMessage) => { gh_id: number; login: string; profile_id: string | null; handle: string | null } | null;
   ghUser: (login: string) => Promise<GhUser>;
@@ -250,10 +254,10 @@ ${o.art ? `<script>window.CL=${JSON.stringify(o.art).replace(/</g, "\\u003c")}</
     if (!l || l.state === "removed" || l.state === "hidden") {
       const gone = !!l || S.blocked(login);
       // the owner coming back after a removal (claim at any time): a matching sign-in makes them a member and lifts the block
-      if (l && acct && acct.gh_id === l.gh_id && go && acct.profile_id) { S.unblock(l.lc, l.gh_id); res.writeHead(302, { location: `/@${acct.handle}/city.html` }); res.end(); return; }
+      if (acct && (l ? acct.gh_id === l.gh_id : gone && own(acct, login)) && go && acct.profile_id) { S.unblock(login.toLowerCase(), acct.gh_id); res.writeHead(302, { location: `/@${acct.handle}/city.html` }); res.end(); return; }
       return send(res, 404, shell("No land here", one(`<h1>No land here.</h1><p class="cl-lede">${gone ? `${at} is not on Caldera.` : `Nobody added ${at} to the map.`}</p>
 <div class="cl-row">${gone ? `<a class="cl-go" href="/world">Go to the world map</a>` : `<a class="cl-go" href="/gh/${encodeURIComponent(u)}">See this GitHub as a city</a>`}</div>
-${l ? `<p class="cl-fine">Is this your GitHub? <a href="${signIn(`/claim/${u}?go=1`)}">Claim it with GitHub</a>.</p>` : ""}`), { nar: true }));
+${gone ? `<p class="cl-fine">Is this your GitHub? <a href="${signIn(`/claim/${u}?go=1`)}">Claim it with GitHub</a>.</p>` : ""}`), { nar: true }));
     }
     if (l.state === "claimed") {
       const h = l.claimed_by ? c.handleOf(l.claimed_by) : null;
@@ -278,61 +282,66 @@ ${l ? `<p class="cl-fine">Is this your GitHub? <a href="${signIn(`/claim/${u}?go
 <a class="cl-go" href="${signIn(`/claim/${u}?go=1`)}">${GH_ICON}Claim with GitHub</a>
 <p class="cl-fine">GitHub confirms your username. Caldera does not ask for your email or your private repos. Claiming is free.</p>
 <dl class="cl-facts"><dt>Shown now</dt><dd>${l.repos} public repo${l.repos === 1 ? "" : "s"} as buildings: name, size and language</dd><dt>Never shown</dt><dd>Email, private repos, anything not public on GitHub</dd>
-<dt>Added by</dt><dd>${by ? `<a href="/@${esc(by)}/">@${esc(by)}</a>` : "Caldera"} on ${dateOf(l.ts)}</dd><dt>Battles</dt><dd>Members can aim at this land. Damage is for show and heals by the next day.</dd></dl>
+<dt>Added by</dt><dd>${by ? `<a href="/@${esc(by)}/">@${esc(by)}</a>` : "Caldera"} on ${dateOf(l.ts)}</dd><dt>Battles</dt><dd>Nobody can hit this city before you claim it. After that, battles are your choice.</dd></dl>
 <p class="cl-alt">Do not want this? <a href="/claim/${esc(u)}/remove">Remove my land</a></p>`, true, "Unclaimed · fogged, lights off"), { art }));
   }
   function donePage(res: http.ServerResponse, l: Land, handle: string, p: string) {
     const by = adderName(l), col = (c.accentOf?.(p) || "#8B6CF6").replace(/[^#0-9A-Fa-f]/g, "").slice(0, 7) || "#8B6CF6";
     send(res, 200, shell("Your city is lit", twoCol(`${eyebrow("Claimed", "lit")}<h1 tabindex="-1" id="cl-h">Your city is lit, @${esc(l.login)}.</h1>
-<p class="cl-lede">It is on the world map now, in your colour. The damage from old battles is gone.</p>
+<p class="cl-lede">It is on the world map now, in your colour.</p>
 <div class="cl-row"><a class="cl-go" href="/@${esc(handle)}/city.html">See my city</a><button type="button" class="cl-go sec" id="cl-again">Play it again</button></div>
 <div class="cl-reward"><span><b>100 credits</b> are in your Armory to start.</span>${by && by !== handle ? `<span><b>@${esc(by)}</b> brought you to Caldera and earned ${FRONTIER.reward} credits.</span>` : ""}<span>Battles are your choice. You can join or leave them on the world map.</span></div>`, true, "Claimed · lit, flag in your colour"),
       { art: { seed: seedOf(l.lc), state: "done", col } }));
   }
 
   // ---------------------------------------------------------------- remove
+  /** the GitHub signed in on this browser is this login (a city with no land has no stored numeric id) */
+  const own = (acct: { login: string }, login: string) => acct.login.toLowerCase() === login.toLowerCase();
   async function removePage(res: http.ServerResponse, req: http.IncomingMessage, url: URL, login: string) {
     const l = S.get(login), acct = c.ghAccount(req), u = l ? l.login : login, at = "@" + esc(u);
     if (req.method === "POST") {
       if (!c.sameOrigin(req)) return send(res, 403, shell("Not allowed", one(`<h1>Open this page again and retry.</h1>`), { nar: true }));
       const f = await formBody(req), act = String(f.act || "");
       if (act === "remove") {
-        if (!l || !acct || acct.gh_id !== l.gh_id) return send(res, 403, shell("Nothing changed", one(`<h1>Nothing changed.</h1><p class="cl-lede">Sign in with GitHub as ${at} to remove this land.</p>`), { nar: true }));
-        S.remove(l, now()); c.landGone?.(l.login); c.changed?.(); console.log(`[frontier] @${l.login} removed their land (signed in)`);
-        return send(res, 200, shell("Your land is removed", one(`<span class="cl-eyebrow ok">Removed</span><h1 tabindex="-1">Your land is removed.</h1>
-<p class="cl-lede">${at} is off the world map. Nobody can add this GitHub again. Caldera kept no account and no data about you, except a locked note that this username is not to be added.</p>
+        if (!acct || !(l ? acct.gh_id === l.gh_id : own(acct, login)) || (l ? l.state === "claimed" : !!c.memberLogin?.(login))) return send(res, 403, shell("Nothing changed", one(`<h1>Nothing changed.</h1><p class="cl-lede">Sign in with GitHub as ${at} to remove this city.</p>`), { nar: true }));
+        if (l) { S.remove(l, now()); c.landGone?.(l.login); c.changed?.(); } else S.block(login.toLowerCase(), acct.gh_id, "done", now(), null);
+        console.log(`[frontier] ${l ? "a land" : "a preview city"} removed by its owner (signed in)`);
+        return send(res, 200, shell("Your city is removed", one(`<span class="cl-eyebrow ok">Removed</span><h1 tabindex="-1">Your city is removed.</h1>
+<p class="cl-lede">${at} is off Caldera. Nobody can add this GitHub again. Caldera kept no account and no data about you, except a locked note that this username is not to be added.</p>
 <p class="cl-fine">Changed your mind? Claim with GitHub at caldera.social/claim/${esc(u)} at any time.</p>`), { nar: true }));
       }
       if (act === "hide") {
         const name = String(f.u || "").trim().replace(/^@/, ""), note = String(f.note || "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 200) || null, t = S.get(name);
         if (c.tooMany("frontier-hide:" + c.ipOf(req), FRONTIER.hidesPerHour, 3600_000)) return send(res, 429, shell("Too many requests", one(chooser(u, l, `<p class="cl-msg" role="alert">Too many requests from here. Try again in an hour.</p>`)), { nar: true }));
-        if (!t || t.state !== "live") return send(res, 404, shell("No land", one(chooser(u, l, `<p class="cl-msg" role="alert">No land for that username. Check the spelling.</p>`)), { nar: true }));
-        S.hide(t, now(), note); c.landGone?.(t.login); c.changed?.(); console.log(`[frontier] @${t.login} hidden by a removal request (pending a check)`);
-        return send(res, 200, shell("The land is hidden", one(`${eyebrow("Hidden", "plain")}<h1 tabindex="-1">The land is hidden. Your request is sent.</h1>
-<p class="cl-lede">Nobody can see or target the land of @${esc(t.login)} now. A person checks the request within 2 days and deletes the land.</p>
-<p class="cl-fine">Caldera does not write to you. To see the result, open caldera.social/claim/${esc(t.login)}.</p>`), { nar: true }));
+        // a live land, or a /gh city with no land: both are hidden at once. A member's city is theirs to change, not a request here.
+        if (!GH_LOGIN.test(name) || (t ? t.state !== "live" : !!c.memberLogin?.(name) || S.blocked(name))) return send(res, 404, shell("No city", one(chooser(u, l, `<p class="cl-msg" role="alert">No city to hide for that username. Check the spelling.</p>`)), { nar: true }));
+        if (t) { S.hide(t, now(), note); c.landGone?.(t.login); c.changed?.(); } else S.block(name.toLowerCase(), null, "pending", now(), note);
+        const who = t ? t.login : name; console.log(`[frontier] ${t ? "a land" : "a preview city"} hidden by a removal request (pending a check)`);
+        return send(res, 200, shell("The city is hidden", one(`${eyebrow("Hidden", "plain")}<h1 tabindex="-1">The city is hidden. Your request is sent.</h1>
+<p class="cl-lede">Nobody can see the city of @${esc(who)} on Caldera now. A person checks the request within 2 days and deletes it.</p>
+<p class="cl-fine">Caldera sends no reply. To see the result, open caldera.social/claim/${esc(who)}.</p>`), { nar: true }));
       }
       return send(res, 400, shell("Nothing changed", one(`<h1>Nothing changed.</h1>`), { nar: true }));
     }
-    if (!l || l.state !== "live") return send(res, 404, shell("No land here", one(`<h1>No land here.</h1><p class="cl-lede">${at} is not on the map.</p><div class="cl-row"><a class="cl-go" href="/world">Go to the world map</a></div>`), { nar: true }));
+    if (l ? l.state !== "live" : !GH_LOGIN.test(login) || S.blocked(login) || !!c.memberLogin?.(login)) return send(res, 404, shell("No land here", one(`<h1>No land here.</h1><p class="cl-lede">${at} is not on the map.</p><div class="cl-row"><a class="cl-go" href="/world">Go to the world map</a></div>`), { nar: true }));
     if (acct && url.searchParams.get("go") === "1") {
-      if (acct.gh_id === l.gh_id) return send(res, 200, shell("Remove your land now?", one(`<span class="cl-eyebrow plain">Signed in as @${esc(acct.login)}</span><h1>Remove your land now?</h1>
-<p class="cl-lede">The land and its ${l.repos} building${l.repos === 1 ? "" : "s"} are deleted from the map. Nobody can add ${at} again. You can undo this later only by claiming with GitHub.</p>
-<form method="post" class="cl-row"><input type="hidden" name="act" value="remove"><button type="submit" class="cl-go danger">Remove my land</button><a class="cl-go sec" href="/claim/${esc(u)}">Keep it</a></form>
-<p class="cl-fine">Or <a href="${signIn(`/claim/${u}?go=1`)}">claim it</a> and it becomes your city.</p>`), { nar: true }));
-      return send(res, 200, shell("Remove @" + u, one(chooser(u, l, `<p class="cl-msg" role="alert">You signed in as @${esc(acct.login)}. Only ${at} can remove this land this way. Nothing changed. You can still send a request below.</p>`)), { nar: true }));
+      if (l ? acct.gh_id === l.gh_id : own(acct, login)) return send(res, 200, shell("Remove your city now?", one(`<span class="cl-eyebrow plain">Signed in as @${esc(acct.login)}</span><h1>Remove your city now?</h1>
+<p class="cl-lede">${l ? `The land and its ${l.repos} building${l.repos === 1 ? "" : "s"} are deleted from the map.` : "The city and its page are taken off Caldera."} Nobody can add ${at} again. You can undo this later only by claiming with GitHub.</p>
+<form method="post" class="cl-row"><input type="hidden" name="act" value="remove"><button type="submit" class="cl-go danger">Remove my city</button><a class="cl-go sec" href="${l ? "/claim/" : "/gh/"}${esc(u)}">Keep it</a></form>
+${l ? `<p class="cl-fine">Or <a href="${signIn(`/claim/${u}?go=1`)}">claim it</a> and it becomes your city.</p>` : ""}`), { nar: true }));
+      return send(res, 200, shell("Remove @" + u, one(chooser(u, l, `<p class="cl-msg" role="alert">You signed in as @${esc(acct.login)}. Only ${at} can remove this city this way. Nothing changed. You can still send a request below.</p>`)), { nar: true }));
     }
     send(res, 200, shell("Remove @" + u + " from Caldera", one(chooser(u, l, "")), { nar: true }));
   }
-  const chooser = (u: string, l: Land | null, msg: string) => `${eyebrow("Unclaimed land")}<h1>Remove @${esc(u)} from Caldera</h1>
-<p class="cl-lede">The land was built from public GitHub data after a member added your username. You can take it off the map. Nobody can add it again.</p>${msg}
+  const chooser = (u: string, l: Land | null, msg: string) => `${eyebrow(l ? "Unclaimed land" : "GitHub city")}<h1>Remove @${esc(u)} from Caldera</h1>
+<p class="cl-lede">${l ? "The land was built from public GitHub data after a member added your username. You can take it off the map. Nobody can add it again." : "The city is built from public GitHub data. You can take it off Caldera. Nobody can add it to the map or challenge it after that."}</p>${msg}
 <a class="cl-go" href="${signIn(`/claim/${u}/remove?go=1`)}">${GH_ICON}Sign in with GitHub and remove it now</a>
-<p class="cl-fine">GitHub confirms your username. Caldera deletes the land at once and keeps no account for you.</p>
+<p class="cl-fine">GitHub confirms your username. Caldera removes the city at once and keeps no account for you.</p>
 <p class="cl-or">or without signing in</p>
 <form class="cl-form" method="post"><input type="hidden" name="act" value="hide"><label for="rm-u">GitHub username<input id="rm-u" name="u" type="text" value="${esc(l ? l.login : u)}" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="39" required></label>
 <label for="rm-n">Note <small>(optional)</small><input id="rm-n" name="note" type="text" maxlength="200" placeholder="Anything we should know"></label>
-<button type="submit" class="cl-go sec">Hide this land and send the request</button></form>
-<p class="cl-fine">The land is hidden at once. A person checks the request within 2 days and deletes the land. Caldera does not ask for your email and does not write to you.</p>`;
+<button type="submit" class="cl-go sec">Hide this city and send the request</button></form>
+<p class="cl-fine">The city is hidden at once. A person checks the request within 2 days and deletes it. Caldera does not ask for your email and sends no reply.</p>`;
 
   // ---------------------------------------------------------------- routing
   async function route(req: http.IncomingMessage, res: http.ServerResponse, url: URL): Promise<boolean> {
@@ -403,7 +412,7 @@ ${l ? `<p class="cl-fine">Is this your GitHub? <a href="${signIn(`/claim/${u}?go
 
   /** /add (frontier-design J): the whole add flow on a top-level page, opened from the sandboxed profile in a new tab */
   function addPage(me: string | null): string {
-    const head = eyebrow("The frontier") + `<h1>Put a friend on the map</h1><p class="cl-lede">Their city appears on the frontier, unclaimed. You earn ${FRONTIER.reward} credits when they claim it. Caldera does not contact them.</p>`;
+    const head = eyebrow("The frontier") + `<h1>Put a friend on the map</h1><p class="cl-lede">Their city appears on the frontier, unclaimed. You earn ${FRONTIER.reward} credits when they claim it. Built from public GitHub data. They can take it off the map at any time.</p>`;
     if (!me) return shell("Add a GitHub · Caldera", one(head + `<div class="cl-row"><a class="cl-go" href="${signIn("/add")}">${GH_ICON}Sign in with GitHub</a></div><p class="cl-fine">The land shows who added it.</p>`));
     const all = S.byAdder(me), n = left(me), day = (t: number | null) => t ? new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "America/Los_Angeles" }) : "";
     const rows = all.slice(0, 10).map(l => `<li><a class="ad-row" href="/world?focus=${encodeURIComponent(l.login)}"><b>@${esc(l.login)}</b>${l.state === "claimed"

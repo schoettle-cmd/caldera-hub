@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { build } from "esbuild";
 
-// Challenge links (Studio order cal-product-challenge-link-v1, 12-09): a member challenges a GitHub login; its preview city is a
-// target for that challenger only; claim before the lock = a member with the beginner dome; CHALLENGE_LIVE off = 404.
+// Challenge links (Studio order cal-product-challenge-link-v1, 12-09): a member challenges a GitHub login; the challenge waits for
+// the claim (cal-product-no-hit-nonmembers-v1, 12-29): no shot before it, one duel after it, closed after 7 days; CHALLENGE_LIVE off = 404.
 const load = async f => { const o = await build({ entryPoints: [new URL("../src/" + f, import.meta.url).pathname], bundle: true, platform: "node", format: "esm", packages: "external", write: false });
   return import("data:text/javascript;base64," + Buffer.from(o.outputFiles[0].text).toString("base64")); };
 const CH = await load("challenge.ts"), B = await load("battle.ts");
@@ -24,7 +24,7 @@ function ctx(o = {}) {
     json: (res, s, b) => { res.status = s; res.body = b; }, visitor: req => req.vid || null, signal: req => req.vid || null,
     tooMany: () => false, ipOf: () => "1.2.3.4",
     page: v => "PAGE:" + v.state + ":" + v.handle + ">" + v.login, card: async () => Buffer.from("png"),
-    shots: () => o.shots || [], ran: () => !!o.ran,
+    shots: () => o.shots || [], ran: n => typeof o.ran === "function" ? o.ran(n) : !!o.ran, fights: o.fights,
     notFound: res => { res.status = 404; }, hub: () => "https://caldera.social",
   };
   const H = CH.challengeHub(c);
@@ -39,7 +39,7 @@ test("challenge: the switch off answers 404 everywhere and no create button", as
   const h = ctx({ live: false });
   for (const p of ["/vs/alice/octocat", "/vs/alice/octocat/card.png", "/v1/challenges"]) assert.equal((await call(h, p, { method: p === "/v1/challenges" ? "POST" : "GET", member: "m1" })).status, 404, p);
   assert.equal(h.H.canCreate("m1"), false);
-  assert.deepEqual([...h.H.forNight(N, new Set(["m1"])).challenges], []);
+  assert.deepEqual(h.H.forNight(N, new Set(["m1"])).duels, []);
 });
 
 test("challenge: create caps: 3 a LA day, same pair once in 7 days, opt-out, members, hidden, own login", async () => {
@@ -89,39 +89,64 @@ test("challenge: the night time: before 19:45 PT tonight, after it tomorrow", ()
 const ARS = usd => ({ ammo: usd / 50_000, usd, shots: B.shotsFor(usd, "rocket"), best: "rocket", cepX: 1, reach: 3 });
 const F = (id, o = {}) => ({ id, h: id, towers: o.towers ?? 3, ars: ARS(o.usd ?? 3_000_000), sh: o.sh ?? 0, beg: !!o.beg, lots: "5555444400000000", side: 4, out7: 100, heads: 1, idle: 0 });
 
-test("challenge: a preview city is a target for its challenger only, and fires nothing", async () => {
+const AT = Date.parse("2026-12-10T18:00:00Z"), TON = CH.nightFor(AT);   // 10:00 PT, before that night's lock
+const all = new Set(["m1", "m2", "m3", "m9"]), joins = (h, at) => h.claimed.set("octocat", { id: "m9", created: at });
+
+test("no hit before the claim: a challenge gives no target, and the resolver drops a uc: city that a caller passes in", async () => {
   const h = ctx(); await h.H.create("m1", "octocat");
-  const night = CH.nightFor(Date.parse("2026-12-10T18:00:00Z"));
-  const t = h.H.forNight(night, new Set(["m1", "m2", "m3"]));
-  assert.deepEqual([...t.challenges.keys()], ["m1"]); assert.equal(t.challenges.get("m1")[0].id, "uc:octocat");
-  const fighters = [F("m1"), F("m2"), F("m3")];
-  const r = B.resolveNight({ night, fighters, challenges: t.challenges });
-  const at = r.shots.filter(s => s.d === "uc:octocat");
-  assert.ok(at.length > 0, "the challenger fires at it"); assert.ok(at.every(s => s.a === "m1"), "only the challenger");
-  assert.ok(!r.shots.some(s => s.a === "uc:octocat"), "it fires nothing");
-  // without the challenger in the battle there is no target
-  assert.equal(h.H.forNight(night, new Set(["m2"])).challenges.size, 0);
+  for (let n = TON; n < TON + 9; n++) { h.set(B.battleAt(n)); assert.deepEqual(h.H.forNight(n, all), { duels: [] }); }
+  const uc = { ...F("uc:octocat"), idle: null }, fighters = [F("m1"), F("m2"), F("m3"), uc];
+  const o = { night: TON, fighters, aims: new Map([["m1", ["uc:octocat"]]]), strikes: new Map([["m2", "uc:octocat"]]), lands: [uc], challenges: new Map([["m1", [uc]]]),
+    bombs: [{ id: 7, a: "m1", w: "rocket", k: "nova", word: "HI", target: "uc:octocat" }, { id: 8, a: "m1", w: "rocket", k: "nova", word: "HI", target: "m2" }, { id: 9, a: "uc:octocat", w: "rocket", k: "nova", word: "HI", target: "m2" }] };
+  const r = B.resolveNight(o);
+  assert.ok(r.shots.length > 0); assert.ok(!r.shots.some(s => s.d.startsWith("uc:") || s.a.startsWith("uc:")), "no shot at it or from it");
+  assert.deepEqual(r.unfired, [7, 9], "the bomb at it does not fire: the caller refunds it"); assert.deepEqual(r.fired.map(f => f.id), [8]);
+  const lone = B.resolveNight({ night: TON, fighters: [F("m1"), uc] }); assert.ok(!lone.shots.some(s => s.d.startsWith("uc:")), "also with no other rival");
 });
 
-test("challenge: claimed before the lock = a duel both ways, the new member under the beginner dome", async () => {
-  const h = ctx(); await h.H.create("m1", "octocat");
-  const night = CH.nightFor(Date.parse("2026-12-10T18:00:00Z"));
-  h.claimed.set("octocat", { id: "m9", created: Date.parse("2026-12-10T20:00:00Z") });
-  const t = h.H.forNight(night, new Set(["m1", "m9"]));
-  assert.equal(t.challenges.size, 0); assert.deepEqual(t.duels, [["m1", "m9"], ["m9", "m1"]]);
-  assert.equal(h.H.counts().all.challenge_join, 1);
+test("claim before the lock = the duel that night, once, both ways; the new member has the beginner dome", async () => {
+  const h = ctx(); await h.H.create("m1", "octocat"); joins(h, AT + 7200_000); h.set(B.battleAt(TON) + 1000);
+  assert.deepEqual(h.H.forNight(TON, all, false).duels, [["m1", "m9"], ["m9", "m1"]], "a dry run sees it");
+  assert.equal(h.H.find("alice", "octocat").claimed_at, null, "a dry run writes nothing"); assert.equal(h.H.counts().all.challenge_join, undefined);
+  const t = h.H.forNight(TON, all); assert.deepEqual(t.duels, [["m1", "m9"], ["m9", "m1"]]); assert.equal(h.H.counts().all.challenge_join, 1);
+  assert.deepEqual(h.H.forNight(TON, all).duels, t.duels, "the same night again: the same duel, not two"); assert.equal(h.H.counts().all.challenge_join, 1);
+  for (let n = TON + 1; n < TON + 9; n++) { h.set(B.battleAt(n)); assert.deepEqual(h.H.forNight(n, all).duels, [], "one duel only"); }
   assert.equal(B.isBeginner({ joinedDays: 0, activeDays: 0 }), true, "a new member gets the dome");
   const aims = CH.withDuels(new Map([["m1", ["x"]]]), t.duels); assert.deepEqual(aims.get("m1"), ["m9", "x"]); assert.deepEqual(aims.get("m9"), ["m1"]);
-  const r = B.resolveNight({ night, fighters: [F("m1"), F("m9", { beg: true, sh: 0.99 }), F("m2")], aims });
-  assert.ok(r.shots.some(s => s.a === "m9" && s.d === "m1"), "the claimed city fires back");
-  // claimed after the lock: nothing tonight
-  h.claimed.set("octocat", { id: "m9", created: B.lockAt(night) + 60_000 });
-  assert.deepEqual(h.H.forNight(night, new Set(["m1", "m9"]), false).duels, []);
+  const r = B.resolveNight({ night: TON, fighters: [F("m1"), F("m9", { beg: true, sh: 0.99 }), F("m2")], aims });
+  assert.ok(r.shots.some(s => s.a === "m9" && s.d === "m1") && r.shots.some(s => s.a === "m1" && s.d === "m9"), "both cities fire");
 });
 
-test("challenge: after the night the page shows the result from the challenger's shots", async () => {
+test("claim after the lock = the next night; a claim after 7 days = none; an unjoined challenger = none", async () => {
+  const h = ctx(); await h.H.create("m1", "octocat"); joins(h, B.lockAt(TON) + 60_000); h.set(B.battleAt(TON) + 1000);
+  assert.deepEqual(h.H.forNight(TON, all).duels, [], "19:46 PT: not tonight"); h.set(B.battleAt(TON + 1) + 1000); assert.equal(h.H.forNight(TON + 1, all).duels.length, 2, "the next night");
+  const late = ctx(); await late.H.create("m1", "octocat"); 
+  for (let n = TON; n < TON + 10; n++) { late.set(B.battleAt(n) + 1000); if (B.battleAt(n) > AT + 7 * DAY) joins(late, AT + 7 * DAY + 1); assert.deepEqual(late.H.forNight(n, all).duels, []); }
+  assert.equal(late.H.view(late.H.find("alice", "octocat"), "alice").state, "closed");
+  const edge = ctx(); await edge.H.create("m1", "octocat"); joins(edge, AT + 7 * DAY); edge.set(B.battleAt(TON + 7) + 1000); assert.equal(edge.H.forNight(TON + 7, all).duels.length, 2, "the last moment counts");
+  const gone = ctx(); await gone.H.create("m1", "octocat"); joins(gone, AT + 1000); gone.set(B.battleAt(TON) + 1000); assert.deepEqual(gone.H.forNight(TON, new Set(["m9"])).duels, [], "the challenger left the battles");
+});
+
+test("claim time: an older account that adds the GitHub counts from when we see it; a claim seen after its night ran fights next", async () => {
+  const h = ctx(); await h.H.create("m1", "octocat"); joins(h, 0); h.set(AT + 3600_000); h.H.sweep();
+  const r = h.H.find("alice", "octocat"); assert.equal(r.claimed_at, AT + 3600_000); assert.equal(r.night, TON); assert.equal(r.claimed, "m9");
+  const l = ctx({ ran: n => n === TON }); await l.H.create("m1", "octocat"); joins(l, AT + 1000); l.set(B.battleAt(TON) + 3600_000); l.H.sweep(); assert.equal(l.H.find("alice", "octocat").night, TON + 1);
+  h.H.erase("m9"); assert.equal(h.H.find("alice", "octocat").night, 0, "a claimer who deletes the account leaves no duel"); assert.equal(h.H.find("alice", "octocat").claimed, null);
+});
+
+test("the upgrade: open challenges for a night not fought yet go back to waiting; fought nights keep theirs", () => {
+  const db = new DatabaseSync(":memory:"), q = x => db.prepare(x), n = B.lastNight(AT);
+  db.exec("CREATE TABLE gh_challenges (id TEXT PRIMARY KEY, by TEXT NOT NULL, login TEXT NOT NULL, night INTEGER NOT NULL, at INTEGER NOT NULL, tw TEXT NOT NULL DEFAULT '[]', state TEXT NOT NULL DEFAULT 'open', claimed TEXT)");
+  const ins = q("INSERT INTO gh_challenges (id, by, login, night, at) VALUES (?,?,?,?,?)"); ins.run("old", "m1", "a", n, AT - DAY); ins.run("open", "m1", "b", n + 1, AT);
+  const S = CH.challengeStore(q, AT); assert.equal(S.get("old").night, n); assert.equal(S.get("open").night, 0);
+  q("UPDATE gh_challenges SET night=? WHERE id='open'").run(n + 1); assert.equal(CH.challengeStore(q, AT).get("open").night, n + 1, "once only");
+});
+
+/** a challenge from before 12-29 whose night was fought with no claim: it keeps its stored result */
+const fought = async h => { await h.H.create("m1", "octocat"); h.c.q("UPDATE gh_challenges SET night=?").run(TON); };
+test("challenge: a night already fought keeps its result, from the challenger's stored shots", async () => {
   const shots = [{ a: "m1", d: "uc:octocat", f: 0.4, usd: 1200 }, { a: "m1", d: "uc:octocat", f: 0, usd: 0 }, { a: "m2", d: "uc:octocat", f: 1, usd: 999 }];
-  const h = ctx({ shots, ran: true }); await h.H.create("m1", "octocat");
+  const h = ctx({ shots, ran: true }); await fought(h);
   h.set(Date.parse("2026-12-12T12:00:00Z"));
   const v = h.H.view(h.H.find("alice", "octocat"), "alice");
   assert.equal(v.state, "after"); assert.deepEqual(v.result, { hits: 1, misses: 1, blocked: 0, fired: 2, usd: 1200, replay: "/world?view=battle&replay=1" });
@@ -131,16 +156,16 @@ test("challenge: after the night the page shows the result from the challenger's
 test("challenge hits: only the challenger's stored shots at this city count; blocked shots apart", async () => {
   const shots = [{ a: "m1", d: "uc:octocat", f: 0.5, usd: 300 }, { a: "m1", d: "uc:octocat", f: 0.2, usd: 100 }, { a: "m1", d: "uc:octocat", f: 0, usd: 0, blocked: 1 },
     { a: "m1", d: "uc:other", f: 1, usd: 5000 }, { a: "m2", d: "uc:octocat", f: 1, usd: 5000 }];
-  const h = ctx({ shots, ran: true }); await h.H.create("m1", "octocat"); h.set(Date.parse("2026-12-12T12:00:00Z"));
+  const h = ctx({ shots, ran: true }); await fought(h); h.set(Date.parse("2026-12-12T12:00:00Z"));
   const v = h.H.view(h.H.find("alice", "octocat"), "alice");
   assert.deepEqual({ ...v.result, replay: 0 }, { hits: 2, misses: 0, blocked: 1, fired: 3, usd: 400, replay: 0 });
 });
 
 test("challenge hits: no stored shots = 0 hits, 0 fired; a night that did not run stays before, no result", async () => {
-  const h = ctx({ shots: [], ran: true }); await h.H.create("m1", "octocat"); h.set(Date.parse("2026-12-12T12:00:00Z"));
+  const h = ctx({ shots: [], ran: true }); await fought(h); h.set(Date.parse("2026-12-12T12:00:00Z"));
   const v = h.H.view(h.H.find("alice", "octocat"), "alice");
   assert.equal(v.state, "after"); assert.equal(v.result.hits, 0); assert.equal(v.result.fired, 0);
-  const h2 = ctx({ shots: [{ a: "m1", d: "uc:octocat", f: 1, usd: 9 }], ran: false }); await h2.H.create("m1", "octocat"); h2.set(Date.parse("2026-12-12T12:00:00Z"));
+  const h2 = ctx({ shots: [{ a: "m1", d: "uc:octocat", f: 1, usd: 9 }], ran: false }); await fought(h2); h2.set(Date.parse("2026-12-12T12:00:00Z"));
   const v2 = h2.H.view(h2.H.find("alice", "octocat"), "alice");
   assert.equal(v2.state, "before"); assert.equal(v2.result, null);
 });
@@ -163,7 +188,7 @@ test("challenge hits: left today counts down, resets at midnight Los Angeles tim
 
 test("challenge hits: events carry left_today and hits_shown; counts report them; switch off GET is 404", async () => {
   const h = ctx({ shots: [{ a: "m1", d: "uc:octocat", f: 0.5, usd: 10 }], ran: true });
-  await h.H.create("m1", "octocat");
+  await fought(h);
   await seen(h, "v1");              // before the battle: hits_shown 0
   h.set(Date.parse("2026-12-12T12:00:00Z"));
   await seen(h, "v2");              // after: hits_shown 1
@@ -177,13 +202,21 @@ test("challenge hits: events carry left_today and hits_shown; counts report them
 
 test("challenge hits page: marks only from the result; plain no-hits and before lines; button count", async () => {
   const P = await load("challengepage.ts");
-  const base = { id: "x", handle: "alice", login: "octocat", night: N, battleAt: 0, lockAt: 0, now: 1, claimed: false, towers: 5, challengerTowers: 4,
+  const base = { id: "x", handle: "alice", login: "octocat", night: N, battleAt: 0, claimBy: Date.parse("2026-12-17T18:00:00Z"), now: 1, claimed: false, towers: 5, challengerTowers: 4,
     url: "/vs/alice/octocat", card: "/vs/alice/octocat/card.png", claimUrl: "/vs/alice/octocat/claim", optoutUrl: "/vs/alice/octocat/optout" };
   const res = (o) => ({ hits: 0, misses: 0, blocked: 0, fired: 0, usd: 0, replay: "/world", ...o });
   const marks = html => (html.match(/class="vs-hit"/g) || []).length, blks = html => (html.match(/class="vs-blk"/g) || []).length;
-  // before: no marks, the plain line, claim button unchanged
-  const b = P.challengePage({ ...base, state: "before", result: null, battleAt: 10_000 });
-  assert.equal(marks(b), 0); assert.match(b, /No hits yet\. The battle is at 20:00 PT\./); assert.match(b, /Claim your city to defend/);
+  // before a claim: no marks, no countdown, no battle promised, the claim button
+  const words = t => t.replace(/<(script|style)>[\s\S]*?<\/\1>/g, ""), no = /tonight|tomorrow|20:00 PT|19:45 PT|defend|fires|missile|role="timer"|contact/i;
+  const b = P.challengePage({ ...base, night: 0, state: "before", result: null });
+  assert.equal(marks(b), 0); assert.doesNotMatch(words(b), no); assert.match(b, /Nobody can hit it before the claim\./); assert.match(b, />Claim your city<\/a>/); assert.match(b, /claims it by Dec 17, 10:00 PT, the two cities fight in the next battle/); assert.match(b, /href="\/claim\/octocat\/remove"/);
+  assert.doesNotMatch(P.challengeCardSvg({ ...base, night: 0, state: "before", result: null }), no);
+  // 7 days passed, and a claimed city that is not in the battles: no battle promised
+  const cl = P.challengePage({ ...base, night: 0, state: "closed", result: null }); assert.match(cl, /did not claim the city within 7 days, so there was no battle/); assert.doesNotMatch(words(cl), no);
+  const ot = P.challengePage({ ...base, claimed: true, out: true, state: "before", result: null, battleAt: 10_000 }); assert.match(ot, /There is no duel now/); assert.doesNotMatch(words(ot), no);
+  for (const x of [{ state: "closed" }, { state: "closed", claimed: true }, { state: "before", claimed: true, out: true }]) assert.doesNotMatch(P.challengeCardSvg({ ...base, night: 0, result: null, ...x }), no);
+  // claimed in time: the countdown to the duel
+  const du = P.challengePage({ ...base, claimed: true, state: "before", result: null, battleAt: 10_000 }); assert.match(du, /No hits yet\. The battle is at 20:00 PT\./); assert.match(du, /role="timer"/);
   // after with hits: one mark per hit
   const a = P.challengePage({ ...base, state: "after", result: res({ hits: 4, misses: 2, fired: 6, usd: 50 }) });
   assert.equal(marks(a), 4); assert.match(a, /Hit 4 times · 2 missed/); assert.match(a, /Claim your city for tomorrow/);
@@ -202,7 +235,7 @@ test("challenge hits page: marks only from the result; plain no-hits and before 
   // the button
   assert.match(P.challengeButton("octocat", 2), /2 of 3 left today/);
   const off = P.challengeButton("octocat", 0); assert.match(off, /data-vs-go disabled/); assert.match(off, /No challenges left today\. You get 3 more tomorrow\./);
-  assert.doesNotMatch(P.challengeButton("octocat"), /vs-left pre/);
+  assert.doesNotMatch(P.challengeButton("octocat"), /vs-left pre/); assert.doesNotMatch(P.challengeButton("octocat", 2).replace(/<style>[\s\S]*?<\/style>/g, ""), /tonight|20:00 PT|your missiles|fire back/); assert.match(P.challengeButton("octocat", 2), /Until then nobody can hit it\./);
 });
 
 // ---- cal-product-challenge-live-v1 (12-27): clean views come from the page's script, claims are clean after a view, the button is counted
@@ -249,16 +282,16 @@ test("challenge place (cal-product-challenge-place-v1): a link stores where it w
   assert.deepEqual(n.made_by_place, { gh: 1, battle: 1, home: 1, other: 2 }); assert.deepEqual(n.last7.button_seen, { gh: 0, battle: 0, home: 1, members: 1 }); assert.equal(n.last7.made, 5);
 });
 
-test("challenge night words: tonight on the battle's LA day, tomorrow night before it; the card and preview use the date", async () => {
+test("challenge night words (a claimed city): tonight on the battle's LA day, tomorrow night before it; the card and preview use the date", async () => {
   const P = await load("challengepage.ts"), at = Date.parse("2026-12-29T04:00:00Z");   // Dec 28, 20:00 PT
-  const v = now => ({ id: "x", handle: "alice", login: "octocat", night: N, battleAt: at, lockAt: at - 900_000, now, state: "before", claimed: false, towers: 5, challengerTowers: 4, result: null,
+  const v = now => ({ id: "x", handle: "alice", login: "octocat", night: N, battleAt: at, claimBy: at, now, state: "before", claimed: true, towers: 5, challengerTowers: 4, result: null,
     url: "/vs/alice/octocat", card: "/vs/alice/octocat/card.png", claimUrl: "/vs/alice/octocat/claim", optoutUrl: "/vs/alice/octocat/optout" });
   const eve = v(Date.parse("2026-12-28T07:16:00Z")), day = v(Date.parse("2026-12-28T18:00:00Z"));   // Dec 27, 23:16 PT; Dec 28, 10:00 PT
-  for (const claimed of [false, true]) {
+  for (const claimed of [true]) {
     const a = P.challengePage({ ...eve, claimed }), c = P.challengeCardSvg({ ...eve, claimed });
     assert.doesNotMatch(a.replace(/<(script|style)>[\s\S]*?<\/\1>/g, ""), /tonight/i); assert.match(a, /tomorrow night/i); assert.match(a, /<title>@alice challenged @octocat\. Dec 28, 20:00 PT\./);
     assert.doesNotMatch(c, /tonight/i); assert.match(c, /DEC 28, 20:00 PT/);
     assert.doesNotMatch(P.challengePage({ ...day, claimed }), /tomorrow night/i); assert.match(P.challengeCardSvg({ ...day, claimed }), /TONIGHT 20:00 PT/);
   }
-  const h = ctx(); assert.equal((await h.H.create("m1", "one")).when, "tonight"); h.set(Date.parse("2026-12-11T03:50:00Z")); assert.equal((await h.H.create("m1", "two")).when, "tomorrow night");
+  const h = ctx(), m = await h.H.create("m1", "one"); assert.equal(m.claim_by, AT + 7 * DAY); assert.equal(m.when, undefined, "no battle is promised before the claim"); assert.equal(m.night, undefined);
 });
