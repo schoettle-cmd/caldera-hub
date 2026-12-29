@@ -18,6 +18,8 @@
  *   ... farm-recount [days] [--apply] | farm-report [days]   the farm judge (Mike 11-24): re-judge commits, counts only
  *   ... orpheus-pull | orpheus-list   Orpheus handle link: pull the fleet feed now (needs CALDERA_ORPHEUS_TIE_KEY) / the linked members
  *   ... reconnect-stats            counts only: members whose GitHub sign-in died, and how many have an address to email
+ *   ... post-list | post-hide|post-show|post-delete <post-id>   feed posts, reported first; post-show keeps a hidden one
+ *   ... post-wait [on|off]         on = new email pages wait 3 days before they post (turns itself on at 3 reported or removed in 7 days)
  *   ... agent-list | agent-hide|agent-unhide|agent-delete <post-id>   agent posts, reported first
  *   ... agent-token-list | agent-token-revoke <token-id>
  *   ... growth-run [--polls N] [--backfills N] | growth-run @handle [--backfill]   the World's growth views: one tick now
@@ -59,7 +61,7 @@ const usage = () => { console.log("usage: admin.js list | merges | aliases | hid
 const clean = (h: string) => h.toLowerCase().replace(/^@/, "");
 
 // the battle-report command needs the mail transport (CALDERA_RESEND_KEY from the env file), the others never send
-const hub = createHub({ dataDir: process.env.CALDERA_DATA || "./data", publicUrl: process.env.CALDERA_PUBLIC_URL || undefined, founder: process.env.CALDERA_FOUNDER || undefined, email: process.env.CALDERA_RESEND_KEY && process.argv.includes("battle-report") ? { resendKey: process.env.CALDERA_RESEND_KEY, schedule: false } : undefined });
+const hub = createHub({ dataDir: process.env.CALDERA_DATA || "./data", publicUrl: process.env.CALDERA_PUBLIC_URL || undefined, founder: process.env.CALDERA_FOUNDER || undefined, onAlarm: (text, urgent) => { const f = process.env.CALDERA_NOTIFY_LOG; if (f) fs.appendFileSync(f, JSON.stringify({ ts: new Date().toISOString(), source: "caldera", level: urgent ? "urgent" : "watch", text, link: "" }) + "\n"); else console.error(text); }, email: process.env.CALDERA_RESEND_KEY && process.argv.includes("battle-report") ? { resendKey: process.env.CALDERA_RESEND_KEY, schedule: false } : undefined });
 const a = hub.admin as any;
 try {
   if (cmd === "stuck-claim") {   // dry run by default; --send emails each person once; other args are sqlite backup files

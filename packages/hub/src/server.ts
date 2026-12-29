@@ -117,6 +117,7 @@ export interface HubOptions { dataDir: string; port?: number; publicUrl?: string
   /** Private owner address (e.g. behind `tailscale serve`): a second listener on 127.0.0.1:privatePort that serves the
    *  owner's private view only when the proxy-set Tailscale-User-Login header maps to that profile's handle. */
   privatePort?: number; privateUrl?: string;
+  /** something a person should look at (no member details); urgent = a rule switched itself */ onAlarm?: (text: string, urgent: boolean) => void;
   /** Handle of the founder: every new profile starts out as their friend (MySpace's Tom). */ founder?: string; tailnetOwners?: Record<string, string>; githubFetch?: typeof fetch; /** tests: stand-ins for DNS and fetching listed apps and websites */ listingsLookup?: Lookup; listingsGet?: typeof safeGet; /** run the shared-repo friendship job every 6 hours (the server binary turns it on; tests call it directly) */ repoJob?: boolean; /** read members' public GitHub signals into "what they're building" tags every 12 hours */ tagJob?: boolean; /** the World's Expansion view: nightly public-GitHub numbers (merged PRs, stars gained) */ landJob?: boolean; /** the World's Day/Week/Month growth views: false turns them off (CALDERA_GROWTH=0); growthJob runs the 15-minute tick, growthPoll lets it call GitHub */ growth?: boolean; growthJob?: boolean; growthPoll?: boolean; /** the World's battles: false turns them off (CALDERA_BATTLE=0) */ battle?: boolean; /** OpenRouter key for the tag normalising pass (rules only without it) */ llmKey?: string; onEvent?: (e: { type: "signup" | "delete"; handle?: string; name?: string; kind?: string; total: number }) => void; limits?: { perMinute?: number; writesPerMinute?: number; newProfilesPerDay?: number; newProfilesPerMinute?: number };
   /** Caldera x Orpheus handle link (orpheustie.ts): the key (default CALDERA_ORPHEUS_TIE_KEY; empty = off), the Orpheus
    *  origin (default https://useorpheus.com), a fetch stand-in for tests, and the daily feed pull (the server binary turns it on) */
@@ -1432,6 +1433,7 @@ p{color:var(--muted)}ul{padding-left:18px}li{margin:6px 0}.card{border:1px solid
         run("agent_invite_reports", "UPDATE OR IGNORE agent_invite_reports SET reporter=? WHERE reporter=?", I, F);
       }
       run("post_comments", "UPDATE post_comments SET author=? WHERE author=?", I, F);
+      run("new_posts", "UPDATE new_posts SET author=? WHERE author=?", I, F);
       run("post_drafts", "UPDATE OR IGNORE post_drafts SET member=? WHERE member=?", I, F);
       run("post_kudos", "UPDATE OR IGNORE post_kudos SET sender=? WHERE sender=?", I, F);
       run("post_links", "UPDATE OR IGNORE post_links SET src=? WHERE src=? AND dst<>?", I, F, I);
@@ -1536,9 +1538,9 @@ p{color:var(--muted)}ul{padding-left:18px}li{margin:6px 0}.card{border:1px solid
     alertDelete: (id: string) => ({ id, deleted: alerts.remove(id) }),
     alertList: () => alerts.list().map(a => ({ id: a.id, title: a.title, pinned: !!a.pinned, audience: a.audience, ts: a.ts, version: a.version, reads: (q("SELECT COUNT(*) n FROM alert_reads WHERE alert_id=?").get(a.id) as any).n })),
     list: () => q("SELECT * FROM moderation ORDER BY at DESC").all(),
-    hide(handle: string, reason = "") { LIVE.drop(handle); const pr = byHandle(handle); q("INSERT OR REPLACE INTO moderation VALUES (?,?,?,?,?)").run(handle, pr?.id || null, "hidden", reason, now()); return { hidden: handle, id: pr?.id || null }; },
+    hide(handle: string, reason = "") { LIVE.drop(handle); const pr = byHandle(handle); if (pr) FEED?.admin.accountRemoved(pr.id); q("INSERT OR REPLACE INTO moderation VALUES (?,?,?,?,?)").run(handle, pr?.id || null, "hidden", reason, now()); return { hidden: handle, id: pr?.id || null }; },
     unhide(handle: string) { q("DELETE FROM moderation WHERE handle=?").run(handle); return { restored: handle }; },
-    remove(handle: string, reason = "") { const pr = byHandle(handle); if (pr) erase(pr.id); q("INSERT OR REPLACE INTO moderation VALUES (?,?,?,?,?)").run(handle, pr?.id || null, "removed", reason, now()); return { removed: handle, id: pr?.id || null }; },
+    remove(handle: string, reason = "") { const pr = byHandle(handle); if (pr) { FEED?.admin.accountRemoved(pr.id); erase(pr.id); } q("INSERT OR REPLACE INTO moderation VALUES (?,?,?,?,?)").run(handle, pr?.id || null, "removed", reason, now()); return { removed: handle, id: pr?.id || null }; },
     block(handle: string, reason = "") { q("INSERT OR REPLACE INTO moderation VALUES (?,?,?,?,?)").run(handle, null, "blocked", reason, now()); return { blocked: handle }; },
     /** same person, two profiles: everything moves into `intoHandle`, the old handle redirects there */
     merge(fromHandle: string, intoHandle: string, reason = "") {
@@ -1549,7 +1551,7 @@ p{color:var(--muted)}ul{padding-left:18px}li{margin:6px 0}.card{border:1px solid
     aliases: () => q("SELECT * FROM handle_aliases ORDER BY at DESC").all(),
     merges: () => q("SELECT * FROM profile_merges ORDER BY at DESC").all(),
     // feed moderation: reported posts first
-    "post-list": () => FEED!.admin.postsList(), "post-hide": (id: string) => FEED!.admin.postHide(id), "post-delete": (id: string) => FEED!.admin.postDelete(id), "funnel-report": (days?: number) => FUNNEL.report(Number(days) || 7), "gates-report": (days?: number) => JOIN!.report(Number(days) || 7), "email-nudge": (dry?: boolean) => {
+    "post-list": () => FEED!.admin.postsList(), "post-hide": (id: string) => FEED!.admin.postHide(id), "post-show": (id: string) => FEED!.admin.postShow(id), "post-wait": (v?: string) => FEED!.admin.postWait(v), "post-delete": (id: string) => FEED!.admin.postDelete(id), "funnel-report": (days?: number) => FUNNEL.report(Number(days) || 7), "gates-report": (days?: number) => JOIN!.report(Number(days) || 7), "email-nudge": (dry?: boolean) => {
       // GitHub members we have no email for (signed up before sign-in asked GitHub for it): one personal alert each, with a
       // one-click "Reconnect GitHub" that hands us their verified address. Idempotent (same key = one alert).
       const rows = q(`SELECT g.profile_id, g.handle FROM gh_accounts g WHERE g.claimed IS NULL
@@ -2907,7 +2909,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
     publicRepos: (h) => ((publicCityOf(h)?.districts || []) as any[]).flatMap((d: any) => (d.repos || []).filter((r: any) => !r.locked && r.name).map((r: any) => String(r.name))),
     notify: (to, a) => { alerts.post({ title: a.title, body: a.body, ctaLabel: a.ctaLabel, ctaUrl: a.ctaUrl, target: to, key: a.key, by: "gifts" }); },
     onChange: () => FEED?.invalidate() });
-  FEED = feed({ wait: mayAct, agentBattle: id => BATTLE ? BATTLE.agentBattles.view(id) : null, agentAsk: id => BATTLE && BATTLE.agentDoor.card(id) && q("SELECT 1 FROM gh_accounts WHERE profile_id=?").get(id) ? (upCount(id, "agent_card_shown", "feed"), playCard("feed", hubUrl())) : "",
+  FEED = feed({ wait: mayAct, opensAt: id => EMP?.opensAt(id) || null, isEmailPage: id => !!EMP?.isEmailPage(id), alarm: opts.onAlarm, agentBattle: id => BATTLE ? BATTLE.agentBattles.view(id) : null, agentAsk: id => BATTLE && BATTLE.agentDoor.card(id) && q("SELECT 1 FROM gh_accounts WHERE profile_id=?").get(id) ? (upCount(id, "agent_card_shown", "feed"), playCard("feed", hubUrl())) : "",
     agentCard: (id, place) => BATTLE && BATTLE.agentDoor.card(id) ? (upCount(id, "agent_card_shown", place), playCard(place, hubUrl())) : "", orph: (id: string) => { const f = ORPH.fleetOf(id), n = fleetAgents(f); return n ? { n, gold: !!f!.founding } : null; }, track: (r, st, d) => FUNNEL.track(r, st as any, d), agentLimits: (opts as any).agentLimits, promo: POINTS ? { card: req => POINTS.promoCard("feed", pointsViewer(req)), css: PR_CSS } : undefined, q, now, hub: opts.publicUrl || "https://caldera.social", profile, byHandle, body, listed, modOf, areFriends, befriend: (a, b, kind, ts, why) => { befriend(a, b, kind, ts, why); worldCache = null; },
     memberOf, sameOrigin, readBody, json, navify, weekScore, tooMany, founder: opts.founder || null, ogTags, hasCity: (h: string) => fs.existsSync(path.join(opts.dataDir, "profiles", h, "city.html")), toolItems: () => TOOLS ? TOOLS.feedItems() : [],
     tagsOf: (pr: any) => B.tagsOf(pr), vocab: ext.tagVocab().problems, stackVocab: ext.tagVocab().stack, requestIntro: (from, to) => B.requestIntro(from, to), decide: (me, from, yes) => B.decide(me, from, yes),
@@ -4554,8 +4556,8 @@ if (import.meta.url === `file://${process.argv[1]}` && /server\.js$/.test(proces
   // CALDERA_NOTIFY_LOG (2026-10-28, Mike: no per-profile emails): append each owner alert as one JSON line to a shared
   // alerts log (the file it names, read by the morning brief) instead of emailing it.
   const alertLog = process.env.CALDERA_NOTIFY_LOG;
-  const logAlert = (subject: string) => {
-    try { fs.appendFileSync(alertLog!, JSON.stringify({ ts: new Date().toISOString(), source: "caldera", level: "info", text: subject.replace(/ \(\d+ total\)$/, ""), link: "" }) + "\n"); }
+  const logAlert = (subject: string, level = "info") => {
+    try { fs.appendFileSync(alertLog!, JSON.stringify({ ts: new Date().toISOString(), source: "caldera", level, text: subject.replace(/ \(\d+ total\)$/, ""), link: "" }) + "\n"); }
     catch (err) { console.error("alert log error", String(err)); }
   };
   const sendAlert = (subject: string, text: string) => {
@@ -4570,7 +4572,7 @@ if (import.meta.url === `file://${process.argv[1]}` && /server\.js$/.test(proces
   const onEvent: HubOptions["onEvent"] = alertLog || (tg && chat) || (resend && mailTo) ? (ev) => alerts.event(ev) : undefined;
   if (onEvent) setInterval(() => alerts.flush(), 3600_000).unref?.();
   const hub = createHub({ garden: process.env.CALDERA_GARDEN === "1", dataDir: process.env.CALDERA_DATA || "./data", port: Number(process.env.PORT || 8787), publicUrl: process.env.CALDERA_PUBLIC_URL || "",
-    siteDir: process.env.CALDERA_SITE || undefined, trustProxy: process.env.CALDERA_TRUST_PROXY === "1", onEvent, founder: process.env.CALDERA_FOUNDER || undefined, repoJob: process.env.CALDERA_REPO_JOB !== "0", tagJob: process.env.CALDERA_TAG_JOB !== "0", landJob: process.env.CALDERA_LAND_JOB !== "0", orpheusJob: process.env.CALDERA_ORPHEUS_JOB !== "0", growthJob: process.env.CALDERA_GROWTH_JOB !== "0", llmKey: process.env.CALDERA_OPENROUTER_KEY || undefined,
+    siteDir: process.env.CALDERA_SITE || undefined, trustProxy: process.env.CALDERA_TRUST_PROXY === "1", onEvent, onAlarm: (text: string, urgent: boolean) => alertLog ? logAlert(text, urgent ? "urgent" : "watch") : sendAlert(text, text), founder: process.env.CALDERA_FOUNDER || undefined, repoJob: process.env.CALDERA_REPO_JOB !== "0", tagJob: process.env.CALDERA_TAG_JOB !== "0", landJob: process.env.CALDERA_LAND_JOB !== "0", orpheusJob: process.env.CALDERA_ORPHEUS_JOB !== "0", growthJob: process.env.CALDERA_GROWTH_JOB !== "0", llmKey: process.env.CALDERA_OPENROUTER_KEY || undefined,
     email: resend ? { resendKey: resend, schedule: true } : undefined,
     // CALDERA_TAILNET_OWNERS="you@example.com:handle,..."  (Tailscale login -> Caldera handle)
     privatePort: Number(process.env.CALDERA_PRIVATE_PORT) || undefined, privateUrl: process.env.CALDERA_PRIVATE_URL || undefined,

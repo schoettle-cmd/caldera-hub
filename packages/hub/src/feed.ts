@@ -16,7 +16,8 @@ import http from "node:http";
 import crypto from "node:crypto";
 import { linkMentions, tellMentioned, MENTION_CSS, MENTION_JS } from "./mentions.js";
 import { agentPosts, AGENT_CSS, AGENT_JS, AGENT_LIMITS } from "./agentposts";
-import type { Refusal } from "./postwait";
+import { opensText, type Refusal } from "./postwait";
+import { newPosts, hasLink, LINK_RE } from "./newposts";
 import { refParam } from "./refcount";
 
 const DAY = 86_400_000;
@@ -110,7 +111,7 @@ export function termsIn(text: string, terms: string[], max = 6): string[] {
 }
 /** The simple composer: one choice (an ask kind, or a recommendation kind) and one free-text box, text only. The first
  *  https link in the text becomes the post's link; tags and stack for matching are read out of the text. */
-export function validateSimple(b: any, linkOk: (host: string) => boolean = () => true, vocab: string[] = [], stackVocab: string[] = []): { ok: true; p: PostFields } | { ok: false; error: string } {
+export function validateSimple(b: any, linkOk: (host: string) => boolean = () => true, vocab: string[] = [], stackVocab: string[] = [], needLink = true): { ok: true; p: PostFields } | { ok: false; error: string } {
   const type = TYPES.includes(b?.type) ? b.type as PostType : null;
   if (!type) return { ok: false, error: "Pick what you're looking for or recommending." };
   const rec = type === "recommend" ? pick(REC, b.rec) : null;
@@ -122,7 +123,7 @@ export function validateSimple(b: any, linkOk: (host: string) => boolean = () =>
     const host = hostOf(raw); if (!host || !host.includes(".")) return { ok: false, error: "That link doesn't look right." };
     if (!linkOk(host)) return { ok: false, error: "That link isn't allowed. Use the full, direct link (no link shorteners)." };
     link = raw.slice(0, 200);
-  } else if (rec && REC_NEEDS_LINK.includes(rec)) return { ok: false, error: "Add a link (https://...) so people can find it." };
+  } else if (needLink && rec && REC_NEEDS_LINK.includes(rec)) return { ok: false, error: "Add a link (https://...) so people can find it." };
   const detail = (link ? text.replace(raw, " ") : text).replace(/\s+/g, " ").replace(/\s+([.,;:!?])/g, "$1").trim() || text;
   const p: PostFields = { type, simple: true, detail, audience: termsIn(text, vocab), stack: termsIn(text, stackVocab) };
   if (link) p.link = link;
@@ -186,6 +187,9 @@ export interface FeedTag { t: string; kind?: string }
 export interface FeedCtx {
   /** why this member can't post, comment or reply now, in words that fit their page (postwait.ts); null = they can */
   wait: (id: string, verb: string) => Refusal | null;
+  /** an email page that isn't listed yet: when it will be (ISO); null = any other page. Its posts show, the page doesn't (newposts.ts) */
+  opensAt?: (id: string) => string | null; isEmailPage?: (id: string) => boolean;
+  /** an alarm for the people who run the hub (no member details) */ alarm?: (text: string, urgent: boolean) => void;
   /** Orpheus badge (fleet.ts, order 20261201-2346): agents run this week when fresh, gold = Founding Fleet; track counts badge_shown */
   /** "Let your agent fight" at the top of the feed: the card, or "" when this member should not see it */ agentAsk?: (id: string) => string;
   /** "Let your agent play" (agentcard.ts) for /settings/agents, or "" */ agentCard?: (id: string, place: "feed" | "settings") => string;
@@ -253,6 +257,9 @@ export function feed(c: FeedCtx) {
   const hub = c.hub.replace(/\/$/, "");
   const vocab = () => (c.vocab && c.vocab.length ? c.vocab : VOCAB);
   const visible = (pr: any) => !!pr?.handle && c.listed(pr) && !c.modOf(pr.handle, pr.id);
+  const NP = newPosts({ q, now: c.now, alarm: c.alarm });
+  /** may this author's posts be seen? Listed members, and email pages still waiting to be listed. Never a page whose owner switched the listing off. */
+  const shown = (pr: any) => !!pr?.handle && !c.modOf(pr.handle, pr.id) && (c.listed(pr) || !!c.opensAt?.(pr.id) || c.listed(c.profile(pr.id)));
   const isMember = (h: string) => visible(c.byHandle(h));   // an @mention links only to a real, listed member
   const avatarOf = (pr: any) => { const b = c.body(pr); return b.photos?.avatar ? `/@${pr.handle}/${String(b.photos.avatar).replace(/^\.?\//, "")}` : null; };
   const fieldsOf = (row: any): PostFields => { try { return JSON.parse(row.fields); } catch { return { type: "other" }; } };
@@ -260,8 +267,16 @@ export function feed(c: FeedCtx) {
 
   // ---------------------------------------------------------------- posts
   /** why this member can't post now, or null: asked before the hourly count, so a refusal here never uses up a try */
-  const mayPost = (meId: string): { status: number; body: any } | null => c.wait(meId, "post")
-    || (q("SELECT 1 FROM post_bans WHERE member=?").get(meId) ? { status: 403, body: { error: "Posting is turned off for this account." } } : null);
+  function mayPost(meId: string, b?: any): { status: number; body: any } | null {
+    const w = c.wait(meId, "post"); if (w && (!w.body.opens || NP.waitOn())) return w;
+    if (q("SELECT 1 FROM post_bans WHERE member=?").get(meId)) return { status: 403, body: { error: "Posting is turned off for this account." } };
+    if (!w) return null;
+    // a new email page: 1 post in 24 hours, no links, until its page is listed
+    const listed = w.body.opens!, next = NP.nextAt(meId), at = next && next < listed ? next : listed, t = opensText(at);
+    if (next) return { status: 403, body: { error: `New pages can post once in 24 hours. You can post again from ${t}.`, opens: at, opens_text: t, again: true } };
+    if (b && hasLink(typeof b.text === "string" ? b.text : JSON.stringify(b))) return { status: 400, body: { error: `Links work from ${opensText(listed)}. Take the link out to post now. We keep your text.`, opens: listed, opens_text: opensText(listed) } };
+    return null;
+  }
   /** one unposted text per member, kept while a new page waits to post. Only its writer sees it, and nothing here posts it */
   const draftOf = (meId: string): { text: string; kind: string } | null => (q("SELECT text, kind FROM post_drafts WHERE member=?").get(meId) as any) || null;
   function saveDraft(meId: string, b: any) {
@@ -269,9 +284,11 @@ export function feed(c: FeedCtx) {
     if (!text.trim()) q("DELETE FROM post_drafts WHERE member=?").run(meId);
     else q("INSERT OR REPLACE INTO post_drafts VALUES (?,?,?,?)").run(meId, text, Object.hasOwn(PH, k) ? k : "other", c.now());
   }
+  const ageHours = (pr: any) => Math.max(0, Math.floor((Date.now() - Date.parse(pr?.created || "")) / 3600_000)) || 0;
+  const neverPosted = (meId: string) => !q("SELECT 1 FROM posts WHERE author=?").get(meId) && !NP.any(meId);
   function createPost(meId: string, b: any): { status: number; body: any } {
-    const no = mayPost(meId); if (no) return no; const me = c.profile(meId);
-    const v = typeof b?.text === "string" ? validateSimple(b, h => M.linkAllowed(h), vocab(), c.stackVocab || []) : validatePost(b, h => M.linkAllowed(h));
+    const no = mayPost(meId, b); if (no) return no; const me = c.profile(meId), isNew = !!c.opensAt?.(meId);
+    const v = typeof b?.text === "string" ? validateSimple(b, h => M.linkAllowed(h), vocab(), c.stackVocab || [], !isNew) : validatePost(b, h => M.linkAllowed(h));
     if (!v.ok) return { status: 400, body: { error: v.error } };
     const day = new Date(Date.now() - DAY).toISOString();
     if ((q("SELECT COUNT(*) n FROM posts WHERE author=? AND ts > ?").get(meId, day) as any).n >= 3) return { status: 429, body: { error: "That's 3 posts today. Try again tomorrow." } };
@@ -283,6 +300,8 @@ export function feed(c: FeedCtx) {
     const id = crypto.randomBytes(6).toString("hex"), ts = c.now();
     q("INSERT INTO posts VALUES (?,?,?,?,?,?,?,?,?)").run(id, meId, v.p.type, JSON.stringify(v.p), v.p.detail || "", JSON.stringify(postTags(v.p)), "open", ts, null);
     cache = null;
+    // a new email page's post shows in the feed, and nothing more: no alerts to the people it names or fits
+    if (isNew) { NP.add(id, meId, ageHours(me)); return { status: 200, body: { ok: true, post: postView(postRow(id), meId), notified: [] } }; }
     if (v.p.detail) tellMentioned({ text: String(v.p.detail), author: meId, byHandle: c.byHandle, canSee: visible, tell, authorHandle: me.handle, where: "in a post", url: `/feed/p/${id}`, key: `mn:${id}` });
     if (v.p.type === "recommend") {
       const gh = v.p.link && v.p.rec === "repo" ? v.p.link.match(/^https:\/\/github\.com\/([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+?)(?:\.git)?\/?$/) : null;
@@ -325,11 +344,12 @@ export function feed(c: FeedCtx) {
     const mine = viewer ? (q("SELECT kind FROM post_kudos WHERE post=? AND sender=? AND day=?").get(row.id, viewer, day) as any)?.kind || null : null;
     const helped = viewer ? !!q("SELECT 1 FROM post_links WHERE post=? AND src=? AND kind='help'").get(row.id, viewer) : false;
     return { id: row.id, type: row.type, fields: f, sentence: sentence(f), text: sentenceText(pr?.handle || "someone", f), detail: f.detail || "", status: row.status, ts: row.ts, comments: commentCount(row.id),
-      author: { handle: pr?.handle, name: pr?.name || pr?.handle, avatar: pr ? avatarOf(pr) : null }, mine: viewer === row.author, kudos: tally, myKudos: mine, helped, url: `${hub}/feed/p/${row.id}` };
+      author: { handle: pr?.handle, name: pr?.name || pr?.handle, avatar: pr ? avatarOf(pr) : null }, mine: viewer === row.author, ...(viewer === row.author && NP.has(row.id) && !c.listed(pr) ? { unlisted: true } : {}), kudos: tally, myKudos: mine, helped, url: `${hub}/feed/p/${row.id}` };
   }
   function closePost(meId: string, id: string, del: boolean) {
     const row = postRow(id); if (!row || row.author !== meId) return { status: 404, body: { error: "not found" } };
     if (del) { for (const t of ["posts WHERE id", "post_links WHERE post", "post_kudos WHERE post", "post_reports WHERE post"]) q(`DELETE FROM ${t}=?`).run(id); dropComments(id); try { c.dropNotices?.(id); } catch { /* best effort */ } }
+    else if (row.status === "hidden") return { status: 404, body: { error: "not found" } };   // closing it must not bring it back
     else q("UPDATE posts SET status='closed', closed=? WHERE id=?").run(c.now(), id);
     cache = null; return { status: 200, body: { ok: true } };
   }
@@ -344,7 +364,7 @@ export function feed(c: FeedCtx) {
   function depthOf(id: string | null): number { let d = 0, cur = id ? cmRow(id) : null; while (cur?.parent && d < 20) { d++; cur = cmRow(cur.parent); } return d; }
   function addComment(meId: string, postId: string, b: any): { status: number; body: any } {
     const row = postRow(postId), author = row ? c.profile(row.author) : null;
-    if (!row || row.status === "hidden" || !visible(author)) return { status: 404, body: { error: "not found" } };
+    if (!row || row.status === "hidden" || !shown(author)) return { status: 404, body: { error: "not found" } };
     const no = c.wait(meId, "comment"); if (no) return no; const me = c.profile(meId);
     if (q("SELECT 1 FROM post_bans WHERE member=?").get(meId)) return { status: 403, body: { error: "Commenting is turned off for this account." } };
     const text = cleanComment(b?.text); if (text.length < 2) return { status: 400, body: { error: "Write a comment first." } };
@@ -426,6 +446,7 @@ export function feed(c: FeedCtx) {
   function sendPost(meId: string, postId: string, handles: string[]): { status: number; body: any } {
     const row = postRow(postId); if (!row || row.author !== meId) return { status: 404, body: { error: "not found" } };
     if (row.status !== "open") return { status: 409, body: { error: "This post is closed." } };
+    const no = c.wait(meId, "send it to people"); if (no?.body.opens) return no;   // a new email page's post stays in the feed
     const already = (q("SELECT COUNT(*) n FROM post_links WHERE post=? AND src=? AND kind='send'").get(postId, meId) as any).n;
     const out: { handle: string; state: string }[] = []; let left = 10 - already;
     for (const h of [...new Set(handles.map(x => String(x).toLowerCase().replace(/^@/, "")))].slice(0, 10)) {
@@ -476,9 +497,11 @@ export function feed(c: FeedCtx) {
       tell(row.author, { title: n > 1 ? `${n} people sent kudos on your post today` : `@${me?.handle} sent ${POST_KUDOS[kind]} on your post`, body: sentenceText(c.profile(row.author)?.handle || "you", fieldsOf(row)), ctaLabel: "See the post", ctaUrl: `/feed/p/${postId}`, key: `pk:${postId}:${day}` }); }
     return { status: 200, body: { ok: true, kind } };
   }
+  const hidePost = (id: string) => { q("UPDATE posts SET status='hidden' WHERE id=?").run(id); cache = null; };
   function report(meId: string, postId: string, reason: string) {
-    if (!postRow(postId)) return { status: 404, body: { error: "not found" } };
+    const row = postRow(postId); if (!row) return { status: 404, body: { error: "not found" } };
     q("INSERT OR REPLACE INTO post_reports VALUES (?,?,?,?)").run(postId, meId, clean(reason, 200), c.now());
+    if (row.author !== meId && NP.flag(postId, "reported")) hidePost(postId);   // written by a new email page: hidden until a person looks
     return { status: 200, body: { ok: true } };
   }
 
@@ -522,6 +545,7 @@ export function feed(c: FeedCtx) {
     if (cache && Date.now() - cache.at < 30_000) return cache.items;
     const pub = new Map<string, any>(); for (const pr of q("SELECT * FROM profiles WHERE handle IS NOT NULL").all() as any[]) if (visible(pr)) pub.set(pr.id, pr);
     const who = (pr: any) => ({ handle: pr.handle, name: pr.name || pr.handle, avatar: avatarOf(pr) });
+    const newPage = (id: string) => { const pr = c.profile(id); return shown(pr) ? pr : null; };   // only its posts: no "joined", friends or city items
     const items: Item[] = [];
     const hosted = new Map((q("SELECT profile_id, claimed, created FROM gh_accounts").all() as any[]).map(r => [r.profile_id, r]));
     for (const pr of pub.values()) {
@@ -547,7 +571,7 @@ export function feed(c: FeedCtx) {
     if (q("SELECT 1 FROM sqlite_master WHERE type='table' AND name='gifts'").get())
       for (const g of q("SELECT giver, recipient, repo, ts FROM gifts ORDER BY ts DESC LIMIT 200").all() as any[]) { const A = pub.get(g.giver), B = pub.get(g.recipient); if (A && B) items.push({ kind: "gift", ts: g.ts, who: who(A), other: who(B), text: g.repo || "" }); }
     for (const t of c.toolItems ? c.toolItems() : []) { const A = pub.get(t.owner); if (A) items.push({ kind: "tool", ts: t.ts, who: who(A), text: t.name, url: `/tools#t-${t.id}` }); }
-    for (const r of q("SELECT * FROM posts WHERE status<>'hidden' ORDER BY ts DESC LIMIT 300").all() as any[]) { const A = pub.get(r.author); if (A) items.push({ kind: r.type === "recommend" ? "rec" : "post", ts: r.ts, who: who(A), post: r }); }
+    for (const r of q("SELECT * FROM posts WHERE status<>'hidden' ORDER BY ts DESC LIMIT 300").all() as any[]) { const A = pub.get(r.author) || newPage(r.author); if (A) items.push({ kind: r.type === "recommend" ? "rec" : "post", ts: r.ts, who: who(A), post: r }); }
     for (const r of AP().feedRows()) if (pub.has(r.owner)) items.push({ kind: "agent", ts: r.ts, agent: r });   // no `who`: an agent post is nobody's activity
     items.sort((a, b) => String(b.ts).localeCompare(String(a.ts)));
     cache = { at: Date.now(), items }; return items;
@@ -680,7 +704,7 @@ var t=document.createElement('div');t.className='fd-tip';t.setAttribute('role','
       `<button type="button" class="fd-btn" data-comments aria-expanded="${standalone ? "true" : "false"}" title="Comments">&#128172; <span data-ccount>${v.comments ? v.comments : "Comment"}</span></button>`,
       v.mine || !v.author.handle ? "" : `<a class="fd-btn" href="/messages/@${esc(v.author.handle)}?about=${esc(v.id)}" title="Message @${esc(v.author.handle)} about this post">Message</a>`,
       `<span class="fd-menu"><button type="button" class="fd-btn" data-share aria-haspopup="true">Share</button><span class="fd-pop" hidden role="menu"></span></span>`,
-      v.mine ? `${rec ? "" : `<button type="button" class="fd-btn" data-matches>People who match</button>`}<span class="fd-menu fd-own"><button type="button" class="fd-btn fd-dots" data-own aria-haspopup="true" aria-label="More for your post" title="More">&#8943;</button><span class="fd-pop" hidden role="menu">${v.status === "open" ? `<button type="button" role="menuitem" data-close>Close (mark done)</button>` : ""}<button type="button" role="menuitem" data-delete>Delete</button><span class="fd-confirm" hidden>Delete this post? <button type="button" data-yes>Yes</button> <button type="button" data-no>Cancel</button></span></span></span>` : (viewer ? `<button type="button" class="fd-btn" data-report title="Report this post">Report</button>` : ""),
+      v.mine ? `${rec || v.unlisted ? "" : `<button type="button" class="fd-btn" data-matches>People who match</button>`}<span class="fd-menu fd-own"><button type="button" class="fd-btn fd-dots" data-own aria-haspopup="true" aria-label="More for your post" title="More">&#8943;</button><span class="fd-pop" hidden role="menu">${v.status === "open" ? `<button type="button" role="menuitem" data-close>Close (mark done)</button>` : ""}<button type="button" role="menuitem" data-delete>Delete</button><span class="fd-confirm" hidden>Delete this post? <button type="button" data-yes>Yes</button> <button type="button" data-no>Cancel</button></span></span></span>` : (viewer ? `<button type="button" class="fd-btn" data-report title="Report this post">Report</button>` : ""),
     ].join("");
     return `<article class="fd-card fd-post" data-post="${esc(v.id)}" data-url="${esc(v.url)}" data-text="${esc(v.text)}">
 <div class="fd-top">${avatarHtml(v.author)}<div style="min-width:0;flex:1"><div class="sent"><a class="who" href="/@${esc(v.author.handle)}/">${esc(v.author.name)}</a> ${sent}${/[.!?]$/.test(v.sentence.map((x: any) => x[0]).join("")) ? "" : "."}</div>
@@ -732,16 +756,16 @@ ${v.detail && !f.simple ? `<p class="det">${linkMentions(linkify(v.detail), isMe
   const ASK_CHIPS: [string, string][] = [["someone", "\u{1F9D1}\u200D\u{1F91D}\u200D\u{1F9D1} someone"], ["code", "\u{1F4BB} code"], ["work", "\u{1F4BC} work"], ["clients", "\u{1F91D} clients"], ["feedback", "\u{1F4AC} feedback"], ["other", "\u2728 something else"]];
   const REC_CHIPS: [string, string][] = [["recommend:repo", "\u{1F4E6} a repo"], ["recommend:model", "\u{1F916} an AI model"], ["recommend:tool", "\u{1F6E0}\uFE0F a tool"], ["recommend:read", "\u{1F4D6} something to read"], ["recommend:person", "\u{1F464} a person"], ["recommend:other", "\u2728 something else"]];
   function composerHtml(me: string) {
-    const w = c.wait(me, "post")?.body, opens = w?.opens || "", d = draftOf(me);
+    const w = mayPost(me)?.body, opens = w?.opens || "", links = w ? "" : c.opensAt?.(me) || "", d = draftOf(me);
     const chips = (fam: string, list: [string, string][]) => `<div class="fd-chips2" data-chips="${fam}" role="group" aria-label="What kind" hidden>${list.map(([v, l]) => `<button type="button" data-kind="${v}" aria-pressed="false">${l}</button>`).join("")}</div>`;
-    return `<section class="fd-card fd-comp" aria-label="Post to the network"${opens ? ` data-opens="${esc(opens)}"` : ""}${d ? ` data-draft="${esc(JSON.stringify(d))}"` : ""}>
-${opens ? `<p class="fd-wait"><b>You can post from <time datetime="${esc(opens)}" data-opens-at>${esc(w!.opens_text!)}</time>.</b> New pages made with email wait 3 days, to keep spam out. Write it now and we keep your draft here.</p>` : ""}
+    return `<section class="fd-card fd-comp" aria-label="Post to the network"${opens ? ` data-opens="${esc(opens)}"` : ""}${links ? ` data-nolinks="${esc(links)}"` : ""}${d ? ` data-draft="${esc(JSON.stringify(d))}"` : ""}>
+${opens ? `<p class="fd-wait"><b>You can post ${w.again ? "again " : ""}from <time datetime="${esc(opens)}" data-opens-at>${esc(w.opens_text)}</time>.</b> ${w.again ? "New pages can post once in 24 hours." : "New pages made with email wait 3 days, to keep spam out."} Write it now and we keep your draft here.</p>` : links ? `<p class="fd-wait"><b>You can post now.</b> New pages can post once in 24 hours, text only. Links work from <time datetime="${esc(links)}" data-opens-at>${esc(opensText(links))}</time>.</p>` : ""}
 <div class="fd-big" role="group" aria-label="What kind of post"><button type="button" data-fam="ask" aria-pressed="false"><b>\u{1F64B}</b><span>I need...</span></button><button type="button" data-fam="rec" aria-pressed="false"><b>\u{1F4A1}</b><span>I recommend...</span></button></div>
 ${chips("ask", ASK_CHIPS)}${chips("rec", REC_CHIPS)}
 <div class="fd-write" data-write hidden><label class="fd-sr" for="fd-text">Your post</label><textarea id="fd-text" data-text data-mention maxlength="280" rows="3" placeholder="Say it in your own words"></textarea>
 <div class="fd-row2"><span class="fd-count" data-count>0 / 280</span><span class="fd-hint" data-hint hidden>Add a link (https://...) so people can find it.</span></div>
 <div class="fd-prev" data-prev hidden></div><p class="fd-err" data-err hidden></p>
-<div class="fd-foot" data-foot><span class="fd-count" data-foot-t role="status">${opens ? "Only you see your draft. It is not posted by itself." : d ? "Your saved draft. It is not posted until you tap Post." : "Text only. Caldera sends it to the people who fit."}</span><button type="button" class="fd-btn pri fd-postbtn" data-post-it>${opens ? "Save draft" : "Post"}</button></div></div></section><section class="fd-card fd-match" data-newmatch hidden></section>`;
+<div class="fd-foot" data-foot><span class="fd-count" data-foot-t role="status">${opens ? "Only you see your draft. It is not posted by itself." : d ? "Your saved draft. It is not posted until you tap Post." : links ? "Text only. Everyone can see it in the feed." : "Text only. Caldera sends it to the people who fit."}</span><button type="button" class="fd-btn pri fd-postbtn" data-post-it>${opens ? "Save draft" : "Post"}</button></div></div></section><section class="fd-card fd-match" data-newmatch hidden></section>`;
   }
   const SCRIPT = (me: string | null, invite: string) => `<style>${MENTION_CSS}</style>${me ? "" : GATE_CSS + `<script>${GATE_JS}</script>`}<script>${MENTION_JS}</script><script>(function(){var ME=${JSON.stringify(me)},INV=${JSON.stringify(invite)},REF=${JSON.stringify(invite ? refParam(invite, "&") : "")},HINT=${JSON.stringify(TYPE_HINT)};
 ${sentence.toString()}
@@ -806,15 +830,15 @@ if(el.hasAttribute('data-crep')){if(el.getAttribute('data-sure')!=='1'){el.setAt
 api('/v1/comments/'+li.getAttribute('data-c')+'/report',{reason:'reported from the thread'}).then(function(x){if(x.ok){el.textContent='Reported';el.disabled=true;tip('Thanks. We will take a look.')}})}})}
 $$('.fd-post').forEach(wire);
 // the composer: two big choices, optional chips, one text box
-var comp=$('.fd-comp');if(comp){var prev=$('[data-prev]',comp),err=$('[data-err]',comp),ta=$('[data-text]',comp),cnt=$('[data-count]',comp),hint=$('[data-hint]',comp),write=$('[data-write]',comp),FAM=null,KIND='',PH=${JSON.stringify(PH)},NEEDLINK=${JSON.stringify(REC_NEEDS_LINK)};
+var comp=$('.fd-comp');if(comp){var prev=$('[data-prev]',comp),err=$('[data-err]',comp),ta=$('[data-text]',comp),cnt=$('[data-count]',comp),hint=$('[data-hint]',comp),write=$('[data-write]',comp),FAM=null,KIND='',NOL=comp.getAttribute('data-nolinks'),LINK=new RegExp(${JSON.stringify(LINK_RE.source)},'i'),HT=hint.textContent,PH=${JSON.stringify(PH)},NEEDLINK=${JSON.stringify(REC_NEEDS_LINK)};
 var calm=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 function pop(el){if(calm)return;el.classList.remove('fd-pop1');void el.offsetWidth;el.classList.add('fd-pop1')}
 function vals(){var k=KIND||(FAM==='rec'?'recommend:other':'other'),o={text:ta.value.trim()};if(k.indexOf('recommend:')===0){o.type='recommend';o.rec=k.slice(10)}else o.type=k;return o}
 function link(t){var m=t.match(/https?:\\/\\/[^\\s"'<>]+/i);return m?m[0].replace(/[.,;:!?)\\]]+$/,''):''}
-function render(){var o=vals(),l=link(o.text);cnt.textContent=ta.value.length+' / 280';hint.hidden=!(o.type==='recommend'&&NEEDLINK.indexOf(o.rec)>=0&&o.text.length>3&&!/^https:/.test(l));
+function render(){var o=vals(),l=link(o.text);cnt.textContent=ta.value.length+' / 280';if(NOL){var hl=LINK.test(o.text);hint.hidden=!hl;hint.textContent=hl?'Links work from '+localAt(NOL)+'. Take the link out to post now. We keep your text.':HT}else hint.hidden=!(o.type==='recommend'&&NEEDLINK.indexOf(o.rec)>=0&&o.text.length>3&&!/^https:/.test(l));
 if(!o.text){prev.hidden=true;return}var d=(l?o.text.replace(l,' '):o.text).replace(/\\s+/g,' ').replace(/\\s+([.,;:!?])/g,'$1').trim();prev.hidden=false;prev.textContent='';var b=document.createElement('b');b.textContent=(ME?'@'+INV:'You')+' ';prev.appendChild(b);
 sentence({simple:true,type:o.type,detail:d||o.text}).forEach(function(x){var s=document.createElement('span');if(x[1])s.className='slot';s.textContent=x[0];prev.appendChild(s)});if(l){var c=document.createElement('div');c.style.cssText='margin-top:6px;color:var(--text-muted);font-size:13px';try{c.textContent='Link: '+new URL(l).hostname.replace(/^www\\./,'')}catch(x){c.textContent='Link: '+l}prev.appendChild(c)}}
-function setPh(){ta.placeholder=PH[KIND]||(FAM==='rec'?'What you recommend, and why (add the link)':'What you need, in your own words')}
+function setPh(){var h=PH[KIND]||(FAM==='rec'?'What you recommend, and why (add the link)':'What you need, in your own words');ta.placeholder=NOL?h.replace(/\\s*(https?:\\/\\/\\S+|\\(add the link\\))/g,''):h}
 $$('[data-fam]',comp).forEach(function(b){b.addEventListener('click',function(){FAM=b.getAttribute('data-fam');KIND='';$$('[data-fam]',comp).forEach(function(x){x.setAttribute('aria-pressed',String(x===b))});pop(b);
 $$('[data-chips]',comp).forEach(function(c){c.hidden=c.getAttribute('data-chips')!==FAM});$$('[data-kind]',comp).forEach(function(x){x.setAttribute('aria-pressed','false')});write.hidden=false;err.hidden=true;setPh();render();ta.focus()})});
 $$('[data-kind]',comp).forEach(function(b){b.addEventListener('click',function(){var k=b.getAttribute('data-kind'),on=KIND!==k;KIND=on?k:'';$$('[data-kind]',comp).forEach(function(x){x.setAttribute('aria-pressed',String(on&&x===b))});if(on)pop(b);setPh();render();ta.focus()})});
@@ -822,7 +846,7 @@ ta.addEventListener('input',render);
 // a page that can't post yet, or a draft from then: the text is kept on the server as it is written, and never posted by itself
 var OPENS=comp.getAttribute('data-opens'),DR=comp.getAttribute('data-draft'),footT=$('[data-foot-t]',comp),dT=0;
 function keep(say){clearTimeout(dT);return api('/v1/posts/draft',vals()).then(function(x){if(x.ok)footT.textContent=ta.value.trim()?'Draft saved. Only you see it. It is not posted by itself.':'Draft removed.';else if(say){err.textContent=x.j.error||'Could not save your draft';err.hidden=false}return x})}
-if(OPENS||DR)ta.addEventListener('input',function(){clearTimeout(dT);dT=setTimeout(keep,900)});
+if(OPENS||DR||NOL)ta.addEventListener('input',function(){clearTimeout(dT);dT=setTimeout(keep,900)});
 if(DR){try{var dv=JSON.parse(DR);FAM=dv.kind.indexOf('recommend:')===0?'rec':'ask';KIND=dv.kind;$$('[data-fam]',comp).forEach(function(x){x.setAttribute('aria-pressed',String(x.getAttribute('data-fam')===FAM))});$$('[data-chips]',comp).forEach(function(c){c.hidden=c.getAttribute('data-chips')!==FAM});$$('[data-kind]',comp).forEach(function(x){x.setAttribute('aria-pressed',String(x.getAttribute('data-kind')===KIND))});write.hidden=false;ta.value=dv.text;setPh();render()}catch(e){}}
 function burst(el){if(calm)return;var r=el.getBoundingClientRect();['\u{1F389}','\u2728','\u{1F64C}','\u{1F4A5}','\u2B50','\u{1F680}'].forEach(function(em,i){var s=document.createElement('span');s.textContent=em;s.className='fd-burst';s.style.left=(r.left+r.width/2-10)+'px';s.style.top=(r.top-6)+'px';s.style.setProperty('--dx',(Math.cos(i)*60)+'px');s.style.setProperty('--dy',(-40-Math.random()*50)+'px');document.body.appendChild(s);setTimeout(function(){s.remove()},900)})}
 $('[data-post-it]',comp).addEventListener('click',function(){var btn=this,o=vals();err.hidden=true;btn.disabled=true;clearTimeout(dT);if(OPENS&&Date.parse(OPENS)>Date.now()){keep(true).then(function(){btn.disabled=false});return}api('/v1/posts',o).then(function(x){btn.disabled=false;if(!x.ok){err.textContent=x.j.error||'Could not post';err.hidden=false;return}
@@ -878,12 +902,12 @@ ${author ? `<p class="fd-shared">Showing posts and activity from <a href="/@${es
   }
   function postPage(res: http.ServerResponse, id: string, me: string | null, inv: string, req?: http.IncomingMessage) {
     const row = postRow(id); const author = row ? c.profile(row.author) : null;
-    if (!row || row.status === "hidden" || !visible(author)) { res.writeHead(404, { "content-type": "text/html; charset=utf-8" }); res.end(c.navify(`<!doctype html><html><head><meta charset="utf-8"><title>Not found - Caldera</title></head><body><main class="fd"><h1>That post isn't here</h1><p class="lede">It may have been deleted. <a href="/feed">Back to the feed</a></p></main></body></html>`, "/feed")); return; }
+    if (!row || row.status === "hidden" || !shown(author)) { res.writeHead(404, { "content-type": "text/html; charset=utf-8" }); res.end(c.navify(`<!doctype html><html><head><meta charset="utf-8"><title>Not found - Caldera</title></head><body><main class="fd"><h1>That post isn't here</h1><p class="lede">It may have been deleted. <a href="/feed">Back to the feed</a></p></main></body></html>`, "/feed")); return; }
     const v = postView(row, me), meH = me ? c.profile(me)?.handle || "" : "", invBy = inv ? c.byHandle(inv) : null;
     const og = c.ogTags ? c.ogTags({ url: v.url, image: `${hub}/feed/p/${id}.png`, title: v.text, description: v.detail || `On Caldera, the social network for GitHub and Obsidian.` }) : "";
     const shared = !me && invBy && visible(invBy) ? `<div class="fd-shared"><b>${esc(invBy.name || "@" + invBy.handle)}</b> shared this with you. <a rel="nofollow" href="/auth/github?invite=${encodeURIComponent(invBy.handle)}&back=${encodeURIComponent("/feed/p/" + id)}">Sign up with GitHub</a> to reply, and you'll start as friends.</div>` : "";
     const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(v.text)} - Caldera</title><link rel="canonical" href="${hub}/feed/p/${esc(id)}">
-<meta name="description" content="${esc(v.detail || v.text)}">${og}<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="description" content="${esc(v.detail || v.text)}">${visible(c.profile(row.author)) ? "" : `<meta name="robots" content="noindex">`}${og}<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono&display=swap">
 <link rel="stylesheet" href="/assets/theme.css"><link rel="stylesheet" href="/assets/site.css">${CSS}${FLEET_FEED_CSS}</head><body><main class="fd">
 <p style="margin:0 0 12px"><a href="/feed">&larr; Feed</a></p>${shared}<div class="fd-list">${postHtml(v, me, true)}</div>${me ? "" : `<div style="margin-top:16px">${SIGNIN("/feed/p/" + id, invBy && visible(invBy) ? invBy.handle : "")}</div>`}
@@ -902,7 +926,7 @@ ${author ? `<p class="fd-shared">Showing posts and activity from <a href="/@${es
     if (req.method === "GET" && m) {
       if (!m[2]) { postPage(res, m[1], c.memberOf(req), String(url.searchParams.get("invite") || "").toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 31), req); return true; }
       const row = postRow(m[1]), author = row ? c.profile(row.author) : null;
-      if (!row || row.status === "hidden" || !visible(author) || !c.postCard) { res.writeHead(404); res.end(); return true; }
+      if (!row || row.status === "hidden" || !shown(author) || !c.postCard) { res.writeHead(404); res.end(); return true; }
       const key = m[1] + ":" + row.status; let hit = cards.get(key);
       if (!hit || Date.now() - hit.at > 6 * 3600_000) { const f = fieldsOf(row); hit = { at: Date.now(), png: await c.postCard({ handle: author.handle, name: author.name || author.handle, sentence: sentence(f).map(x => x[0]).join("") + ".", detail: f.detail || "" }) }; cards.set(key, hit); if (cards.size > 300) cards.delete(cards.keys().next().value!); }
       res.writeHead(200, { "content-type": "image/png", "cache-control": "public, max-age=3600" }); res.end(hit.png); return true;
@@ -917,7 +941,7 @@ ${author ? `<p class="fd-shared">Showing posts and activity from <a href="/@${es
     if (req.method === "GET" && p === "/v1/me/notices") { const me = c.memberOf(req); if (!me) { c.json(res, 401, { error: "sign in" }); return true; } c.json(res, 200, noticesFor(me, url.searchParams.get("since") || "")); return true; }
     m = p.match(/^\/v1\/posts\/([0-9a-f]{12})\/comments$/);
     if (req.method === "GET" && m) {
-      const me = c.memberOf(req), row = postRow(m[1]); if (!row || row.status === "hidden" || !visible(c.profile(row.author))) { c.json(res, 404, { error: "not found" }); return true; }
+      const me = c.memberOf(req), row = postRow(m[1]); if (!row || row.status === "hidden" || !shown(c.profile(row.author))) { c.json(res, 404, { error: "not found" }); return true; }
       if (url.searchParams.get("format") === "html") { c.json(res, 200, { html: commentsHtml(m[1], me, row.author), count: commentCount(m[1]) }); return true; }
       const strip = (v: any): any => ({ id: v.id, parent: v.parent, ts: v.ts, deleted: v.removed, text: v.body, author: v.author ? { handle: v.author.handle, name: v.author.name } : null, replies: v.replies.map(strip) });
       c.json(res, 200, { count: commentCount(m[1]), comments: threadOf(m[1]).map(strip) }); return true;
@@ -943,9 +967,11 @@ ${author ? `<p class="fd-shared">Showing posts and activity from <a href="/@${es
       const me = c.memberOf(req); if (!me) { c.json(res, 401, { error: "Sign in to do that." }); return true; }
       const b = await c.readBody(req).catch(() => ({}));
       if (p === "/v1/posts") {
-        const no = mayPost(me); if (no) { if (no.body.opens) saveDraft(me, b); c.json(res, no.status, no.body); return true; }
+        const no = mayPost(me, b); if (no) { if (no.body.opens) saveDraft(me, b); c.json(res, no.status, no.body); return true; }
         if (c.tooMany("post:" + me, 10)) { c.json(res, 429, { error: "Slow down a little." }); return true; }
-        const r = createPost(me, b); if (r.status === 200) saveDraft(me, null); if (r.status === 200) r.body.html = postHtml(r.body.post, me); c.json(res, r.status, r.body); return true;
+        const first = neverPosted(me), r = createPost(me, b); if (r.status === 200) saveDraft(me, null);
+        if (r.status === 200 && first) c.track?.(req, "first_post", `${c.isEmailPage?.(me) ? "email" : "other"}:${ageHours(c.profile(me))}`);   // detail = kind of account : its age in hours
+        if (r.status === 200) r.body.html = postHtml(r.body.post, me); c.json(res, r.status, r.body); return true;
       }
       const [, id, act] = p.match(/^\/v1\/posts\/([0-9a-f]{12})\/(\w+)$/)!;
       const r = act === "send" ? sendPost(me, id, Array.isArray(b.to) ? b.to : [b.to].filter(Boolean)) : act === "help" ? helpPost(me, id) : act === "answer" ? answer(me, id, String(b.from || ""), !!b.yes)
@@ -1031,21 +1057,29 @@ cf.querySelector('[data-no]').addEventListener('click',function(){cf.parentNode.
     head: `<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono&display=swap"><link rel="stylesheet" href="/assets/theme.css"><link rel="stylesheet" href="/assets/site.css">` + CSS }));
   AP();   // creates its tables at startup
 
+  const dropPost = (id: string) => { for (const t of ["posts WHERE id", "post_links WHERE post", "post_kudos WHERE post", "post_reports WHERE post"]) q(`DELETE FROM ${t}=?`).run(id); dropComments(id); cache = null; };
   // ---------------------------------------------------------------- operator tools (admin.js)
   const admin = {
     postsList: () => (q("SELECT p.id, p.type, p.status, p.ts, pr.handle, (SELECT COUNT(*) FROM post_reports r WHERE r.post=p.id) reports FROM posts p LEFT JOIN profiles pr ON pr.id=p.author ORDER BY reports DESC, p.ts DESC LIMIT 200").all() as any[])
       .map(r => ({ ...r, text: (() => { const row = postRow(r.id); return row ? sentenceText(r.handle || "?", fieldsOf(row)) : ""; })() })),
-    postHide: (id: string) => { q("UPDATE posts SET status='hidden' WHERE id=?").run(id); cache = null; return { hidden: id }; },
-    postDelete: (id: string) => { for (const t of ["posts WHERE id", "post_links WHERE post", "post_kudos WHERE post", "post_reports WHERE post"]) q(`DELETE FROM ${t}=?`).run(id); dropComments(id); cache = null; return { deleted: id }; },
+    postHide: (id: string) => { NP.flag(id, "removed"); hidePost(id); return { hidden: id }; },
+    /** a person looked at a hidden post and keeps it: visible again, and new reports don't hide it by themselves */
+    postShow: (id: string) => { NP.keep(id); q("DELETE FROM post_reports WHERE post=?").run(id); q("UPDATE posts SET status=CASE WHEN closed IS NULL THEN 'open' ELSE 'closed' END WHERE id=? AND status='hidden'").run(id); cache = null; return { shown: id }; },
+    /** the switch: on = new email pages wait 3 days before they post; off = 1 text post a day from the start */
+    postWait: (v?: string) => { if (v === "on" || v === "off") NP.set(v === "on", "set by hand"); return NP.status(); },
+    /** an account taken down by the operator: its new-page posts count as removed */
+    accountRemoved: (id: string) => { for (const r of q("SELECT post FROM new_posts WHERE author=? AND flagged IS NULL").all(id) as any[]) NP.flag(r.post, "removed"); },
+    postDelete: (id: string) => { NP.flag(id, "removed"); dropPost(id); return { deleted: id }; },
     /** reported comments first, then the newest */
     commentsList: () => (q("SELECT m.id, m.post, m.status, m.ts, m.body, pr.handle, (SELECT COUNT(*) FROM comment_reports r WHERE r.comment=m.id) reports FROM post_comments m LEFT JOIN profiles pr ON pr.id=m.author ORDER BY reports DESC, m.ts DESC LIMIT 200").all() as any[]),
     commentHide: (id: string) => { q("UPDATE post_comments SET status='hidden' WHERE id=?").run(id); return { hidden: id }; },
-    postBan: (handle: string, reason = "") => { const pr = c.byHandle(handle); if (!pr) return { error: "unknown handle" }; q("INSERT OR REPLACE INTO post_bans VALUES (?,?,?)").run(pr.id, reason, c.now()); q("UPDATE posts SET status='hidden' WHERE author=?").run(pr.id); AP().admin.hideOwner(pr.id); cache = null; return { banned: handle }; },
+    postBan: (handle: string, reason = "") => { const pr = c.byHandle(handle); if (!pr) return { error: "unknown handle" }; q("INSERT OR REPLACE INTO post_bans VALUES (?,?,?)").run(pr.id, reason, c.now()); admin.accountRemoved(pr.id); q("UPDATE posts SET status='hidden' WHERE author=?").run(pr.id); AP().admin.hideOwner(pr.id); cache = null; return { banned: handle }; },
     postUnban: (handle: string) => { const pr = c.byHandle(handle); if (pr) q("DELETE FROM post_bans WHERE member=?").run(pr.id); return { unbanned: handle }; },
   };
   /** deleting a profile takes its posts, links, kudos and reports with it */
   function erase(id: string) {
-    for (const r of q("SELECT id FROM posts WHERE author=?").all(id) as any[]) admin.postDelete(r.id);
+    for (const r of q("SELECT id FROM posts WHERE author=?").all(id) as any[]) dropPost(r.id);
+    NP.erase(id);
     for (const r of q("SELECT id FROM post_comments WHERE author=?").all(id) as any[]) removeComment(r.id);
     q("DELETE FROM comment_reports WHERE reporter=?").run(id);
     for (const sql of ["DELETE FROM post_links WHERE src=? OR dst=?", "DELETE FROM post_kudos WHERE sender=?", "DELETE FROM post_reports WHERE reporter=?", "DELETE FROM post_bans WHERE member=?", "DELETE FROM post_drafts WHERE member=?"]) { const n = (sql.match(/\?/g) || []).length; q(sql).run(...Array(n).fill(id)); }
