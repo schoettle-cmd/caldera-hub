@@ -31,8 +31,8 @@ export function agentNote(v: unknown): string {
   return s.replace(/\s+/g, " ").trim().slice(0, AB.noteMax);
 }
 
-/** where the member turned the switch on: "home" is the card on the battle screen, "invite" the approve page of an agent invite */
-export type AbPlace = "settings" | "world" | "home" | "invite";
+/** where the member turned the switch on: "home" is the card on the battle screen, "invite" the approve page of an agent invite, "claim" an open practice record (agentopen.ts) */
+export type AbPlace = "settings" | "world" | "home" | "invite" | "claim";
 export const abPlace = (v: unknown): AbPlace => v === "settings" || v === "home" ? v : "world";
 
 export interface AgentMove { night: number; kind: string; detail: string; agent: string; at: number }

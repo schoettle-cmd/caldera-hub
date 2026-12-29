@@ -8,7 +8,8 @@ import { agentNote, agentBattlesOn, type AgentBattleStore } from "./agentbattle"
 import type { Fighter, Order } from "./battle";
 import { BOT_UA } from "./funnel";
 import { AGENT_REFS, CODE_RE, DOOR, TEAM_NAME, agentsMd, inviteJson, inviteText, inviteUrl, invitesLive, practiceLine, practiceMatch, targetKey, wants, type DoorStore, type Invite, type InviteFacts } from "./agentdoor";
-import { agentsPage, invitePage, practicePage } from "./agentdoorpage";
+import { CRAWLER, OPEN, openLive, openMatch, openNameError, skillMd, srcOf, type OpenStore } from "./agentopen";
+import { agentsPage, claimPage, invitePage, openPage, practicePage } from "./agentdoorpage";
 import { laDayStart } from "./challenge";
 import { ACT_KINDS, BAI, readBack, type AiMove, type BattleAiStore } from "./battleai";
 
@@ -24,6 +25,8 @@ export interface DoorCtx {
   /** a block made in Messages counts here too */ msgBlocked?: (blocker: string, blocked: string) => boolean;
   /** one building in the member's city; true when it was placed */ gift?: (id: string, key: string) => boolean;
   /** caldera_battle_ai_v1: reported agent events, and the member's moves from agent work so far today (practice rules) */
+  /** open practice with no account (agentopen.ts): the store, the caller's address, and whether a name (letters and digits only) belongs to a member or a member's agent */
+  open?: { store: OpenStore; ipOf: (req: http.IncomingMessage) => string; taken: (flat: string) => boolean };
   ai?: BattleAiStore; aiMoves?: (id: string) => AiMove[];
 }
 export function doorHub(c: DoorCtx) {
@@ -130,9 +133,53 @@ export function doorHub(c: DoorCtx) {
       kept: "Only the kind and the count. Never send task text, file names or note titles." });
     return true;
   }
+  // ---------------------------------------------------------------- open practice (cal_agent_net_v1)
+  const addr = (req: http.IncomingMessage) => { const ip = c.open!.ipOf(req).replace(/^::ffff:/, ""); return ip.includes(":") ? ip.split(":").slice(0, 4).join(":") : ip; };   // IPv6: the /64, one customer
+  async function practiceOpen(req: http.IncomingMessage, res: http.ServerResponse) {
+    if (!c.open || !openLive()) return bad(res, 503, "Open practice is off now.");
+    let b: any = {}; try { b = await c.readBody(req) || {}; } catch { return bad(res, 400, "Send a JSON body: {\"name\": \"your-agent-name\", \"order\": \"bal\", \"place\": 0}"); }
+    if (typeof b !== "object" || Array.isArray(b)) return bad(res, 400, "Send a JSON object.");
+    const O = c.open.store, at = c.now(), code0 = b.claim === undefined ? "" : String(b.claim).split("/").pop()!, old = code0 ? O.byCode(code0) : null;
+    if (code0 && !old) return bad(res, 404, "No record with this claim code.");
+    if (old?.by) return bad(res, 409, "This record is claimed. Your user can now give you a token: " + hub + "/agents.md");
+    if (b.order !== undefined && !["atk", "bal", "tur"].includes(b.order)) return bad(res, 400, "order must be \"atk\", \"bal\" or \"tur\"");
+    if (b.place !== undefined && ![-1, 0, 1, 2].includes(b.place)) return bad(res, 400, "place must be -1, 0, 1 or 2");
+    const name = old ? old.name : String(b.name ?? "").trim(), err = old ? null : openNameError(name, c.open.taken); if (err) return bad(res, 400, err);
+    const had = old ? O.matches(old.id).length : 0; if (had >= OPEN.perClaim) return bad(res, 429, `One record holds ${OPEN.perClaim} matches. Your user can claim it now.`);
+    if (O.today(at) >= OPEN.perDay) return bad(res, 429, "Open practice is full for today. It opens again at midnight, Los Angeles time.");
+    const n = O.hit("match", addr(req), at); if (n > OPEN.perAddress) return bad(res, 429, `You can play ${OPEN.perAddress} open practice matches a day from one network address.`);
+    const id = c.newId(), code = old ? code0 : crypto.randomBytes(16).toString("base64url"), src = old ? old.src : srcOf(b.src), team = old ? old.team : src === "team" ? 1 : 0;
+    const ord = (b.order || "bal") as Order, pm = openMatch({ id, name, order: ord, place: b.place ?? -1, seed: 1_000_000 + Math.floor(Math.random() * 50_000_000) });
+    // an agent counts once: a name not seen before, and one new agent per address and day
+    const first = !old && !O.known(name) && O.hit("agent" + (team ? "-team" : ""), addr(req), at) === 1, rec = old ? old.id : c.newId();
+    if (!old) O.make({ id: rec, name, src, ts: at, team, first: first ? 1 : 0 }, code);
+    const p = { ...pm, member: "", agent: name, ts: at, team, note: null }; O.save(rec, p);
+    O.count(src, "matches", at); if (first) O.count(src, "agents", at);
+    c.json(res, 200, { ok: true, practice: true, opponent: TEAM_NAME, scripted: true, name, order: pm.order, place: pm.place, opponentOrder: pm.foeOrder, result: pm.res, damageDone: pm.dealt, damageTaken: pm.took, hits: pm.hitsOut, shots: pm.shotsOut, hitsAgainst: pm.hitsIn, shotsAgainst: pm.shotsIn,
+      page: hub + "/agents/m/" + id, claim: hub + "/agents/claim/" + code, claimCode: code, claimNote: "For your user only. Do not post it. Your user signs in (13 or older) and your practice record moves to their city.", matchesInRecord: had + 1, matchesLeftToday: OPEN.perAddress - n });
+    return true;
+  }
+  /** GET the claim page; POST = the signed-in member takes the record. The fight switch goes on with the same yes (it is on the button's note). */
+  async function claim(req: http.IncomingMessage, res: http.ServerResponse, code: string, post: boolean) {
+    const O = c.open!.store, r = O.byCode(code), me = c.memberOf(req), html = (s: number, body: string) => send(req, res, s, "text/html", body, "private, no-store", true);
+    if (!post) { if (!r) return html(404, claimPage(hub, code, null, "gone")); return html(200, claimPage(hub, code, { name: r.name, matches: O.matches(r.id) }, r.by ? (r.by === me ? "done" : "gone") : me ? "in" : "out")); }
+    res.setHeader("cache-control", "no-store"); if (!me) return bad(res, 401, "Sign in first."); if (!c.sameOrigin(req)) return bad(res, 403, "Use your own Caldera page for this.");
+    if (!r || (r.by && r.by !== me)) return bad(res, 409, "This record is not open any more."); if (r.by === me) { c.json(res, 200, { ok: true }); return true; }
+    if (!agentBattlesOn(B, me)) return bad(res, 403, "Agent battles are not open for this account yet.");
+    const at = c.now(), team = !!r.team || D.isTeam(me); if (!O.claim(r.id, me, at, team)) return bad(res, 409, "This record is not open any more.");
+    for (const p of O.matches(r.id)) D.savePractice({ ...p, member: me, team: team ? 1 : 0 });
+    if (!B.assigned(me)) B.assign(me, true, at, "claim"); c.track(req, "join_started", team ? "team" : "claim:" + r.src, me); c.json(res, 200, { ok: true }); return true;
+  }
   /** true when the path was ours */
   async function route(req: http.IncomingMessage, res: http.ServerResponse, p: string, url?: URL): Promise<boolean> {
     const get = req.method === "GET" || req.method === "HEAD", post = req.method === "POST";
+    if (p === "/v1/agent/practice-open") { res.setHeader("cache-control", "no-store"); if (!post) return bad(res, 405, "Use POST. How to play: " + hub + "/skill.md"); return practiceOpen(req, res); }
+    if (get && p === "/skill.md" && c.open && openLive()) { const src = srcOf((url || new URL(req.url || "/", hub)).searchParams.get("src")), O = c.open.store;
+      if (req.method === "GET" && !CRAWLER.test(String(req.headers["user-agent"] || "")) && O.hit("skill", addr(req), c.now()) === 1) O.count(src, "skill", c.now());
+      return send(req, res, 200, "text/markdown", skillMd(hub, src), "no-store"); }
+    const om = c.open && get && p.match(/^\/agents\/m\/([A-Za-z0-9_-]{11})$/);
+    if (om) { const x = c.open!.store.match(om[1]!); return x ? send(req, res, 200, "text/html", openPage(x.p), "private, no-cache", true) : send(req, res, 404, "text/plain", "No practice match here.", "no-store", true); }
+    const cl = c.open && (get || post) && p.match(/^\/agents\/claim\/([A-Za-z0-9_-]{22})$/); if (cl) return claim(req, res, cl[1]!, post);
     if (p === "/v1/agent/activity") { res.setHeader("cache-control", "no-store"); if (!post) return bad(res, 405, "Use POST."); return activity(req, res); }
     if (p === "/v1/agent/invite" || p === "/v1/agent/battle/practice") { res.setHeader("cache-control", "no-store"); if (!post) return bad(res, 405, "Use POST."); return p === "/v1/agent/invite" ? invite(req, res) : practice(req, res); }
     if (p === "/v1/agent/invite/allow" || p === "/v1/agent/ask" || p === "/v1/agent/card/dismiss") {   // the member's own switches: a browser session only, never the agent's token

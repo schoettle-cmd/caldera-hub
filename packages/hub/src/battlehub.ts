@@ -28,6 +28,7 @@ import { ARMORY, bombOf, armoryNow, armoryStore, armoryPrefs, alertDue, alertTex
 import { refParam } from "./refcount";
 import { AB, abPlace, agentBattleStore, agentBattlesOn, agentNote, agentHowTo, type AgentPageView } from "./agentbattle";
 import { doorStore, invitesLive, plainFighter } from "./agentdoor";
+import { openStore } from "./agentopen";
 import { doorHub } from "./agentdoorhub";
 import { battleAiStore, aiMovesOf, aiPower, readBack, BAI, type AiMove } from "./battleai";
 import { shotsFor, countOf, costOf, isUnclaimed } from "./battle";
@@ -40,6 +41,7 @@ export interface BattleHubCtx {
   agent?: { tokenOf: (req: http.IncomingMessage) => { owner: string; name: string } | null; names: (owner: string) => string[];
     /** owner: count by member (agents call from curl, which the visitor count drops as a bot) */ track: (req: http.IncomingMessage, step: string, detail: string, owner?: string) => void; page: (v: AgentPageView) => string; card: (v: AgentPageView) => Promise<Buffer>;
     /** the agent door (agentdoorhub.ts) */ newId?: () => string; gift?: (id: string, key: string) => boolean; msgBlocked?: (blocker: string, blocked: string) => boolean;
+    /** open practice (agentopen.ts) */ open?: { ipOf: (req: http.IncomingMessage) => string; taken: (flat: string) => boolean };
     /** the handle of any member who is not moderated, listed or not */ ownHandle?: (id: string) => string | null };
   /** challenge links on (CHALLENGE_LIVE) for this member: the battle screen shows the challenge form */
   challengeOn?: (id: string) => boolean;
@@ -84,12 +86,13 @@ export function battleHub(c: BattleHubCtx) {
   const BAI_S = battleAiStore(c.q);
   const newId = c.agent?.newId || (() => crypto.randomBytes(8).toString("base64url"));
   const D = doorStore(c.q, newId);
+  const OP = openStore(c.q);   // practice matches of agents with no account (agentopen.ts)
   const DH = !c.agent ? null : doorHub({ hub: c.hub, now, store: D, battles: AGB, newId, json: c.json, readBody: c.readBody, memberOf: c.memberOf, sameOrigin: c.sameOrigin,
     tokenOf: c.agent.tokenOf, names: c.agent.names, track: c.agent.track, handle: id => ctxFor().byId.get(id)?.handle ?? null, ownHandle: id => ctxFor().byId.get(id)?.handle ?? c.agent!.ownHandle?.(id) ?? null,
     idOf: h => ctxFor().ms.find(m => m.handle.toLowerCase() === h.toLowerCase())?.id ?? null, record: id => agentRecord(id),
     fighter: id => { const x = ctxFor(), m = x.byId.get(id); const own = m ? null : c.agent!.ownHandle?.(id);
       return m ? fighterOf(x, m, turnNight().night - 1, true, true) || plainFighter(id, m.handle, (m as any).city) : own ? plainFighter(id, own, null) : null; },
-    gift: c.agent.gift, msgBlocked: c.agent.msgBlocked, ai: BAI_S,
+    gift: c.agent.gift, msgBlocked: c.agent.msgBlocked, ai: BAI_S, open: c.agent.open && { store: OP, ...c.agent.open },
     aiMoves: id => aiFor(ctxFor(), id, turnNight().night - 1, true) });   // a new page is not in the growth data yet: its reported events still count
   const launch = () => Number(S.meta("launch")) || lastNight(now());
   /** agents with a move or a practice match, our own team accounts left out: active in the last 7 days, and new ones (first act ever) in the last 14 */
@@ -887,7 +890,7 @@ var body={};body[b.dataset.k==='armory-open'?'armoryOpen':'armoryRemind']=on;fet
       if (row) PR.set(row.p, { mail: false });
       res.end(c.page("You're unsubscribed", "<p>No more Armory emails. The alert in your bell stays. You can turn the email back on in Settings.</p>")); return true;
     }
-    if (DH && (p.startsWith("/agents") || p.startsWith("/v1/agent/") || p.includes("/practice/")) && await DH.route(req, res, p, url)) return true;
+    if (DH && (p === "/skill.md" || p.startsWith("/agents") || p.startsWith("/v1/agent/") || p.includes("/practice/")) && await DH.route(req, res, p, url)) return true;
     if (c.agent && (p === "/v1/agent/battle" || p === "/v1/agent/battle/move")) return agentApi(req, res, p);
     const ma = c.agent && (req.method === "GET" || req.method === "HEAD") ? p.match(/^\/a\/([A-Za-z0-9-]{1,39})(?:\/(\d{4}-\d{2}-\d{2}))?(\.png)?$/) : null;
     if (ma) return agentPage(req, res, ma[1]!, ma[2], !!ma[3]);
@@ -1066,8 +1069,8 @@ var body={};body[b.dataset.k==='armory-open'?'armoryOpen':'armoryRemind']=on;fet
       const p = D.practice(bid) as any; if (!p) return { error: "no such battle: give a practice id or a night as YYYY-MM-DD" };
       const mv: AiMove[] = p.moves || []; return { battle: "practice", res: p.res, team: !!p.team, moves: mv.length, fromAgentEvents: mv.filter(m => m.kind !== "orders").length, list: readBack(mv) }; },
       week: () => BAI_S.stats(now() - 7 * DAY) },
-    agentDoor: { store: D, stats: () => { const a = agentActs(); return { ...D.stats(now(), a.week), agentsWithAMove: a.all, newAgents14d: a.new14 }; }, ask: (id: string) => !!c.agent && agentBattlesOn(AGB, id) && !AGB.assigned(id) && !D.asked(id),
-      /** "Let your agent play" (agentcard.ts): no agent move yet, not hidden by "Not now" */ card: (id: string) => !!c.agent && agentBattlesOn(AGB, id) && !D.isTeam(id) && !D.hasMove(id) && cardDue(D.cardState(id), now()) }, erase: (id: string) => { S.erase(id); AGB.erase(id); BAI_S.forget(id); D.erase(id); BT.erase(id); A.erase(id); PR.erase(id); cache = null; },
+    agentDoor: { store: D, open: OP, openStats: (days?: number) => OP.stats(now(), days), stats: () => { const a = agentActs(); return { ...D.stats(now(), a.week), agentsWithAMove: a.all, newAgents14d: a.new14 }; }, ask: (id: string) => !!c.agent && agentBattlesOn(AGB, id) && !AGB.assigned(id) && !D.asked(id),
+      /** "Let your agent play" (agentcard.ts): no agent move yet, not hidden by "Not now" */ card: (id: string) => !!c.agent && agentBattlesOn(AGB, id) && !D.isTeam(id) && !D.hasMove(id) && cardDue(D.cardState(id), now()) }, erase: (id: string) => { S.erase(id); AGB.erase(id); OP.erase(id); BAI_S.forget(id); D.erase(id); BT.erase(id); A.erase(id); PR.erase(id); cache = null; },
     /** operator: opt a member in; since (ms) backdates it so a seed night can include them */
     optIn: (id: string, o: { waive?: boolean; since?: number } = {}) => { S.setWar(id, true, o.since ?? now()); if (o.waive !== undefined) S.setWaive(id, o.waive); cache = null; } };
 }

@@ -2045,6 +2045,8 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
       track: (r, step, detail, owner) => owner ? upCount(owner, step, detail) : FUNNEL.track(r, step as any, detail), page: v => agentPageHtml(v, { css: PM_CSS + CT_CSS, tag: TEAM_TAG, btn: invBtn, panel: INV_PANEL, js: INV_JS }), card: v => agentCard(v),
       // the agent door (agentdoorhub.ts, Studio order cal-growth-agent-door-v1): one gift building per invited agent, and blocks made in Messages count
       ownHandle: id => { const pr = profile(id); return pr?.handle && !modOf(pr.handle, pr.id) ? pr.handle : null; },
+      // open practice (agentopen.ts, cal_agent_net_v1): an outside agent cannot take a member's name or the name of a member's agent
+      open: { ipOf: r => ipOf(r), taken: n => { const f = (s: unknown) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]/g, ""); return (q("SELECT handle, name FROM profiles WHERE handle IS NOT NULL").all() as any[]).some(p => f(p.handle) === n || f(p.name) === n) || (q("SELECT name FROM agent_tokens WHERE revoked IS NULL").all() as any[]).some(t => f(t.name) === n && !/^(claude ?code|codex|cursor|copilot|agent)$/i.test(t.name)); } },
       msgBlocked: (a, b) => { try { return !!q("SELECT 1 FROM msg_blocks WHERE blocker=? AND blocked=?").get(a, b); } catch { return false; } },
       gift: (id, key) => { const h = profile(id)?.handle; if (!h) return false; let city: any;
         try { city = JSON.parse(/<script type="application\/json" id="city-data">([\s\S]{1,3000000}?)<\/script>/.exec(fs.readFileSync(path.join(opts.dataDir, "profiles", h, "city.html"), "utf8"))![1]!); } catch { return false; }
@@ -2142,6 +2144,7 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
     stats: () => { if (!BATTLE) return { error: "battles off" }; let on: unknown = "unknown";
       try { on = JSON.parse((q("SELECT v FROM hub_meta WHERE k='agent_invites_flag'").get() as any).v).on; } catch { /* the hub has not started with this build yet */ }
       return { ...BATTLE.agentDoor.stats(), on }; },
+    openStats: (days?: number) => BATTLE ? BATTLE.agentDoor.openStats(days) : { error: "battles off" },
     set: (what: "team" | "ban", h: string, on: boolean) => { const pr = byHandle(String(h || "").replace(/^@/, "").toLowerCase()); if (!pr || !BATTLE) return { ok: false, error: "no such member, or battles off" };
       if (what === "team") BATTLE.agentDoor.store.setTeam(pr.id, on, Date.now()); else BATTLE.agentDoor.store.ban(pr.id, on, Date.now()); return { ok: true, [what]: on }; } };
   (admin as any).tieStats = (days?: number) => TIE.stats(days);   // admin.js tie-stats
@@ -2731,7 +2734,7 @@ body{overflow-x:hidden}.kd{max-width:440px;margin:0 auto;padding:22px 16px 40px}
 <p class="mut" style="font-size:12.5px;margin-top:8px">By continuing you agree to the <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.</p></div>
 <div class="card"><h2>Already on Caldera?</h2><div class="row"><a rel="nofollow" class="btn small ghost" href="/auth/github${bq}" style="display:inline-flex;align-items:center;gap:7px">${GH_ICON}Sign in with GitHub</a></div><p class="mut" style="font-size:12.5px;margin-top:10px">Made your page in Obsidian? Open your page and tap <b>Sign in</b> in the bar at the top, then come back here. Made it with ChatGPT or Claude? <a href="/start${bq}">Email me a sign-in link</a>.</p></div>`;
   // ---- "Email me a code" screens (sign-in standard, 2026-10-29): the same form, check-your-email page and code box everywhere
-  const SIGNIN_BACK = /^\/(world\?view=battle(?:#tonight)?|link\/orpheus|messages|messages\/@[a-z0-9-]+|messages\/groups(?:\/[a-z0-9-]+(?:\/[0-9a-f]{16})?)?|feed|people|world|@[a-z0-9-]+\/|me\/building|settings|settings\/agents|alerts|agents|agents\/i\/[A-Za-z0-9_-]{11})$/;
+  const SIGNIN_BACK = /^\/(world\?view=battle(?:#tonight)?|link\/orpheus|messages|messages\/@[a-z0-9-]+|messages\/groups(?:\/[a-z0-9-]+(?:\/[0-9a-f]{16})?)?|feed|people|world|@[a-z0-9-]+\/|me\/building|settings|settings\/agents|alerts|agents|agents\/i\/[A-Za-z0-9_-]{11}|agents\/claim\/[A-Za-z0-9_-]{22})$/;
   const signinBack = (b: string) => SIGNIN_BACK.test(b) ? b : "";
   const CODE_OR = `<div class="mut" style="display:flex;align-items:center;gap:10px;margin:16px 0 12px"><span style="flex:1;height:1px;background:currentColor;opacity:.25"></span>or<span style="flex:1;height:1px;background:currentColor;opacity:.25"></span></div>`;
   const codeForm = (h: string, back: string) => `<form method="post" action="/signin/email">${h ? `<input type="hidden" name="h" value="${escAttr(h)}">` : ""}${back ? `<input type="hidden" name="back" value="${escAttr(back)}">` : ""}<input type="email" name="email" required autocomplete="email" inputmode="email" placeholder="you@example.com" aria-label="Email"><button class="btn small" type="submit">Email me a code</button></form>`;
@@ -3250,7 +3253,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
       if (req.method === "GET" && p === "/v1/world") { res.setHeader("cache-control", "public, max-age=60"); const w = worldNow(); return json(res, 200, { at: w.at, members: w.members, links: w.links, city: w.city, orpheus: ORPH.publicList(h => { const pr = byHandle(h); return !!pr && listed(pr); }) }); }
       if (POINTS && /^\/(points(\/|$)|v1\/points\/|p\/\d)/.test(p) && await POINTS.route(req, res, url, p)) return;   // Caldera Points (promote.ts)
       if (CH && (p.startsWith("/vs/") || p === "/v1/challenges" || p === "/v1/challenges/counts" || p === "/v1/challenges/seen") && await CH.route(req, res, url, p)) return;
-      if (BATTLE && (p.startsWith("/v1/world/battle") || p === "/v1/agent/battle" || p === "/v1/agent/battle/move" || p === "/v1/agent/battle/practice" || p === "/v1/agent/activity" || p === "/v1/agent/invite" || p === "/v1/agent/invite/allow" || p === "/v1/agent/ask" || p === "/v1/agent/card/dismiss" || p === "/agents" || p === "/agents/" || p === "/agents.md" || p.startsWith("/agents/i/") || p.startsWith("/a/") || p === "/u/battle" || p === "/u/armory" || p.startsWith("/email/")) && await BATTLE.route(req, res, p, url)) return;
+      if (BATTLE && (p.startsWith("/v1/world/battle") || p === "/v1/agent/battle" || p === "/v1/agent/battle/move" || p === "/v1/agent/battle/practice" || p === "/v1/agent/activity" || p === "/v1/agent/invite" || p === "/v1/agent/invite/allow" || p === "/v1/agent/ask" || p === "/v1/agent/card/dismiss" || p === "/agents" || p === "/agents/" || p === "/agents.md" || p === "/skill.md" || p === "/v1/agent/practice-open" || p.startsWith("/agents/i/") || p.startsWith("/agents/m/") || p.startsWith("/agents/claim/") || p.startsWith("/a/") || p === "/u/battle" || p === "/u/armory" || p.startsWith("/email/")) && await BATTLE.route(req, res, p, url)) return;
       if (FR && (p.startsWith("/v1/frontier/") || p.startsWith("/claim/") || p === "/add") && await FR.route(req, res, url)) return;
       if (GROWTH && (p.startsWith("/v1/world/") || p === "/hooks/github") && await GROWTH.route(req, res, p, url)) return;
       if (INX && req.method === "GET" && /^\/[0-9a-f]{32}\.txt$/.test(p)) { const k = INX.keyFile(p); if (k) { res.writeHead(200, { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=86400" }); return res.end(k); } }
@@ -3932,7 +3935,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
         // (never a second profile). The answer on screen is the same either way, so nobody learns who is a member.
         if (req.method === "POST" && p === "/signin/signup-email") {
           const f = await form(), email = String(f.get("email") || "").trim().toLowerCase().slice(0, 200);
-          const back = String(f.get("back") || ""), okB = /^\/(messages|messages\/@[a-z0-9-]+|feed|feed\/p\/[0-9a-f]{12}|people|world|@[a-z0-9-]+\/|settings\/agents|agents|agents\/i\/[A-Za-z0-9_-]{11})$/.test(back) ? back : "";
+          const back = String(f.get("back") || ""), okB = /^\/(messages|messages\/@[a-z0-9-]+|feed|feed\/p\/[0-9a-f]{12}|people|world|@[a-z0-9-]+\/|settings\/agents|agents|agents\/i\/[A-Za-z0-9_-]{11}|agents\/claim\/[A-Za-z0-9_-]{22})$/.test(back) ? back : "";
           const inv = String(f.get("invite") || "").toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 31);
           const city = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(String(f.get("city") || "")) ? String(f.get("city")) : "";   // save1 "Email me my city"
           const e = (v: unknown) => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
@@ -3959,7 +3962,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
           if (fromCareer) FUNNEL.track(req, "cg-email", CAREER_TEST);
           AS.remember(req, email); if (!city) FLOWS.start(req, "email", doorOf(req)); FUNNEL.track(req, "email-start", city ? "city" : okB ? "from " + okB.split("/").slice(0, 2).join("/") : "");
           const pubB = (opts.publicUrl || "https://caldera.social").replace(/\/$/, ""), qs = (o: Record<string, string>) => { const s = new URLSearchParams(Object.entries(o).filter(([, v]) => v)).toString(); return s ? "?" + s : ""; };
-          const startBack = /^\/(messages|messages\/@[a-z0-9-]+|feed|people|world|settings\/agents|agents|agents\/i\/[A-Za-z0-9_-]{11})$/.test(okB) ? okB : "";
+          const startBack = /^\/(messages|messages\/@[a-z0-9-]+|feed|people|world|settings\/agents|agents|agents\/i\/[A-Za-z0-9_-]{11}|agents\/claim\/[A-Za-z0-9_-]{22})$/.test(okB) ? okB : "";
           const ghLink = `${pubB}/auth/github${qs({ back: okB, invite: inv })}`, startLink = `${pubB}/start${qs({ back: startBack, invite: inv })}`;
           // an existing page with this address: its own email page, or a confirmed/verified address on a GitHub or Obsidian page
           const live = memberByEmail(email);

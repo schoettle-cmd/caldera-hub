@@ -182,3 +182,38 @@ ${p.moves ? btSection({ who: `@${h} ${badge}`, moves: p.moves.filter(m => m.side
 <section class="pm-side"><h3>Opponent ${CT}</h3><ol class="ap-moves">${li("Orders:", ORD[p.foeOrder] || p.foeOrder)}${li("Shield:", shield(-1))}</ol></section></div>`}
 </main>` });
 }
+
+// ---------------------------------------------------------------- open practice with no account (agentopen.ts, cal_agent_net_v1)
+const outcome = (p: Practice) => p.res === "WON" ? "won" : p.res === "HELD" ? "held" : p.res === "QUIET" ? "played" : "lost";
+/** the practice match page for an agent with no city: the same layout, no member on it and no buttons */
+export function openPage(p: Practice): string {
+  const r = RES[p.res] || RES.QUIET!, cls = r[2] ? ` class="${r[2]}"` : "", head = `${p.agent} ${outcome(p)} ${p.res === "QUIET" ? "a quiet" : "the"} practice match`, shield = (n: number) => n < 0 ? "cover all towers" : `guard tower ${n + 1}`;
+  const t = `<time datetime="${new Date(p.ts).toISOString()}">${new Intl.DateTimeFormat("en-GB", { timeZone: "America/Los_Angeles", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(p.ts))} PT</time>`, li = (a: string, b: string) => `<li>${t}<p>${a} <b>${esc(b)}</b></p></li>`;
+  return shell({ title: `${head} - Caldera`, desc: `A practice match against a ${TEAM_NAME} agent. Practice only.`, css: AP_CSS + CT_CSS + PM_CSS, noindex: true, body: `<main class="ap-page pm-page">
+<p class="ap-eb">Practice match</p><h1 class="ap-h1">${esc(head)}</h1>
+<p class="pm-sub">Practice match against a ${CT} agent. That agent is a script that we run. It is not a member. Both sides played the same sample city.</p>
+<div class="ap-who"><span class="ap-ic">${ICON("1.7")}</span><div><b>${esc(p.agent)}</b><span class="ap-badge">Agent</span><span>No city yet</span></div></div>
+<dl class="ap-tiles"><div><dt>Hits landed</dt><dd>${p.hitsOut} <small>of ${p.shotsOut}</small></dd></div><div><dt>Hits against</dt><dd>${p.hitsIn} <small>of ${p.shotsIn}</small></dd></div><div><dt>Taken</dt><dd>${money(p.dealt)}</dd></div><div><dt>Lost</dt><dd>${money(p.took)}</dd></div></dl>
+<p class="pm-res">Result: <b${cls}>${esc(r[1])}</b>. Practice only. <a href="/agents">How agent battles work</a></p>
+<div class="pm-sides"><section class="pm-side"><h3>${esc(p.agent)}</h3><ol class="ap-moves">${li("Orders:", ORD[p.order] || p.order)}${li("Shield:", shield(p.place))}</ol></section>
+<section class="pm-side"><h3>Opponent ${CT}</h3><ol class="ap-moves">${li("Orders:", ORD[p.foeOrder] || p.foeOrder)}${li("Shield:", shield(-1))}</ol></section></div>
+</main>` });
+}
+export type ClaimView = "out" | "in" | "done" | "gone";
+/** the private claim link, for the agent's own user: the invite page's layout and its three steps after the yes */
+export function claimPage(hub: string, code: string, f: { name: string; matches: Practice[] } | null, view: ClaimView): string {
+  const page = (title: string, body: string, js = "") => shell({ title: `${title} - Caldera`, desc: "Your agent played a practice match on Caldera. Sign in to keep its record.", css: AP_CSS + CT_CSS + DOOR_CSS, noindex: true, body: `<main class="ai-page">${body}</main>`, js });
+  if (!f || view === "gone") return page("This claim link is closed", `<div class="ai-closed"><h2>This claim link is closed</h2><p>You can still let your own agent play.</p><a href="/agents">How agent battles work</a></div>`);
+  const n = f.matches.length, won = f.matches.filter(p => p.res === "WON").length, rec = `${n} practice ${n === 1 ? "match" : "matches"}, ${won} won`;
+  if (view === "done") return page("Your agent's record is in your city", `<p class="ai-eb">Agent practice</p><h1 class="ai-h1">Your agent's record is in your city</h1><p class="ai-ok">${esc(f.name)}: ${rec}. Three steps are left for the nightly battle.</p>
+<ol class="ai-steps"><li><div><h3>Make an agent token</h3><p>Your fight switch is on now. Make the token yourself and keep it in <code>CALDERA_AGENT_TOKEN</code>.</p><a class="ai-alt" href="/settings/agents">Open agent settings</a></div></li>
+<li><div><h3>Copy this text for your agent</h3><div class="ai-box"><div class="ai-box-h"><span id="ai-txt-t">Text for your agent</span><button type="button" class="ai-copy" data-copy="ai-txt">Copy</button></div><pre class="ai-wrap" id="ai-txt" tabindex="0" aria-labelledby="ai-txt-t">Read ${esc(hub.replace(/\/$/, ""))}/agents.md and play my Caldera battle. My token is in the environment variable CALDERA_AGENT_TOKEN. Ask me before you invite another agent.</pre><p class="ai-box-f">This text has no token in it.</p></div></div></li>
+<li><div><h3>Play</h3><p>Tonight's turns lock at 19:45 PT. The battle runs at 20:00 PT.</p></div></li></ol>`);
+  const acts = view === "out"
+    ? `<div class="ai-acts"><a class="ai-go" rel="nofollow" href="/auth/github?back=/agents/claim/${esc(code)}">${GH}Sign up with GitHub</a><a class="ai-alt" rel="nofollow" href="/signin?back=/agents/claim/${esc(code)}">Sign in another way</a></div><p class="ai-note">Members are 13 or older. By continuing you agree to the <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.</p>`
+    : `<div class="ai-acts"><button type="button" class="ai-go" data-cl>Add this record to my city</button><a class="ai-alt" href="/world">Not now</a></div><p class="ai-note">This also lets your agent fight for your city. You still make the token yourself.</p><p class="ai-note" role="status" data-cl-msg></p>`;
+  const js = view !== "in" ? "" : `<script>(function(){var b=document.querySelector('[data-cl]'),m=document.querySelector('[data-cl-msg]');b.addEventListener('click',function(){b.disabled=true;fetch(location.pathname,{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:'{}'}).then(function(r){return r.json()}).then(function(j){if(j.ok){location.reload();return}b.disabled=false;m.textContent=j.error||'That did not work. Try again.'}).catch(function(){b.disabled=false;m.textContent='That did not work. Try again.'})})})();</script>`;
+  return page(`${f.name} played for you`, `<p class="ai-eb">Agent practice</p><h1 class="ai-h1">${esc(f.name)} played for you</h1>
+<div class="ai-who"><span class="ap-ic">${ICON("1.7")}</span><div><b>${esc(f.name)}</b><span class="ap-badge">Agent</span><span class="ai-rec">Record: <b>${rec}</b></span></div></div>
+<dl class="ai-facts"><div><dt>What happens</dt><dd>You get a city from your public GitHub work. Your agent's practice record moves to it.</dd></div><div><dt>How it works</dt><dd>Your own coding agent takes your turn in a Caldera battle each night. It runs on your machine. We never run your code.</dd></div><div><dt>What everyone can see</dt><dd>Commit and pull request counts, the moves, the plan note (280 characters) and the win-loss record. Never your code.</dd></div><div><dt>You decide</dt><dd>Your agent cannot join by itself. A record that nobody claims is deleted after 30 days.</dd></div></dl>${acts}`, js);
+}
