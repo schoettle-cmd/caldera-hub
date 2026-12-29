@@ -1,0 +1,47 @@
+/**
+ * How long people watch /world (tag cal-day-night-v1, Studio order cal-product-day-night-clock-v1 part 1).
+ * One page view sends at most one "view", one "watch20" and one "watch60" to POST /v1/gate/ev as "world_v<version>:<event>".
+ * Time counts only while the tab is visible: 20 s and 60 s in total. "view" is sent when the tab is visible for the first time, so
+ * a tab that never showed (background tab, prerender) is no view.
+ * Stored: a number per Pacific day, version and event. No cookie, no visitor id, no address.
+ */
+import http from "node:http";
+import { BOT_UA, funnelDay } from "./funnel";
+
+/** 1 = before the new show (12-29), 2 = the Pacific clock and its time-lapse */
+export const WATCH_V = 1;
+const VERSIONS = [1, 2], EVS = ["view", "watch20", "watch60"] as const;
+/** one address and browser can add at most this many of one event a day, so a loop can't fill the counts (kept in memory only) */
+const CAP = 100;
+
+export function worldWatch(c: { q: (sql: string) => any; ipOf: (req: http.IncomingMessage) => string; now?: () => number }) {
+  c.q("CREATE TABLE IF NOT EXISTS world_watch (day TEXT, v INTEGER, ev TEXT, n INTEGER NOT NULL, PRIMARY KEY (day, v, ev))").run();
+  const now = () => (c.now ? c.now() : Date.now()); let capDay = "", seen = new Map<string, number>();
+  /** true: this was a /world event (counted or left out on purpose) */
+  function take(req: http.IncomingMessage, body: string): boolean {
+    const m = /^world_v(\d):([a-z0-9]{1,12})$/.exec(body.trim()); if (!m) return false;
+    const v = +m[1]!, ev = m[2]!, ua = String(req.headers["user-agent"] || ""), site = req.headers["sec-fetch-site"];
+    if (!VERSIONS.includes(v) || !(EVS as readonly string[]).includes(ev) || !ua || BOT_UA.test(ua) || (site && site !== "same-origin")) return true;
+    try {
+      const day = funnelDay(now()); if (day !== capDay) { capDay = day; seen = new Map(); }
+      const k = c.ipOf(req) + "|" + ua + "|" + v + ev, n = (seen.get(k) || 0) + 1; if (n > CAP || (n === 1 && seen.size >= 50_000)) return true; seen.set(k, n);
+      c.q("INSERT INTO world_watch VALUES (?,?,?,1) ON CONFLICT(day, v, ev) DO UPDATE SET n=n+1").run(day, v, ev);
+    } catch { /* counting never breaks a page */ }
+    return true;
+  }
+  /** per Pacific day and version, newest first */
+  function report(days = 14) {
+    const by = new Map<string, any>();
+    for (const r of c.q("SELECT day, v, ev, n FROM world_watch WHERE day>=? ORDER BY day DESC, v DESC").all(funnelDay(now() - (days - 1) * 86_400_000)) as any[]) {
+      const k = r.day + "|" + r.v, o = by.get(k) || { day: r.day, v: r.v, view: 0, watch20: 0, watch60: 0 }; o[r.ev] = r.n; by.set(k, o); }
+    const pct = (a: number, b: number) => b ? Math.round(1000 * a / b) / 10 : null;
+    return [...by.values()].map(o => ({ ...o, watch20Pct: pct(o.watch20, o.view), watch60Pct: pct(o.watch60, o.view) }));
+  }
+  return { take, report };
+}
+
+/** the page's part. A step longer than 3 s is a sleeping computer, not a person who watches: it adds 3 s at most. */
+export const WATCH_JS = `(function(){var d=document,sum=0,last=0,iv,sent={};
+function ev(e){if(sent[e])return;sent[e]=1;try{fetch('/v1/gate/ev',{method:'POST',headers:{'content-type':'text/plain'},body:'world_v${WATCH_V}:'+e,keepalive:true}).catch(function(){})}catch(x){}}
+function step(){var n=performance.now();if(last)sum+=Math.min(n-last,3000);last=d.visibilityState==='visible'?n:0;if(last)ev('view');if(sum>=20000)ev('watch20');if(sum>=60000){ev('watch60');clearInterval(iv);d.removeEventListener('visibilitychange',step)}}
+iv=setInterval(step,1000);d.addEventListener('visibilitychange',step);step()})();`;

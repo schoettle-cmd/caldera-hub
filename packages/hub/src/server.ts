@@ -4,6 +4,7 @@
  * enforces the gravity and credit rules, and serves discovery and leaderboards.
  * Zero framework: node:http + node:sqlite (Node 22+).
  */
+import { worldWatch } from "./worldwatch";
 import { abuseStats, abuseTables, countRefusal } from "./abuse";
 import { connectSourceCard } from "./homeconnect.js";
 import { peopleCard, pickPeople } from "./homepeople.js";
@@ -2108,6 +2109,7 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
       fleet: fleetPublic(), viewer, split: (k, b) => WORLD_FILES.put(k, b) });
   }
   const WORLD_FILES = worldAssets({ current: () => { worldRender(true, null); worldRender(false, null); } });
+  const WORLD_WATCH = worldWatch({ q, ipOf });   // how long people watch /world: counts only (cal-day-night-v1)
   const REFS = refCounter({ q, ipOf, idOf: h => byHandle(h)?.id || null, memberOf: req => memberOf(req) });   // member link counter (cal-growth-ref-counter-v1)
   // named crawlers and the quote-prefixed Tor agent: refused on /auth/* (scripts with generic agents are only kept out of
   // the counts by looksAutomated, so test clients and health checks still work)
@@ -2123,6 +2125,7 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
   const TIE = tie({ q, botUa: BOT_UA, ipOf, tooMany: (k, m) => tooMany(k, m), memberOf: r => memberOf(r), emailOf: memberEmail,
     founder: () => (opts.founder ? byHandle(String(opts.founder).toLowerCase())?.id : null) || null });
   (admin as any).countExclude = (times: string[], why: string) => excludeCreatedAt(q, times, why, id => { const e = memberEmail(id); return !!e && isTestAddress(e); });   // admin.js count-exclude
+  (admin as any).worldWatch = (days?: number) => WORLD_WATCH.report(days);   // admin.js world-watch
   (admin as any).refStats = (days?: number) => REFS.stats(days);   // admin.js ref-stats
   /** the server's AGENT_BATTLES state: this process's env when set, else what the running hub wrote at start, else "unknown" */
   const agentBattlesFlag = (): string => {
@@ -2891,7 +2894,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
 
   const emailPage = (res: http.ServerResponse, status: number, title: string, body: string) => { res.writeHead(status, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" });
     res.end(navify(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title} - Caldera</title><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono&display=swap"></head><body>${body}</body></html>`)); };
-  JOIN = joinModule({ listedHandle: h => { const p = byHandle(h); return p?.handle && listed(p) && !modOf(p.handle, p.id) ? p.handle : null; }, preview: from => joinPreviewPool(from), googleFirst: (u) => !!EMP?.googleFirst(u), googleOn: () => !!EMP?.googleOn(), q, ipOf, page: emailPage, memberOf, byHandle, track: (req, step, detail) => FUNNEL.track(req, step as any, detail), devArm: (req) => { const v = FUNNEL.vid(req); return v ? devArm(v) : null; } });
+  JOIN = joinModule({ world: WORLD_WATCH.take, listedHandle: h => { const p = byHandle(h); return p?.handle && listed(p) && !modOf(p.handle, p.id) ? p.handle : null; }, preview: from => joinPreviewPool(from), googleFirst: (u) => !!EMP?.googleFirst(u), googleOn: () => !!EMP?.googleOn(), q, ipOf, page: emailPage, memberOf, byHandle, track: (req, step, detail) => FUNNEL.track(req, step as any, detail), devArm: (req) => { const v = FUNNEL.vid(req); return v ? devArm(v) : null; } });
   EMP = emailPages({ cityPref: { form: (o: string) => { const pr = profile(o), st = pr?.handle ? ppState(o) : null; return cityForm(CITY_PREF.get(o), "/settings/page") + (pr?.handle && st ? ppSettings(ppData(pr), st.on, st.show, PUB()) : ""); }, set: CITY_PREF.set }, tie: () => "",   // tie card off (test caldera_orpheus_tie ended 12-09, order cal-product-tie-card-off-v1)
     orpheus: o => { const pr = profile(o); if (!pr?.handle) return null; const f = ORPH.fleetOf(o); return { handle: pr.handle, fleet: f ? { founding: f.founding } : null }; }, asRemember: (r, e) => AS.remember(r, e), flows: { start: (r, m, d) => FLOWS.start(r, m, d), fail: (r, m) => FLOWS.fail(r, m), ok: (r, m, o, cr) => { if (m === "google") AUTHO.note(r, { outcome: cr ? "new" : "returning", member: o }); return FLOWS.ok(r, m, o, cr); }, firstValue: (o) => FLOWS.firstValue(o), door: (r, u) => doorOf(r, u) }, googleFetch: (opts.githubFetch || fetch) as typeof fetch, ghRead: (l, r) => GHP.get(l, r ?? null) as any, ghMember: (l) => memberOfLogin(l), ghVerified: (id) => !!q("SELECT 1 FROM gh_links WHERE profile_id=?").get(id), q, seal, unseal, accept, dataDir: opts.dataDir, publicUrl: opts.publicUrl || "https://caldera.social", reserved: TAKEN, byHandle, profile,
     startOwner, memberOf, sameOrigin, allowNewProfile, browserLimit: BROWSER, tooMany, note: (m) => mail.note(m),

@@ -49,6 +49,7 @@ export interface JoinCtx {
   page: (res: http.ServerResponse, status: number, title: string, body: string) => void;
   memberOf: (req: http.IncomingMessage) => string | null;
   track?: (req: http.IncomingMessage, step: string, detail?: string) => void;
+  /** a "world_v1:watch20" event (worldwatch.ts): true = taken, not a touchpoint */ world?: (req: http.IncomingMessage, body: string) => boolean;
   /** /join people preview (joinpeople.ts): the public members to pick from, and the inviter's friends */
   preview?: (from: string) => { all: JpPerson[]; inviterFriends: JpPerson[] };
   /** a listed member's handle (the click route sends only these on) */
@@ -175,7 +176,7 @@ ${door("business", "I build companies", "Your companies become your city. Show w
     // touchpoint events from pages (gate shown): "tp:ev", any origin (hosted pages are sandboxed: Origin null), no cookie
     if (p === "/v1/gate/ev" && req.method === "POST") {
       let s = ""; for await (const x of req) { s += x; if (s.length > 60) break; }
-      const [tp, ev] = s.trim().split(":"); if (ev === "shown") { record(req, tp, "shown"); if (tp === "home_battle_end") c.track?.(req, "home_battle_end_shown", END_TAG); } else if (tp === "home_battle" && ev === "play") c.track?.(req, "cal_home_battle_v1_play", "v=2");   // Play on the home battle card
+      const [tp, ev] = s.trim().split(":"); if (c.world?.(req, s)) { /* counted there */ } else if (ev === "shown") { record(req, tp, "shown"); if (tp === "home_battle_end") c.track?.(req, "home_battle_end_shown", END_TAG); } else if (tp === "home_battle" && ev === "play") c.track?.(req, "cal_home_battle_v1_play", "v=2");   // Play on the home battle card
       res.writeHead(204, { "access-control-allow-origin": "*", "cache-control": "no-store" }); res.end(); return true;
     }
     return false;

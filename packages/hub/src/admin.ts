@@ -90,6 +90,7 @@ try {
     if (argv[2] !== "on" && argv[2] !== "off") { out({ error: cmd + " <handle> on|off" }); process.exit(1); }
     out(a.agentDoor.set(cmd === "agent-team" ? "team" : "ban", argv[1], argv[2] === "on")); process.exit(0); }
   if (cmd === "agent-battles-stats") { out(a.agentBattles.stats()); process.exit(0); }
+  if (cmd === "world-watch") { out(a.worldWatch(Number(argv[1]) || 14)); process.exit(0); }   // cal-day-night-v1: /world views, 20 s and 60 s watched, per PT day and version; counts only
   if (cmd === "ref-stats") { out(a.refStats(Number(argv[1]) || 7)); process.exit(0); }   // member link counter: visits and sign-ups by source per LA day, viral factor (counts only)
   if (cmd === "count-exclude") {   // keep accounts out of the member and sign-up counts (countexclude.ts); by creation time, so no handle is typed
     const why = argv.includes("--why") ? argv[argv.indexOf("--why") + 1] || "" : "";

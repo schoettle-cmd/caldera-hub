@@ -6,6 +6,7 @@
  * here so a private or locked building can never carry a name, link or history. Unlisted and moderated profiles never
  * appear. Live activity is the same coarse public projection a member's own public city gets, folded per member.
  */
+import { WATCH_JS } from "./worldwatch";
 import { fleetRow, mark, FLEET_CSS, FLEET_WORLD_CSS, FLEET_WORLD_JS, type FleetChip } from "./fleet";
 import { mapPanel } from "./mapprompt";
 import { WADD_CSS, WADD_HTML, WADD_JS } from "./frontierpage";
@@ -376,7 +377,7 @@ ${fleetRow(FL, { world: true, viewer: o.viewer })}${G ? worldDayMarkup() : ""}${
 ${mapPanel(hub, { extras: true })}${legendSheet(n, b, !!G)}
 </main><footer class="footer"><span>&copy; 2026 mjonesone, LLC</span><span><a href="/guide">Guide</a> &middot; <a href="/privacy">Privacy</a> &middot; <a href="/terms">Terms</a></span></footer>
 <script>window.CALDERA_TOOLS=${safeJson(o.tools || [])};window.CALDERA_TOOLS_HUB=${safeJson(hub)};window.CALDERA_LIVE=${safeJson({ url: "/v1/world/live", mode: "public" })};window.CALDERA_EXTRAS=${safeJson({ weather: `${hub}/v1/weather` })};window.CALDERA_GIFTS=${safeJson({ url: "/v1/gifts" })}</script>
-${tail}</body></html>`;
+${EMB ? "" : `<script>${WATCH_JS}</script>`}${tail}</body></html>`;
 }
 
 /** cal-growth-world-agent-cta-v1: one visible text line under the today strip, to the agent door (ref=world). */
