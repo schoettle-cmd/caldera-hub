@@ -119,7 +119,8 @@ test("no spoiler: at 20:01 and 23:00 no public or member answer moves when the s
     for (const i of [0, 1]) for (const u of U.filter(u => u.includes("/card/"))) assert.ok(A[i][u].startsWith("404"), "no picture of the night before 08:00: " + u);
     assert.ok(U.every(u => A[1][u].startsWith("200") || u.includes("/card/")), U.filter(u => !A[1][u].startsWith("200")).join(" "));
     const moved = Object.keys(A[2]).filter(u => norm(A[2][u]) !== norm(X[2][u]));
-    for (const u of ["/world", "/leaderboard", "/v1/world/battle", "/v1/world/state?window=day", "/v1/world/film?k=battle", "me /v1/world/battle/me", "home()", "summary"]) assert.ok(moved.includes(u), "at 08:00 the same change shows in " + u + " (the check above can see a leak); moved: " + moved.join(" "));
+    // (the leaderboard shows rounded dollars, so there the same change is not always visible: 5 of 6 random worlds)
+    for (const u of ["/world", "/v1/world/battle", "/v1/world/state?window=day", "/v1/world/film?k=battle", "me /v1/world/battle/me", "home()", "summary"]) assert.ok(moved.includes(u), "at 08:00 the same change shows in " + u + " (the check above can see a leak); moved: " + moved.join(" "));
     // the raw rows never carry a later launch time
     await open(); for (const t of [t1, t2]) { clock.t = t; const s = await (await fetch(base + "/v1/world/battle")).json(); assert.equal(s.live, 1); assert.equal(s.fallen, null); assert.equal(s.shots.length, flown(t).size); assert.ok(s.shots.every(x => x[4] <= t), "no future launch"); }
     // 08:00 PT: the whole night, whole cities; the mails once
