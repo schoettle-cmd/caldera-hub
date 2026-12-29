@@ -101,8 +101,8 @@ export function landLog(c: { q: Q; now?: () => number; fetch: (url: string, init
     let stop = 0;
     if (r.status === 403 || r.status === 429 || Number.isFinite(num("retry-after"))) { strikes++; stop = 1; const ra = num("retry-after") * 1000; holdUntil = Math.max(at + Math.min(HOUR, 60_000 * 2 ** strikes), at + (Number.isFinite(ra) ? ra : 0), left === 0 && Number.isFinite(reset) ? reset : 0); }
     else if (r.status === 401) { stop = 1; holdUntil = at + HOUR; console.error("[landlog] GitHub refused the app's key"); }
-    else { strikes = 0; if (left < LANDLOG.minBudget) { stop = 1; holdUntil = Number.isFinite(reset) && reset > at ? Math.min(reset, at + HOUR) : at + HOUR; } }   // the rest of the hour's budget is for sign-ins and members
-    mark(left, stop);
+    else { strikes = 0; if (left < LANDLOG.minBudget && r.headers.get("x-ratelimit-resource") !== "search") { stop = 1; holdUntil = Number.isFinite(reset) && reset > at ? Math.min(reset, at + HOUR) : at + HOUR; } }   // the rest of the hour's budget is for sign-ins and members
+    mark(r.headers.get("x-ratelimit-resource") === "search" ? NaN : left, stop);   // GitHub's search has its own small limit a minute
     let body: any = null; if (r.status === 200) { try { body = await r.json(); } catch { /* empty */ } }
     return { status: r.status, body, etag: r.headers.get("etag") || "" };
   }
@@ -137,13 +137,24 @@ export function landLog(c: { q: Q; now?: () => number; fetch: (url: string, init
       return o;
     } finally { busy = false; }
   }
+  /** a member's own last 7 days (UTC days) for "Post my city": public GitHub only, nothing stored; null when GitHub is slow or busy */
+  const weeks = new Map<string, { at: number; v: { releases: number; prs: number } }>();
+  async function week(login: string, ghId: number, waitMs = 2500): Promise<{ releases: number; prs: number } | null> {
+    const lc = login.toLowerCase(), at = now(), hit = weeks.get(lc); if (hit && at - hit.at < 10 * 60_000) return hit.v; if (!c.auth() || at < holdUntil) return null;
+    const from = Math.floor(at / DAY) * DAY - 6 * DAY;
+    const job = (async () => { const got = new Set<string>();
+      for (let pg = 1; pg <= 3; pg++) { const r = await gh(`/users/${encodeURIComponent(login)}/events/public?per_page=100&page=${pg}`); if (r.status !== 200 || !Array.isArray(r.body)) return null;
+        for (const e of landEvents(r.body, { login, gh_id: ghId, org: false }, at)) if (e.ts >= from) got.add(`${e.kind} ${e.repo} ${e.ts}`); if (r.body.length < 100 || !(Date.parse(r.body.at(-1)?.created_at || "") >= from)) break; }
+      const n = (k: string) => [...got].filter(x => x.startsWith(k + " ")).length, v = { releases: n("release"), prs: n("pr") }; if (weeks.size > 500) weeks.clear(); weeks.set(lc, { at, v }); return v; })().catch(() => null);
+    return Promise.race([job, new Promise<null>(r => { setTimeout(() => r(null), waitMs).unref?.(); })]);
+  }
   /** counts only */
   function stats() {
     const at = now(), one = (sql: string, ...a: any[]) => Number((q(sql).get(...a) as any)?.n || 0), d = q("SELECT * FROM land_poll_days WHERE day=?").get(funnelDay(at)) as any;
     return { on: c.ready() && !!c.auth(), followed: c.lands().length, polled_24h: one("SELECT COUNT(*) n FROM land_polls WHERE at>=?", at - DAY), events: one("SELECT COUNT(*) n FROM land_events"), events_24h: one("SELECT COUNT(*) n FROM land_events WHERE ts>=?", at - DAY),
-      lands_with_an_event_24h: one("SELECT COUNT(DISTINCT lc) n FROM land_events WHERE ts>=?", at - DAY), oldest_event: (q("SELECT MIN(ts) t FROM land_events").get() as any)?.t ? new Date((q("SELECT MIN(ts) t FROM land_events").get() as any).t).toISOString() : null,
+      organizations: c.lands().filter(l => l.org).length, lands_with_an_event_24h: one("SELECT COUNT(DISTINCT lc) n FROM land_events WHERE ts>=?", at - DAY), oldest_event: (q("SELECT MIN(ts) t FROM land_events").get() as any)?.t ? new Date((q("SELECT MIN(ts) t FROM land_events").get() as any).t).toISOString() : null,
       calls_today: d?.calls || 0, lowest_budget_today: d?.min_left ?? null, stops_today: d?.stops || 0 };
   }
-  return { tick, pollOne, prune, forget, repoWork, counts, film, stats, holdUntil: () => holdUntil };
+  return { on: () => c.ready() && !!c.auth(), gh, week, tick, pollOne, prune, forget, repoWork, counts, film, stats, holdUntil: () => holdUntil };
 }
 export type LandLog = ReturnType<typeof landLog>;

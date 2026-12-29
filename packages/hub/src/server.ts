@@ -90,7 +90,7 @@ import { invitesLive } from "./agentdoor";
 import { challengePage, challengeCard, challengeButton } from "./challengepage";
 import { pointsStore, type PointsStore } from "./points";
 import { pointsHub, PR_CSS } from "./promote";
-import { frontier } from "./frontier";
+import { frontier, postHref, postSeenJs, postText, POST_LINE } from "./frontier";
 import { FRONTIER_SEED } from "./frontierseed";
 import { leaderboard as leaderboardHub, profileStanding } from "./leaderboard";
 import { sysPosts, SYSTEM_AGENT } from "./sysposts";
@@ -110,6 +110,7 @@ import { refCounter, refParam } from "./refcount";
 import { optOuts } from "./optout";
 import { campaigns } from "./campaign";
 import { landLog, LANDLOG } from "./landlog";
+import { landSeeder, type LandSeeder } from "./landseed";
 export { profileMeta } from "./seometa";
 
 const hashToken = (t: string) => crypto.createHash("sha256").update(t).digest("hex");
@@ -215,7 +216,7 @@ export const KUDOS: Record<string, string> = { heart: "\u2764\uFE0F", up: "\u{1F
 /** Who's looking, for the inline kudos + friend controls: a signed-in member gets a short-lived action token. */
 export interface BarViewer { handle: string; token: string; sent: string | null; friend: FriendState; why?: string }
 export type FriendState = "self" | "friends" | "incoming" | "requested" | "queued" | "none";
-export interface BarSocial { /** owner only: people who joined from their links (Share my city) */ invited?: number; /** owner only: the linked GitHub login (README card) */ gh?: string; /** owner only: the badge is on their GitHub README (README card done) */ rb?: boolean; /** owner only: they shared their city before (Share my city done) */ sc?: boolean; /** owner only: neighbour notes on/off (neighbourpush.ts) */ nb?: boolean; /** owner only, city page: the daily-upgrade row (upgrades.ts) */ ug?: string; /** owner only, city page: day-2 neighbours to add (friendsuggest.ts) */ fs?: string; /** owner only, city page: notes this week (obsweek.ts) */ ow?: string; /** owner only, city page: Share my building (bshare.ts) */ sb?: string; views: number; showViews: boolean; tally: [string, number][]; owner: boolean; viewer?: BarViewer | null; inPage?: boolean; name?: string; avatar?: string | null; counts?: { friends: number; followers: number; following: number } }
+export interface BarSocial { /** owner only: people who joined from their links (Share my city) */ invited?: number; /** owner only, on the city page: the linked GitHub login (Post my city) */ pmc?: string; /** owner only: the linked GitHub login (README card) */ gh?: string; /** owner only: the badge is on their GitHub README (README card done) */ rb?: boolean; /** owner only: they shared their city before (Share my city done) */ sc?: boolean; /** owner only: neighbour notes on/off (neighbourpush.ts) */ nb?: boolean; /** owner only, city page: the daily-upgrade row (upgrades.ts) */ ug?: string; /** owner only, city page: day-2 neighbours to add (friendsuggest.ts) */ fs?: string; /** owner only, city page: notes this week (obsweek.ts) */ ow?: string; /** owner only, city page: Share my building (bshare.ts) */ sb?: string; views: number; showViews: boolean; tally: [string, number][]; owner: boolean; viewer?: BarViewer | null; inPage?: boolean; name?: string; avatar?: string | null; counts?: { friends: number; followers: number; following: number } }
 export const FRIEND_LABEL: Record<FriendState, string> = { self: "", friends: "Friends \u2713", incoming: "Follow back", requested: "Following", queued: "Following", none: "+ Follow" };
 const compact = (n: number) => n < 1000 ? String(n) : n < 10_000 ? (n / 1000).toFixed(1).replace(/\.0$/, "") + "k" : Math.round(n / 1000) + "k";
 export interface OwnerNav { handle: string; current: "public" | "private"; publicHref: string; privateHref: string; privateExternal?: boolean; signout: string; note?: string; stale?: number; settings?: string; conn?: { github: boolean; obsidian: boolean } }
@@ -250,7 +251,7 @@ function socialChips(base: string, handle: string, so: BarSocial): string {
     const tally = so.tally.filter(([, v]) => v > 0).map(([k, v]) => `${KUDOS[k] || ""}&nbsp;${compact(v)}`).join(" &nbsp;");
     if (tally) stats.push(`<span title="Kudos people sent you">${tally}</span>`);
     // Share my city (daily feature caldera-share-city-card, Fable design share-city): the owner's one share entry point, with the picture
-    return `<div class="cb-social"><div class="cb-stats">${stats.join('<i aria-hidden="true">&middot;</i>')}</div>${so.ow || ""}${so.ug || ""}${so.fs || ""}${shareCityCard(base, handle, so.invited || 0, so.sc)}${so.sb || ""}${readmeBadgeBox(base, handle, so.gh, so.rb)}${so.nb !== undefined ? nbRow(base, so.nb) + `<script>${NB2_JS}</script>` : ""}</div>`;
+    return `<div class="cb-social"><div class="cb-stats">${stats.join('<i aria-hidden="true">&middot;</i>')}</div>${so.ow || ""}${so.ug || ""}${so.fs || ""}${shareCityCard(base, handle, so.invited || 0, so.sc, so.pmc)}${so.sb || ""}${readmeBadgeBox(base, handle, so.gh, so.rb)}${so.nb !== undefined ? nbRow(base, so.nb) + `<script>${NB2_JS}</script>` : ""}</div>`;
   }
   // everyone else: follow, message and kudos act right here on the page (signed-in members, with the action token)
   const v = so.viewer || null, sent = v?.sent || null;
@@ -286,20 +287,21 @@ post({action:st==='incoming'?'accept':st==='none'?'friend':'unfollow'}).then(fun
  *  the big networks. Pages are sandboxed, so every link opens as a popup and copying falls back to a selected field. */
 /** owner's "Share my city" card: the page link with ?from=<handle> (the city card is its preview; the page's gate credits them) */
 export const SHARE_CITY_X = "This is my city on Caldera. It grows with my work. Come see it and build your own.";
-export function shareCityCard(base: string, handle: string, invited: number, shared?: boolean): string {
+export function shareCityCard(base: string, handle: string, invited: number, shared?: boolean, pmc?: string): string {
   const e = (v: string) => v.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
   const go = (n: string) => `${e(base)}/go/share?n=${n}&amp;h=${e(handle)}`;
+  const post = pmc ? `<a class="sc-b" data-pmc="own" data-h="${e(handle)}" href="${e(base + postHref("own", pmc))}" target="_blank" rel="noopener nofollow">Post my city</a>` : "", postEnd = pmc ? `<p class="sc-p sc-pl">${POST_LINE}</p><script>${postSeenJs(base)}</script>` : "";
   const joined = invited > 0 ? `${invited === 1 ? "1 person" : invited.toLocaleString("en-US") + " people"} joined from your link` : "";
   if (shared || invited > 0)   // done: shared before or someone joined from the link (MB order 12-11: no ask again once done)
     return `<section class="sc sc-done" aria-label="Share my city" data-api="${e(base)}" data-h="${e(handle)}" data-url="${e(base)}/@${e(handle)}/?from=${e(handle)}${refParam(handle, "&amp;")}">`
-      + `<p class="sc-p">&#10003; You shared your city${joined ? ` &middot; <span class="sc-n">${joined}</span>` : ""}. <button type="button" class="sc-l" data-n="copy">Copy link</button></p>`
+      + `<p class="sc-p">&#10003; You shared your city${joined ? ` &middot; <span class="sc-n">${joined}</span>` : ""}. <button type="button" class="sc-l" data-n="copy">Copy link</button></p>${post}${postEnd}`
       + `<input class="sc-in" readonly hidden aria-label="Your city link"><span class="sc-ok" role="status" aria-live="polite"></span></section>`;
   return `<section class="sc" aria-labelledby="sc-h" data-api="${e(base)}" data-h="${e(handle)}" data-url="${e(base)}/@${e(handle)}/?from=${e(handle)}${refParam(handle, "&amp;")}">`
     + `<img class="sc-img" src="${e(base)}/@${e(handle)}/card.png" width="1200" height="630" alt="Preview picture of your city" loading="lazy">`
     + `<div class="sc-body"><h2 class="sc-h" id="sc-h">Share my city</h2><p class="sc-p">Post your city. People who join from your link count as your invites.</p>`
     + (invited > 0 ? `<p class="sc-n">${invited === 1 ? "1 person" : invited.toLocaleString("en-US") + " people"} joined from your link</p>` : "") + `</div>`
-    + `<div class="sc-acts"><button type="button" class="sc-b sc-b1" data-n="copy">Copy link</button><a class="sc-b" data-n="x" href="${go("x")}" target="_blank" rel="noopener nofollow">Post on X</a>`
-    + `<a class="sc-b" data-n="linkedin" href="${go("linkedin")}" target="_blank" rel="noopener nofollow">Share on LinkedIn</a><button type="button" class="sc-b sc-more" data-n="sheet" hidden>More</button></div>`
+    + `<div class="sc-acts"><button type="button" class="sc-b sc-b1" data-n="copy">Copy link</button>${post || `<a class="sc-b" data-n="x" href="${go("x")}" target="_blank" rel="noopener nofollow">Post on X</a>`}`
+    + `<a class="sc-b" data-n="linkedin" href="${go("linkedin")}" target="_blank" rel="noopener nofollow">Share on LinkedIn</a><button type="button" class="sc-b sc-more" data-n="sheet" hidden>More</button></div>${postEnd}`
     + `<input class="sc-in" readonly hidden aria-label="Your city link"><span class="sc-ok" role="status" aria-live="polite"></span></section>`;
 }
 /** README badge copy box (order caldera-github-readme-badge, 12-04; Opus design readme-badge): owner view, under Share my city */
@@ -328,7 +330,7 @@ const SHARE_CITY_CSS = `.sc.sc-done{display:block;padding:10px 12px}.sc-done .sc
 .sc-b{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;min-height:36px;padding:0 14px;border-radius:999px;border:1px solid var(--line,rgba(128,128,128,.45));color:var(--text-strong,inherit)!important;font:600 13px 'IBM Plex Sans',Arial,sans-serif;white-space:nowrap;text-decoration:none!important}
 .sc-b:hover{border-color:var(--accent,#7A58F0)}.sc-b:focus-visible{outline:2px solid #8B6CF6;outline-offset:2px}
 .sc-b1{min-width:104px;background:#7A58F0;border-color:#7A58F0;color:#fff!important}.sc-b1:hover{filter:brightness(1.08)}
-.sc-b[hidden],.sc-in[hidden]{display:none}
+.sc-b[hidden],.sc-in[hidden]{display:none}.sc-pl{grid-column:1/-1;margin:0!important;font-size:12px!important}.sc-done .sc-b{margin:0 10px 0 0}
 .sc-in{grid-column:1/-1;box-sizing:border-box;width:100%;min-height:44px;padding:0 10px;border-radius:8px;border:1px solid var(--line,rgba(128,128,128,.45));background:transparent;color:inherit;font:500 13px 'IBM Plex Sans',Arial,sans-serif}
 .sc-ok{grid-column:1/-1;font:500 12.5px 'IBM Plex Sans',Arial,sans-serif;color:var(--text-muted,inherit)}.sc-ok:empty{display:none}
 @media (max-width:760px){.sc{grid-template-columns:96px minmax(0,1fr)}.sc-img{width:96px}.sc-acts{grid-column:1/-1;justify-content:stretch}.sc-b{min-height:44px;flex:1 1 auto}}
@@ -3059,14 +3061,18 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
     ghAccount: r => { const a = GH.account(r); return a ? { gh_id: Number(a.gh_id), login: String(a.login || ""), profile_id: a.profile_id || null, handle: a.handle || (a.profile_id ? profile(a.profile_id)?.handle || null : null) } : null; },
     ghUser: login => GHP.user(login),
     ghRepos: async login => { const g = await GHP.get(login, null); return g.ok ? g.p.city.districts.flatMap((d: any) => d.repos || []) : null; },
-    opt: OPT, log: LANDS, claimed: (r, id) => CAMP.note(r, "claim", id),
+    opt: OPT, log: LANDS, orgStars: l => SEEDS ? SEEDS.orgStars(l) : Promise.resolve(null), claimed: (r, id) => CAMP.note(r, "claim", id),
     sameOrigin: r => sameOrigin(r), readBody: r => readBody(r), json: (r, s2, b) => json(r, s2, b), tooMany, ipOf,
     alertPost: o => { try { alerts.post(o); } catch (e: any) { console.error("[frontier] alert", e?.message); } },
-    landGone: login => { LANDS.forget(login.toLowerCase()); try { BATTLE?.landGone(login); } catch (e: any) { console.error("[frontier] refunds", e?.message); } },
+    landGone: login => { ghMembers = null; LANDS.forget(login.toLowerCase());   // a claim: /gh/<login> is the member's page at once
+      try { BATTLE?.landGone(login); } catch (e: any) { console.error("[frontier] refunds", e?.message); } },
     leaveBattles: id => BATTLE?.leave(id),
     connect: (a, b, why) => { befriend(a, b, "invite", now(), why); worldCache = null; },
     changed: () => { worldCache = null; worldPng = null; } });
   (admin as any).frontier = FR;
+  const SEEDS: LandSeeder | null = FR && landSeeder({ q, S: FR.store, opt: OPT, log: LANDS, on: () => LANDS.on(), first: FRONTIER_SEED, now: opts.now, pause: opts.githubFetch ? 0 : 400, changed: () => { worldCache = null; },
+    isMember: (login, id) => !!memberOfLogin(login) || !!byHandle(login.toLowerCase()) || (id ? !!q("SELECT 1 FROM gh_accounts WHERE gh_id=? AND profile_id IS NOT NULL").get(id) : false) });
+  (admin as any).landseed = SEEDS;
   // ---------------------------------------------------------------- challenge links (challenge.ts, Studio order cal-product-challenge-link-v1): CHALLENGE_LIVE=1 turns them on
   CH = challengeHub({ q, now: opts.now, live: () => process.env.CHALLENGE_LIVE === "1",
     memberOf: r => memberOf(r),
@@ -3090,8 +3096,9 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
   // the seed list: a few lands every 2 minutes, from 3 minutes after start, until the list is done (CALDERA_FRONTIER_SEED=0: off)
   if (FR && !opts.githubFetch && process.env.CALDERA_FRONTIER_SEED !== "0") {
     try { const n = FR.reheight(); if (n) console.log(`[frontier] reheight: ${n} lands`); } catch (e: any) { console.error("[frontier] reheight", e?.message); }
-    setTimeout(() => { FR.pruneSeeds().then(r => console.log(`[frontier] prune: checked ${r.checked}, removed ${r.pruned.length}`)).catch(e => console.error("[frontier] prune", e?.message)); }, 60_000).unref();   // Mike 11-20: famous or friends only
-    const t0 = setTimeout(() => { const t = setInterval(() => { FR.seedSome(FRONTIER_SEED, 2).then(n => { if (n) console.log(`[frontier] seeded ${n}`); }).catch(e => console.error("[frontier] seed", e?.message)); }, 120_000); t.unref(); }, 180_000); t0.unref();
+    setTimeout(() => { if (Date.now() - Number(SEEDS?.get("pruned") || 0) < 20 * 3600_000) return; SEEDS?.set("pruned", String(Date.now()));   // once a day, not at each restart
+      FR.pruneSeeds().then(r => console.log(`[frontier] prune: checked ${r.checked}, removed ${r.pruned.length}`)).catch(e => console.error("[frontier] prune", e?.message)); }, 60_000).unref();   // Mike 11-20: famous or friends only
+    const t0 = setTimeout(() => { const t = setInterval(() => { SEEDS?.tick().then(n => { if (n) console.log(`[frontier] seeded ${n}`); }).catch(e => console.error("[frontier] seed", e?.message)); }, 60_000); t.unref(); }, 180_000); t0.unref();
   }
 
   // the big footer from the site build (assets/footer.html), re-read when the site is redeployed
@@ -3588,6 +3595,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
             html = html.replace(/<title>Untitled/g, `<title>${nm}`).replace(/>Untitled</g, `>${nm}<`).replace(/Untitled\.md/g, `${nm}.md`).replace(/Untitled's/g, `${nm}'s`).replace(/(<h1 class="title">)Untitled/g, `$1${nm}`)
               .replace(/Notes connected to Untitled/g, `Notes connected to ${nm}`).replace(/%0A%0AUntitled"/g, `%0A%0A${encodeURIComponent(String(prS.name))}"`); }
           const soc: BarSocial | undefined = prS ? { ...barSocial(prS, !!own), viewer } : undefined;
+          if (soc && ownCity) { const lg = linkedGh(prS); if (lg) soc.pmc = String(lg); }
           if (prS && rel === "city.html") try {   // daily upgrades: claimed pieces stand in the city; the owner gets the claim row
             const sc = upScript(UPS.claimed(prS.id)); if (sc) html = html.replace(/<\/head>/i, () => sc + "</head>");
             if (own && soc && q("SELECT 1 FROM gh_accounts WHERE profile_id=? LIMIT 1").get(prS.id)) { const pend = UPS.pending(prS.id);
@@ -3689,6 +3697,17 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
         if (url.searchParams.get("b") === "1" || (ok !== "x" && ok !== "linkedin")) { res.writeHead(204, { "cache-control": "no-store", "x-robots-tag": "noindex" }); res.end(); return; }
         const to = ok === "x" ? `https://twitter.com/intent/tweet?text=${encodeURIComponent(SHARE_CITY_X)}&url=${encodeURIComponent(link)}` : `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(link)}`;
         res.writeHead(302, { location: to, "cache-control": "no-store", "x-robots-tag": "noindex" }); res.end(); return;
+      }
+      if ((req.method === "GET" || req.method === "POST") && p === "/go/post-my-city") {   // Post my city (cal-product-public-cities-v1 C13): POST = the button is on the screen; GET = the tap, then X with the member's text. Caldera posts nothing.
+        const place = url.searchParams.get("place") === "claim" ? "claim" : "own", hd = { "cache-control": "no-store", "x-robots-tag": "noindex" };
+        if (req.method === "POST") { const h = String(url.searchParams.get("h") || "").toLowerCase(), pr = /^[a-z0-9][a-z0-9-]{0,39}$/.test(h) ? byHandle(h) : null; if (pr) CAMP.post(req, "post_my_city_seen", place, "", pr.id); res.writeHead(204, hd); res.end(); return; }
+        const me = memberOf(req), pr = me ? profile(me) : null; if (!pr?.handle) { res.writeHead(302, { location: "/signin", ...hd }); res.end(); return; }
+        const want = String(url.searchParams.get("l") || "").toLowerCase(), lg = [...loginsOf(pr)].map(String).find(l => l.toLowerCase() === want) || linkedGh(pr);   // the member's own GitHub only
+        if (!lg) { res.writeHead(302, { location: `/@${pr.handle}/city.html`, ...hd }); res.end(); return; }
+        const acc = q("SELECT gh_id, login FROM gh_accounts WHERE profile_id=? AND lower(login)=?").get(pr.id, String(lg).toLowerCase()) as any;
+        const t = postText(acc ? await LANDS.week(acc.login, Number(acc.gh_id)) : null), link = `${PUB()}/gh/${acc?.login || lg}?utm_source=x&utm_medium=member&utm_campaign=post-my-city&utm_content=${t.n}${refParam(pr.handle, "&")}`;
+        CAMP.post(req, "post_my_city_tap", place, String(t.n), pr.id);
+        res.writeHead(302, { location: `https://twitter.com/intent/tweet?text=${encodeURIComponent(t.text(link))}`, ...hd }); res.end(); return;
       }
       if (req.method === "POST" && p === "/go/share-menu") {   // POST: the bot filter drops no-cors GETs (funnel.ts looksAutomated). A tap on an item of the page's Share menu: counted only (cal-growth-share-ref-fix-v1)
         const n = String(url.searchParams.get("n") || ""); if (/^(copy|sheet|sms|email|whatsapp|x|linkedin)$/.test(n)) FUNNEL.track(req, "share_menu_tap", n);

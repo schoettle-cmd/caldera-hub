@@ -22,12 +22,14 @@ async function hub({ alarms = [], now, siteDir } = {}) {
     if (ev) { g.calls.push({ p: u.pathname, auth: init.headers.authorization, inm: init.headers["if-none-match"] }); g.onEvents?.(ev[2]);
       return new Response(JSON.stringify(g.events[ev[2]] || []), { status: g.status || 200, headers: { "content-type": "application/json", etag: '"e1"', "x-ratelimit-remaining": "4900", ...g.head } }); }
     if (u.pathname.includes("access_token")) return J({ access_token: "t", token_type: "bearer" });
-    const user = lc => ({ id: idOf[lc] ??= nextId++, login: lc, type: "User", name: "Real Name", public_repos: 1, followers: 9000, created_at: "2019-01-01T00:00:00Z" });
+    if (u.pathname === "/search/repositories") { const q = u.searchParams.get("q"), o = /org:(\S+)/.exec(q)?.[1]; g.calls.push({ p: "search " + q }); return J({ items: (o ? [o] : u.searchParams.get("page") === "1" ? Object.keys(g.stars || {}) : []).filter(x => g.stars?.[x]).map(x => ({ name: "alpha", language: "Go", size: 9, stargazers_count: g.stars[x], owner: { login: x, type: "Organization" }, ...g.repo })) }); }
+    if (u.pathname === "/search/users") return J({ items: u.searchParams.get("page") === "1" ? (g.famous || []).map(login => ({ login })) : [] });
+    const user = lc => ({ id: idOf[lc] ??= nextId++, login: lc, type: "User", name: "Real Name", public_repos: 1, followers: 9000, created_at: "2019-01-01T00:00:00Z", ...(g.user?.[lc] || {}) });
     if (u.pathname === "/user") return J(user(g.me));
     const m = /^\/(?:users|orgs|repos)\/([^/]+)(\/repos)?/.exec(u.pathname); if (!m) return J([]);
     const lc = decodeURIComponent(m[1]).toLowerCase(); seen.push(lc);
     if (g.busy) return J({ message: "busy" }, 503);
-    if (m[2]) return J([{ name: "alpha", full_name: lc + "/alpha", language: "Go", size: 900, fork: false, private: false, archived: false, pushed_at: new Date().toISOString(), created_at: "2020-01-01T00:00:00Z", html_url: `https://github.com/${lc}/alpha` }]);
+    if (m[2]) return J([{ name: "alpha", full_name: lc + "/alpha", language: "Go", size: 900, fork: false, private: false, archived: false, ...g.repo, pushed_at: new Date().toISOString(), created_at: "2020-01-01T00:00:00Z", html_url: `https://github.com/${lc}/alpha` }]);
     if (u.pathname.startsWith("/users/") && u.pathname.split("/").length === 3) { g.onUser?.(lc); return J(user(lc)); }
     return J([]); };
   const h = createHub({ dataDir: d, now, siteDir: siteDir || path.join(import.meta.dirname, "../../site"), publicUrl: "https://hub.test", githubFetch: gh, growthPoll: false, limits: { newProfilesPerDay: 100 }, onAlarm: t => alarms.push(t), email: { send: async () => {} } });
@@ -174,4 +176,57 @@ test("the budget stop, 403 and Retry-After; no log before the Privacy Policy is 
   const site = fs.mkdtempSync(path.join(os.tmpdir(), "caldera-oldsite-")); dirs.push(site); fs.writeFileSync(path.join(site, "privacy.html"), "<p>old text</p>");
   const o = await hub({ now: () => T0, siteDir: site }); await o.FR.seedSome(["quy"], 5); o.g.events.quy = [evt("quy", "PushEvent", {}, H)];
   assert.deepEqual(await o.h.admin.landlog.tick(), { polled: 0, added: 0 }); assert.equal(o.g.calls.length, 0); assert.equal(o.h.admin.landlog.stats().on, false);
+});
+
+// ---------------------------------------------------------------- part C: who gets in, organizations, Post my city
+test("the seed rule: people by followers, organizations by an own 10,000-star code project, active in 30 days; the rest stay out", async () => {
+  const { h, go, g, FR, OPT, db } = await hub({ now: () => T0 }), SEED = h.admin.landseed, says = lc => SEED.consider(lc), org = { type: "Organization", followers: 0 };
+  const act = (lc, type = "PushEvent", p = {}, ago = H, x = {}) => { idOf[lc] ??= nextId++; g.events[lc] = [evt(lc, type, p, ago, x)]; };
+  g.user = { orga: org, orgb: org, quiet: {}, few: { followers: 4999 }, kid: { bio: "I'm 15 and I love Rust" }, vet: { bio: "15 years of Rust. High school teacher." }, issues: {}, robo: { type: "Bot" } }; g.stars = { orga: 12000 };
+  act("good"); act("few"); act("kid"); act("vet"); act("quiet", "PushEvent", {}, 31 * D); act("issues", "IssuesEvent", { action: "closed", issue: {} }); act("robo");
+  for (const o of ["orga", "orgb"]) { idOf[o] = nextId++; g.events[o] = [evt("good", "ReleaseEvent", { action: "published" }, H, { org: { id: idOf[o] }, repo: { name: o + "/alpha" } })]; }
+  for (const [lc, want] of [["good", "added"], ["vet", "added"], ["orga", "added"], ["orgb", "stars"], ["few", "followers"], ["kid", "under18"], ["quiet", "quiet"], ["issues", "quiet"], ["robo", "type"]]) assert.equal(await says(lc), want, lc);
+  assert.equal(await says("kid"), "tried"); g.repo = { language: null }; act("lists"); assert.equal(await says("lists"), "nocode"); g.repo = { fork: true }; act("forks"); assert.equal(await says("forks"), "nocode"); g.repo = undefined;
+  // never asked: opt-outs, pruned names, members; the same account under a new name
+  OPT.takeByFile("outy"); FR.store.prune("vet"); const n = g.calls.length; for (const lc of ["outy", "vet", "good"]) assert.equal(await says(lc), "known"); assert.equal(g.calls.length, n); idOf.vet2 = idOf.vet; assert.equal(await says("vet2"), "known");
+  // taken off while GitHub answers
+  act("late"); g.onEvents = lc => { if (lc === "late") OPT.takeByFile("late"); }; assert.equal(await says("late"), "known"); assert.equal(FR.store.get("late"), null); g.onEvents = null;
+  // an organization on the map: its own log, no claim, "Take me off" works
+  assert.equal(FR.store.get("orga").org, true); await h.admin.landlog.pollOne(FR.store.followed().find(l => l.lc === "orga")); assert.ok(g.calls.some(c => c.p === "/orgs/orga/events")); assert.deepEqual(FR.landData("orga").meta.a.w, { release: 1 }); assert.equal(FR.landData("orga").meta.org, 1);
+  const pg = (await go("/claim/orga")).html; assert.match(pg, /Public project/); assert.doesNotMatch(pg, /Claim with GitHub|yours to claim/); assert.doesNotMatch((await go("/claim/orga/remove")).html, /Sign in with GitHub and remove/);
+  assert.equal((await go("/claim/orga/remove", FORM, "POST", "act=hide&u=orga")).status, 200); assert.equal(db.prepare("SELECT COUNT(*) n FROM land_events").get().n, 0); assert.equal(OPT.out("orga"), true);
+  // a member still cannot add an organization by hand
+  assert.equal((await FR.look("orgb")).st, "org");
+});
+
+test("the seeder grows to the target and stops, asks GitHub's search for more, rests at night; the yearly prune keeps quiet cities and drops an organization under the rule", async () => {
+  let t = T0; const { h, g, FR } = await hub({ now: () => t }), SEED = h.admin.landseed, live = () => FR.store.live().map(l => l.lc).sort();
+  assert.equal(await SEED.tick(), 0, "no target, no growth"); g.famous = ["fam1", "fam2"]; g.stars = { orgx: 20000 }; g.user = { orgx: { type: "Organization" } }; idOf.orgx = nextId++;
+  for (const lc of ["torvalds", "gaearon", "fam1", "fam2"]) { idOf[lc] ??= nextId++; g.events[lc] = [evt(lc, "PushEvent", {}, H)]; } g.events.orgx = [evt("fam1", "PushEvent", {}, H, { org: { id: idOf.orgx }, repo: { name: "orgx/alpha" } })];
+  SEED.setTarget(2); t = T0 + 9 * H; assert.equal(await SEED.tick(), 0, "midnight"); t = T0; assert.equal(await SEED.tick(), 2); assert.deepEqual(live(), ["gaearon", "torvalds"]); assert.equal(await SEED.tick(), 0);
+  SEED.setTarget(5); for (let i = 0; i < 60 && live().length < 5; i++) await SEED.tick(); assert.deepEqual(live(), ["fam1", "fam2", "gaearon", "orgx", "torvalds"]); assert.equal(SEED.setTarget(9999), 500);
+  g.events = {}; assert.deepEqual((await FR.pruneSeeds()).pruned, [], "quiet cities stay"); g.stars = {}; assert.deepEqual((await FR.pruneSeeds()).pruned, ["orgx"]);
+  const d = FR.districts()[0].repos[0]; assert.deepEqual(Object.keys(d).sort(), ["commits", "language", "name", "pushed", "today", "week"], "the map gets only what it draws");
+});
+
+test("Post my city: the owner only, a real public number or none, the post tag and ref on the link and through /gh, counted as people", async () => {
+  const { h, go, g, FR, db } = await hub({ now: () => T0 }), nav = { "sec-fetch-mode": "navigate", "sec-fetch-dest": "document", "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36", "accept-language": "en-US", accept: "text/html" };
+  g.me = "poe"; idOf.poe = nextId++; await FR.seedSome(["poe"], 5);
+  const a = await go("/auth/github?back=" + encodeURIComponent("/claim/poe?go=1"), nav), st = new URL(a.loc).searchParams.get("state"), b = await go(`/auth/github/callback?code=c&state=${st}`, { ...nav, cookie: jar(a) }), ck = [jar(a), jar(b)].filter(Boolean).join("; "), me = { ...nav, cookie: ck };
+  const done = (await go("/claim/poe?go=1", me)).html; assert.match(done, /Your city is lit/); assert.match(done, /data-pmc="claim"[^>]*>Post my city<\/a>/); assert.match(done, /Opens X with your text\. You can change it first\./);
+  const tap = async () => { const r = await go("/go/post-my-city?place=claim&l=poe", me); assert.equal(r.status, 302); const u = new URL(r.loc); assert.equal(u.origin + u.pathname, "https://twitter.com/intent/tweet"); return u.searchParams.get("text"); };
+  g.status = 502; assert.match(await tap(), /^My GitHub, drawn as a city: https:\/\/hub\.test\/gh\/poe\?utm_source=x&utm_medium=member&utm_campaign=post-my-city&utm_content=3&ref=[a-z0-9]+ @caldera_social$/); g.status = 0;
+  g.events.poe = [evt("poe", "ReleaseEvent", { action: "published" }, H), evt("poe", "ReleaseEvent", { action: "published" }, 8 * D), evt("poe", "ReleaseEvent", { action: "published" }, 2 * H, { public: false })];
+  assert.match(await tap(), /^I shipped 1 release this week\. This is the city it built: \S+utm_content=1&ref=\S+ @caldera_social$/);
+  assert.equal((await go("/go/post-my-city?place=own&l=poe", nav)).loc, "/signin", "not signed in: no text"); assert.doesNotMatch((await go("/gh/torvalds", me)).html, /Post my city/);
+  const r = await go("/gh/poe?utm_source=x&utm_campaign=post-my-city&utm_content=1&ref=abc123&evil=%3Cx%3E", nav); assert.match(r.loc, /^\/@[^/]+\/city\.html\?utm_source=x&utm_campaign=post-my-city&utm_content=1&ref=abc123$/);
+  const hd = /data-h="([^"]+)"/.exec(done)[1]; await go(`/go/post-my-city?place=claim&h=${hd}`, { ...me, "sec-fetch-mode": "no-cors", "sec-fetch-dest": "empty" }, "POST"); await go(`/go/post-my-city?place=claim&h=${hd}`, { ...me, "sec-fetch-mode": "no-cors", "sec-fetch-dest": "empty" }, "POST");
+  const s = h.admin.campaignStats(7).post_my_city; assert.deepEqual(s, { seen: 1, taps: 2, seen_claim: 1, taps_claim_text1: 1, taps_claim_text3: 1 });
+});
+
+test("the post text: never 0, one and many", async () => {
+  const src = fs.readFileSync(path.join(import.meta.dirname, "../src/frontier.ts"), "utf8"); const f = /export function postText[\s\S]*?\n}\n/.exec(src)[0].replace("export ", "").replace(/week: \{[^}]*\} \| null\): \{[^{]*\}/, "week)").replace(/\(link: string\) => string/g, "");
+  const T = new Function(f + ";return w => { const t = postText(w); return t.n + ' ' + t.text('L'); }")();
+  assert.equal(T({ releases: 2, prs: 9 }), "1 I shipped 2 releases this week. This is the city they built: L @caldera_social"); assert.equal(T({ releases: 0, prs: 3 }), "2 3 pull requests merged this week. This is the city they built: L @caldera_social");
+  for (const w of [{ releases: 0, prs: 2 }, { releases: 0, prs: 0 }, null]) assert.equal(T(w), "3 My GitHub, drawn as a city: L @caldera_social");
 });

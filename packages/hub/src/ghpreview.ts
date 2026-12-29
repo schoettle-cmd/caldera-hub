@@ -272,7 +272,9 @@ ${tail}`}`;
       if (m[2] === "/career") { const city = c.memberCity(member); if (city) { send(res, 200, "text/html; charset=utf-8", careerPage(login, "", city, member), "no-cache", { "content-security-policy": CSP }); return true; } }
       if (m[2] === "/badge.svg") { await memberBadge(res, member, style); return true; }
       if (m[2] === "/card.png") { res.writeHead(302, { location: `/@${member}/card.png` }); res.end(); return true; }
-      res.writeHead(302, { location: `/@${member}/city.html` }); res.end(); return true;
+      // a post's tag and the member's ref stay on the address (campaign.ts, refcount.ts)
+      const keep = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "ref"].map(k => [k, url.searchParams.get(k) || ""]).filter(([, v]) => /^[A-Za-z0-9._-]{1,60}$/.test(v!)).map(([k, v]) => `${k}=${v}`).join("&");
+      res.writeHead(302, { location: `/@${member}/city.html${keep ? "?" + keep : ""}` }); res.end(); return true;
     }
     if (m[2] === "/") { res.writeHead(301, { location: `/gh/${login}${url.searchParams.get("gf") === "1" ? "?gf=1" : ""}` }); res.end(); return true; }
     if (removed(login)) {

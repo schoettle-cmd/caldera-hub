@@ -115,7 +115,7 @@ test("live frontier: lookup states, add (idempotent, daily limit), world map, bo
     const data = JSON.parse(/window\.CALDERA_CITY\s*=\s*(\{.*?\});?<\/script>/s.exec(w.html)?.[1] || w.html.slice(w.html.indexOf('{"generated"'), w.html.indexOf('</script>', w.html.indexOf('{"generated"'))).replace(/;$/, ""));
     const ucd = data.districts.filter(d => d.uc);
     assert.deepEqual(ucd.map(d => d.nb).sort(), ["@hollis", "@kestrel-dev"]); assert.equal(ucd.find(d => d.nb === "@kestrel-dev").by, "@ana");
-    assert.ok(ucd.every(d => d.repos.length === 2 && d.repos.every(x => x.public)));
+    assert.ok(ucd.every(d => d.repos.length === 2 && d.repos.every(x => x.public !== false && !x.priv && !x.locked)));
     assert.equal(data.world.uc["@kestrel-dev"].by, "@ana");
 
     // Armory (cal-product-no-hit-nonmembers-v1): a land is never a target; the route refuses it and nothing is charged; an old queued bomb comes back

@@ -55,8 +55,12 @@ export function campaigns(c: { q: Q; /** the funnel's visitor hash for a Pacific
       cap(pending); pending.set(vid, { t, at: now() });
     } catch { /* counting never breaks a request */ }
   }
-  function note(req: http.IncomingMessage, ev: "claim_start" | "claim" | "join" | "post_seen" | "post_tap", owner?: string | null) {
+  function note(req: http.IncomingMessage, ev: "claim_start" | "claim" | "join", owner?: string | null) {
     try { const day = roll(); settle(req, day); const t = tagOf(req), vid = c.pageVid(req, day); if (t && vid && !c.team(req, owner)) put(day, vid, t, ev); } catch { /* counting never breaks a request */ }
+  }
+  /** the "Post my city" button: seen on the screen, or tapped (with the text number); place: own page or right after a claim. One person a day. */
+  function post(req: http.IncomingMessage, ev: "post_my_city_seen" | "post_my_city_tap", place: string, text: string, owner: string) {
+    try { const day = roll(), vid = c.pageVid(req, day); if (vid && !c.team(req, owner)) put(day, vid, { source: "public-cities", medium: place, camp: "post-my-city", content: text, ref: "" }, ev); } catch { /* counting never breaks a request */ }
   }
   /** the GitHub sign-in starts: its one-time state carries the tag */
   function started(req: http.IncomingMessage, state: string) { try { settle(req, roll()); const t = tagOf(req); if (t && state) { cap(states); states.set(state, { t, at: now() }); } } catch { /* best effort */ } }
@@ -68,11 +72,13 @@ export function campaigns(c: { q: Q; /** the funnel's visitor hash for a Pacific
   /** counts only, per campaign and content */
   function stats(days = 28) {
     const n = Math.max(1, Math.min(KEEP_DAYS, Math.floor(days) || 28)), from = funnelDay(now() - (n - 1) * DAY), by = new Map<string, any>();
-    for (const r of q("SELECT camp, content, source, medium, ev, COUNT(*) n FROM campaign_events WHERE day>=? AND ev<>'carry' GROUP BY 1,2,3,4,5").all(from) as any[]) {
+    for (const r of q("SELECT camp, content, source, medium, ev, COUNT(*) n FROM campaign_events WHERE day>=? AND ev NOT IN ('carry','post_my_city_seen','post_my_city_tap') GROUP BY 1,2,3,4,5").all(from) as any[]) {
       const k = JSON.stringify([r.camp, r.content, r.source, r.medium]), o = by.get(k) || { campaign: r.camp, content: r.content, source: r.source, medium: r.medium, visits: 0, claim_starts: 0, claims: 0, joins: 0 };
       if (r.ev === "visit") o.visits += r.n; else if (r.ev === "claim_start") o.claim_starts += r.n; else if (r.ev === "claim") o.claims += r.n; else if (r.ev === "join") o.joins += r.n; by.set(k, o);
     }
-    return { from, days: n, people_only: true, note: "one person a day per row; a visit needs the page's files; team, test accounts and robots left out", campaigns: [...by.values()].sort((a, b) => b.joins - a.joins || b.claims - a.claims || b.visits - a.visits) };
+    const post: Record<string, number> = { seen: 0, taps: 0 };
+    for (const r of q("SELECT ev, medium, content, COUNT(*) n FROM campaign_events WHERE day>=? AND ev LIKE 'post_my_city_%' GROUP BY 1,2,3").all(from) as any[]) { const s = r.ev === "post_my_city_seen"; post[s ? "seen" : "taps"]! += r.n; const k = s ? `seen_${r.medium}` : `taps_${r.medium}_text${r.content}`; post[k] = (post[k] || 0) + r.n; }
+    return { from, days: n, people_only: true, post_my_city: post, note: "one person a day per row; a visit needs the page's files; team, test accounts and robots left out", campaigns: [...by.values()].sort((a, b) => b.joins - a.joins || b.claims - a.claims || b.visits - a.visits) };
   }
-  return { hit, note, started, returned, tagOf, stats };
+  return { hit, note, post, started, returned, tagOf, stats };
 }

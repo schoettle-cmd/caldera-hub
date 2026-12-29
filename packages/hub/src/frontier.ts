@@ -139,6 +139,7 @@ export interface FrontierCtx {
   /** the public preview city (ghpreview.ts), cached a day */
   ghRepos: (login: string) => Promise<CityRepo[] | null>;
   /** the one opt-out check (optout.ts) */ opt: OptOuts;
+  /** an organization still has its 10,000-star project (landseed.ts); null: GitHub is busy */ orgStars?: (login: string) => Promise<boolean | null>;
   /** public activity of lands (landlog.ts) */ log?: { repoWork: LandLog["repoWork"]; counts: LandLog["counts"] };
   /** a land was claimed by this request (campaign.ts counts it) */ claimed?: (req: http.IncomingMessage, profileId: string) => void;
   sameOrigin: (req: http.IncomingMessage) => boolean; readBody: (req: http.IncomingMessage) => Promise<any>;
@@ -163,7 +164,7 @@ async function formBody(req: http.IncomingMessage): Promise<Record<string, strin
 const dateOf = (t: number) => new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "America/Los_Angeles" });
 
 export function frontier(c: FrontierCtx) {
-  const S = frontierStore(c.q, c.opt), isOut = c.opt.out, now = () => (c.now ? c.now() : Date.now());
+  const S = frontierStore(c.q, c.opt), slim = (r: CityRepo): any => ({ name: r.name, language: r.language, commits: r.commits, week: r.week, today: r.today, ...(r.pushed ? { pushed: String(r.pushed).slice(0, 10) } : {}), ...(r.weeks?.some(Boolean) ? { weeks: r.weeks } : {}) }), isOut = c.opt.out, now = () => (c.now ? c.now() : Date.now());
   const adderName = (l: Land) => l.adder === SYSTEM_ADDER ? null : c.handleOf(l.adder);
 
   /** what adding this name would do: one of member | land | removed | blocked | org | missing | github | nocode | new (D3, E1).
@@ -208,7 +209,7 @@ export function frontier(c: FrontierCtx) {
 
   /** the world map's frontier: live lands, as districts the renderer fogs (uc: 1), with who added them */
   function districts(): { name: string; label: string; nb: string; notes: number; repos: CityRepo[]; uc: 1; by: string | null; slot: number }[] {
-    return S.live().map(districtOf);
+    return S.live().map(l => { const d = districtOf(l); return { ...d, repos: d.repos.map(slim) }; });   // only what the map draws: with 500 lands the rest was most of the page's data
   }
   /** public GitHub work on the land's buildings (landlog.ts): pushes, merged pull requests, releases, new repositories, closed issues */
   const worked = (l: Land): CityRepo[] => { const w = c.log?.repoWork().get(l.lc); return w ? l.city.map(r => { const x = w.get(l.lc + "/" + String(r.name).toLowerCase()); return x ? { ...r, today: x.today, week: x.week, weeks: x.weeks } : r; }) : l.city; };
@@ -282,6 +283,12 @@ ${gone ? `<p class="cl-fine">Is this your GitHub? <a href="${signIn(`/claim/${u}
       return send(res, 200, shell("This land is claimed", one(`${eyebrow("Claimed", "lit")}<h1>This land is claimed.</h1><p class="cl-lede">${at} lives here now.</p><div class="cl-row"><a class="cl-go" href="/@${esc(h || u)}/city.html">See the city</a></div>`), { nar: true }));
     }
     const by = adderName(l), art = { seed: seedOf(l.lc), state: "before", col: "#8B6CF6" };
+    if (l.org) return send(res, 200, shell(`The city of @${u}`, twoCol(`${eyebrow("Public project")}<h1>The city of ${at}.</h1>
+<p class="cl-lede">Caldera added this organization to the world map. The city is built from its public repos.</p>
+<a class="cl-go" href="/gh/${encodeURIComponent(u)}">See the city</a>
+<dl class="cl-facts"><dt>Shown now</dt><dd>${l.repos} public repo${l.repos === 1 ? "" : "s"}, the busiest as buildings: name, size and language</dd>${activityRow(c.log?.counts(l.lc))}<dt>Never shown</dt><dd>People in the organization, private repos, anything not public on GitHub</dd>
+<dt>Added by</dt><dd>Caldera on ${dateOf(l.ts)}</dd><dt>Battles</dt><dd>Nobody can hit this city.</dd></dl>
+<p class="cl-alt">Is this your organization, and you do not want this? <a href="/claim/${esc(u)}/remove">Take me off</a></p>`, true, "Public project · fogged"), { art }));
     if (acct && go) {
       if (acct.gh_id === l.gh_id && acct.profile_id) {
         if (claimNow(l, acct)) c.claimed?.(req, acct.profile_id);
@@ -306,6 +313,7 @@ ${gone ? `<p class="cl-fine">Is this your GitHub? <a href="${signIn(`/claim/${u}
     send(res, 200, shell("Your city is lit", twoCol(`${eyebrow("Claimed", "lit")}<h1 tabindex="-1" id="cl-h">Your city is lit, @${esc(l.login)}.</h1>
 <p class="cl-lede">It is on the world map now, in your colour.</p>
 <div class="cl-row"><a class="cl-go" href="/@${esc(handle)}/city.html">See my city</a><button type="button" class="cl-go sec" id="cl-again">Play it again</button></div>
+${postMyCity("claim", handle, l.login)}
 <div class="cl-reward"><span><b>100 credits</b> are in your Armory to start.</span>${by && by !== handle ? `<span><b>@${esc(by)}</b> brought you to Caldera and earned ${FRONTIER.reward} credits.</span>` : ""}<span>Battles are your choice. You can join or leave them on the world map.</span></div>`, true, "Claimed · lit, flag in your colour"),
       { art: { seed: seedOf(l.lc), state: "done", col } }));
   }
@@ -389,10 +397,10 @@ ${l ? `<p class="cl-fine">Or <a href="${signIn(`/claim/${u}?go=1`)}">claim it</a
       pushed: r.pushed_at, created: r.created_at, size: r.size, url: r.html_url, description: String(r.description || "") }) as CityRepo), l.login), own.length);
   }
   const chooser = (u: string, l: Land | null, msg: string) => `${eyebrow(l ? "Unclaimed land" : "GitHub city")}<h1>Remove @${esc(u)} from Caldera</h1>
-<p class="cl-lede">${l ? "The land was built from public GitHub data after a member added your username. You can take it off the map. Nobody can add it again." : "The city is built from public GitHub data. You can take it off Caldera. Nobody can add it to the map or challenge it after that."}</p>${msg}
-<a class="cl-go" href="${signIn(`/claim/${u}/remove?go=1`)}">${GH_ICON}Sign in with GitHub and remove it now</a>
+<p class="cl-lede">${l ? (l.adder === SYSTEM_ADDER ? "Caldera built the land from public GitHub data." : "The land was built from public GitHub data after a member added your username.") + " You can take it off the map. Nobody can add it again." : "The city is built from public GitHub data. You can take it off Caldera. Nobody can add it to the map or challenge it after that."}</p>${msg}
+${l?.org ? "" : `<a class="cl-go" href="${signIn(`/claim/${u}/remove?go=1`)}">${GH_ICON}Sign in with GitHub and remove it now</a>
 <p class="cl-fine">GitHub confirms your username. Caldera removes the city at once and keeps no account for you.</p>
-<p class="cl-or">or without signing in</p>
+<p class="cl-or">or without signing in</p>`}
 <form class="cl-form" method="post"><input type="hidden" name="act" value="hide"><label for="rm-u">GitHub username<input id="rm-u" name="u" type="text" value="${esc(l ? l.login : u)}" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="39" required></label>
 <label for="rm-n">Note <small>(optional)</small><input id="rm-n" name="note" type="text" maxlength="200" placeholder="Anything we should know"></label>
 <button type="submit" class="cl-go sec">Hide this city and send the request</button></form>
@@ -456,6 +464,7 @@ ${l ? `<p class="cl-fine">Or <a href="${signIn(`/claim/${u}?go=1`)}">claim it</a
         if (l.adder !== SYSTEM_ADDER || l.friend) continue;
         let why = "";
         if (!l.city.length || !(l.repos > 0)) why = "no code";
+        else if (l.org && c.orgStars) { const s = await c.orgStars(l.login).catch(() => null); if (s === null) break; if (!s) why = "no 10,000-star project"; await new Promise(r => setTimeout(r, c.now ? 0 : 2500)); }
         else { const u = await c.ghUser(l.login).catch(() => ({ status: 502 } as GhUser)); if (u.status === 404) why = "gone"; else if (u.status !== 200) break; else if ((u.followers || 0) < FRONTIER.famous) why = (u.followers || 0) + " followers"; }
         out.checked++;
         if (why && S.prune(l.lc)) { out.pruned.push(l.login); c.landGone?.(l.login); console.log(`[frontier] pruned @${l.login} (${why})`); }
@@ -507,3 +516,15 @@ export function workWords(n: LandCounts | undefined): string {
   return W.filter(([k]) => n?.[k]).map(([k, a, b]) => `${n![k]} ${n![k] === 1 ? a : b}`).join(", ");
 }
 const activityRow = (a: { d: LandCounts; w: LandCounts } | null | undefined): string => `<dt>Last 7 days</dt><dd>${workWords(a?.w) || "No public activity"} <small>(from public GitHub activity, not a member)</small></dd>`;
+
+/** "Post my city" (Growth copy, 12-29): the owner only. The hub picks the text at the tap; `data-pmc` counts the button when it is on the screen. */
+export const POST_LINE = "Opens X with your text. You can change it first.";
+export const postHref = (place: "own" | "claim", login: string) => `/go/post-my-city?place=${place}&l=${encodeURIComponent(login)}`;
+export const postSeenJs = (base = "") => `(function(){var a=document.querySelector('[data-pmc]');if(!a||!window.IntersectionObserver)return;var o=new IntersectionObserver(function(n){if(!n.some(function(x){return x.isIntersecting}))return;o.disconnect();try{fetch(${JSON.stringify(base)}+'/go/post-my-city?place='+a.getAttribute('data-pmc')+'&h='+a.getAttribute('data-h'),{method:'POST',mode:'no-cors',keepalive:true}).catch(function(){})}catch(e){}},{threshold:.6});o.observe(a)})();`;
+export function postText(week: { releases: number; prs: number } | null): { n: 1 | 2 | 3; text: (link: string) => string } {
+  const r = week?.releases || 0, p = week?.prs || 0;
+  if (r >= 1) return { n: 1, text: k => `I shipped ${r} ${r === 1 ? "release" : "releases"} this week. This is the city ${r === 1 ? "it" : "they"} built: ${k} @caldera_social` };
+  if (p >= 3) return { n: 2, text: k => `${p} pull requests merged this week. This is the city they built: ${k} @caldera_social` };
+  return { n: 3, text: k => `My GitHub, drawn as a city: ${k} @caldera_social` };
+}
+const postMyCity = (place: "claim", handle: string, login: string): string => `<div class="cl-row"><a class="cl-go sec" data-pmc="${place}" data-h="${esc(handle)}" href="${esc(postHref(place, login))}" target="_blank" rel="noopener nofollow">Post my city</a></div><p class="cl-fine">${POST_LINE}</p><script>${postSeenJs()}</script>`;
