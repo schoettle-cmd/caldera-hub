@@ -199,6 +199,7 @@ export function emailPages(c: EmailCtx) {
   /** build and publish the page and city from what they've told us */
   /** spam: a new email page is listed after 3 days, or once someone follows it */
   const mayList = (acct: any, now = Date.now()) => Date.parse(acct.created) < now - 3 * DAY || c.hasFollower(acct.profile_id);
+  const isListed = (id: string) => { const pr = c.profile(id); try { return !!pr && JSON.parse(pr.manifest).body?.listed !== false; } catch { return false; } };
   function publish(acct: any): string {
     const pr: Profile = JSON.parse(acct.content || "{}"), log: { ts: string; project: string; what: string }[] = JSON.parse(acct.log || "[]");
     if (acct.claimed || !acct.key_sealed) return;   // lives in a vault now
@@ -238,7 +239,7 @@ export function emailPages(c: EmailCtx) {
       for (const w of pr.work || []) for (const im of w.images) { const f = path.join(photoDir(acct.profile_id), "work", im); if (fs.existsSync(f)) files[`img/work/${im}`] = fs.readFileSync(f); }
       for (const co of pr.companies || []) if (co.logo) { const f = path.join(photoDir(acct.profile_id), "logos", co.logo); if (fs.existsSync(f)) files[`img/logos/${co.logo}`] = fs.readFileSync(f); }
     }
-    const listed = mayList(acct, now);
+    const listed = mayList(acct, now) || isListed(acct.profile_id);   // once listed, a page stays listed
     const manifest = C.sign(id, "profile.manifest", { name, handle, boxKey: id.boxPublic, headline: p.headline, links: p.links, sections: Object.keys(p.sections).filter(k => (p.sections as any)[k]),
       stats: p.stats, topics: (pr.topics || []).map(t => [t, 1]), asks: [], offers: [], listed, page: "index.html", updated: p.updated, hosted: "email", ...(ph ? { photos: { avatar: p.avatar } } : {}) });
     const r = c.accept(manifest); if (r.status !== 200) throw new Error(r.body?.error || "couldn't publish");
@@ -824,9 +825,7 @@ ${(o => o ? `${SETTINGS_CSS}<div class="conn" id="connections">${fleetSettingsRo
   /** an email page that isn't listed yet: when it will be (ISO). The nightly republish runs once a day, so a page whose 3 days
    *  are over (or that has a follower now) is listed here, on time. null = listed, or not an email page (postwait.ts) */
   function opensAt(id: string): string | null {
-    const a = acctOf(id) as any, pr = a && !a.claimed ? c.profile(id) : null; if (!pr) return null;
-    let on = true; try { on = JSON.parse(pr.manifest).body?.listed !== false; } catch { /* unreadable: leave it to the caller's own check */ }
-    if (on) return null;
+    const a = acctOf(id); if (!a || !c.profile(id) || isListed(id)) return null;
     if (mayList(a)) { try { publish(a); return null; } catch (e: any) { console.error("email page listing", e?.message); } }
     return new Date(Date.parse(a.created) + 3 * DAY).toISOString();
   }

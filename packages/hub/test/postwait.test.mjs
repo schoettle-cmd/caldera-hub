@@ -43,8 +43,9 @@ before(async () => {
     if (u.endsWith("/user") || /\/users\/maildev$/i.test(u)) return J(u0);
     if (/\/users\/maildev\/repos/i.test(u)) return J([{ name: "tool", full_name: "MailDev/tool", fork: false, private: false, language: "Go", pushed_at: new Date().toISOString(), created_at: "2020-01-01T00:00:00Z", size: 10, html_url: "https://github.com/MailDev/tool", stargazers_count: 4 }]);
     if (/\/repos\?|\/events|\/emails/.test(u)) return J([]); return J({}, 404); };
-  hub = createHub({ dataDir: dir, publicUrl: ORIGIN, githubFetch: fake, limits: { newProfilesPerDay: 100 }, email: { send: async m => { mails.push(m); } } });
+  hub = createHub({ founder: "mike", dataDir: dir, publicUrl: ORIGIN, githubFetch: fake, limits: { newProfilesPerDay: 100 }, email: { send: async m => { mails.push(m); } } });
   base = "http://127.0.0.1:" + await hub.listen(0);
+  await vault("mike");   // every new page gets an automatic friend link with the founder: that must not end the wait
 });
 after(() => { hub.server.closeAllConnections?.(); hub.server.close(); fs.rmSync(dir, { recursive: true, force: true }); });
 
@@ -52,6 +53,8 @@ let other, askId;
 test("email page, day 0: the box says when, a refusal gives the time and keeps the text, and never uses up the hourly tries", async () => {
   other = await vault("olive"); const a = await post("/v1/posts", TEXT("x"), other.cookie); assert.equal(a.status, 200); askId = a.body.post.id;
   const m = await email(), opens = new Date(Date.parse(m.created) + 3 * DAY).toISOString();
+  assert.ok(sql("SELECT COUNT(*) n FROM friends WHERE b=? AND kind='founder'", m.id)[0].n, "the automatic founder link is there");
+  await form("/settings/page", { do: "update", text: "now:\n- Building a menu planner" }, m.cookie); await hub.emailPagesDaily();   // neither a save nor the nightly run lists it early
   const html = await feedOf(m.cookie);
   assert.match(html, /You can post from <time/); assert.ok(html.includes(`data-opens="${opens}"`)); assert.match(html, />Save draft<\/button>/);
   assert.doesNotMatch(html.match(/<p class="fd-wait">[\s\S]*?<\/p>/)[0], /GitHub|Settings/);
@@ -74,8 +77,10 @@ test("email page, just under and just over 3 days", async () => {
 });
 test("email page, day 0 with a follower: listed, can post", async () => {
   const m = await email(); assert.equal((await post("/v1/posts", TEXT("f"), m.cookie)).status, 403);
-  sql("INSERT INTO friend_intents (owner, target, kind, ts) VALUES (?,?,'add',?)", other.id, m.id, new Date().toISOString());
+  await hub.emailPagesDaily(); sql("INSERT INTO friend_intents (owner, target, kind, ts) VALUES (?,?,'add',?)", other.id, m.id, new Date().toISOString());
   assert.equal((await post("/v1/posts", TEXT("f"), m.cookie)).status, 200);
+  sql("DELETE FROM friend_intents WHERE target=?", m.id); await hub.emailPagesDaily();
+  assert.match(await feedOf(m.cookie), />Post<\/button>/, "a page that was listed stays listed");
 });
 test("email page, day 0, GitHub connected: still waits, so the page doesn't offer it as a way in", async () => {
   const m = await email(), s = await fetch(base + "/auth/github", { redirect: "manual", headers: { cookie: m.cookie } }), st = new URL(s.headers.get("location")).searchParams.get("state");
