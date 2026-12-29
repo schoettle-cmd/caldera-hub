@@ -28,6 +28,8 @@ export function landSeeder(c: { q: Q; S: FrontierStore; opt: OptOuts; log: Pick<
   /** how many public cities Caldera keeps on the map (admin.js frontier target <n>); 0: add none */
   const target = () => Math.min(SEED.max, Math.max(0, Number(get("target")) || 0)), setTarget = (n: number) => { set("target", String(Math.min(SEED.max, Math.max(0, Math.floor(n) || 0)))); return target(); };
 
+  // 12-29: the first check called busy organizations quiet; those names get a second look, once
+  if (!get("recheck1")) { q("DELETE FROM land_tries WHERE why='quiet'").run(); set("recheck1", "1"); }
   let queue: string[] = [...c.first], pages: { p: string; org: boolean }[] = [], refill = 0;
   const people: string[] = [], orgs: string[] = [];
   /** the next search page: people by followers and projects by stars take turns */
@@ -53,10 +55,13 @@ export function landSeeder(c: { q: Q; S: FrontierStore; opt: OptOuts; log: Pick<
     const me = u.body, id = Number(me.id), org = me.type === "Organization", name = String(me.login);
     if (known(name, id)) return "known"; if (!org && me.type !== "User") return no("type"); if (saysUnder18(me.bio)) return no("under18");
     if (org) { await nap(); const s = await orgStars(name); if (s === null) return null; if (!s) return no("stars"); } else if (!(Number(me.followers) >= FRONTIER.famous)) return no("followers");
-    await nap(); const l = encodeURIComponent(name), ev = await c.log.gh(org ? `/orgs/${l}/events?per_page=100` : `/users/${l}/events/public?per_page=100`); if (ev.status !== 200) return null;
-    if (!landEvents(ev.body, { login: name, gh_id: id, org }, at).some(e => e.kind !== "issue" && e.kind !== "newrepo" && e.ts >= at - SEED.activeDays * DAY)) return no("quiet");
+    const l = encodeURIComponent(name), since = at - SEED.activeDays * DAY;
     await nap(); const rs = await c.log.gh(org ? `/orgs/${l}/repos?type=public&sort=pushed&per_page=100` : `/users/${l}/repos?type=owner&sort=pushed&per_page=100`); if (rs.status !== 200 || !Array.isArray(rs.body)) return null;
     const own = rs.body.filter((r: any) => !r.fork && !r.private && !r.archived); if (!own.some(isCode)) return no("nocode");
+    // a famous project's last 100 public events can all be stars and forks: there GitHub's own time of the last push counts too
+    if (!(org && own.some((r: any) => isCode(r) && Date.parse(r.pushed_at) >= since))) {
+      await nap(); const ev = await c.log.gh(org ? `/orgs/${l}/events?per_page=100` : `/users/${l}/events/public?per_page=100`); if (ev.status !== 200) return null;
+      if (!landEvents(ev.body, { login: name, gh_id: id, org }, at).some(e => e.kind !== "issue" && e.kind !== "newrepo" && e.ts >= since)) return no("quiet"); }
     if (known(name, id)) return "known";   // taken off or joined while GitHub answered
     S.add({ login: name, gh_id: id, name, repos: Math.max(own.length, org ? Number(me.public_repos) || 0 : 0), adder: "caldera", org,
       city: landRepos(own.map((r: any) => ({ name: r.name, project: "", public: true, language: r.language || "Other", commits: r.size ? 1 : 0, weeks: [], week: 0, today: 0, pushed: r.pushed_at, created: r.created_at, size: r.size, url: r.html_url, description: "" })), name) }, now());

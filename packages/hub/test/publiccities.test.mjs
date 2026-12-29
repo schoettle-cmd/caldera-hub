@@ -29,7 +29,7 @@ async function hub({ alarms = [], now, siteDir } = {}) {
     const m = /^\/(?:users|orgs|repos)\/([^/]+)(\/repos)?/.exec(u.pathname); if (!m) return J([]);
     const lc = decodeURIComponent(m[1]).toLowerCase(); seen.push(lc);
     if (g.busy) return J({ message: "busy" }, 503);
-    if (m[2]) return J([{ name: "alpha", full_name: lc + "/alpha", language: "Go", size: 900, fork: false, private: false, archived: false, ...g.repo, pushed_at: new Date().toISOString(), created_at: "2020-01-01T00:00:00Z", html_url: `https://github.com/${lc}/alpha` }]);
+    if (m[2]) return J([{ name: "alpha", full_name: lc + "/alpha", language: "Go", size: 900, fork: false, private: false, archived: false, ...g.repo, pushed_at: g.pushed || new Date().toISOString(), created_at: "2020-01-01T00:00:00Z", html_url: `https://github.com/${lc}/alpha` }]);
     if (u.pathname.startsWith("/users/") && u.pathname.split("/").length === 3) { g.onUser?.(lc); return J(user(lc)); }
     return J([]); };
   const h = createHub({ dataDir: d, now, siteDir: siteDir || path.join(import.meta.dirname, "../../site"), publicUrl: "https://hub.test", githubFetch: gh, growthPoll: false, limits: { newProfilesPerDay: 100 }, onAlarm: t => alarms.push(t), email: { send: async () => {} } });
@@ -186,6 +186,7 @@ test("the seed rule: people by followers, organizations by an own 10,000-star co
   act("good"); act("few"); act("kid"); act("vet"); act("quiet", "PushEvent", {}, 31 * D); act("issues", "IssuesEvent", { action: "closed", issue: {} }); act("robo");
   for (const o of ["orga", "orgb"]) { idOf[o] = nextId++; g.events[o] = [evt("good", "ReleaseEvent", { action: "published" }, H, { org: { id: idOf[o] }, repo: { name: o + "/alpha" } })]; }
   for (const [lc, want] of [["good", "added"], ["vet", "added"], ["orga", "added"], ["orgb", "stars"], ["few", "followers"], ["kid", "under18"], ["quiet", "quiet"], ["issues", "quiet"], ["robo", "type"]]) assert.equal(await says(lc), want, lc);
+  g.stars.orgq = g.stars.orgn = 11000; g.user.orgq = g.user.orgn = org; for (const [o, ago, want] of [["orgq", 40 * D, "quiet"], ["orgn", D, "added"]]) { idOf[o] = nextId++; g.pushed = new Date(T0 - ago).toISOString(); g.events[o] = [evt("good", "WatchEvent", { action: "started" }, H, { org: { id: idOf[o] } })]; assert.equal(await says(o), want, o); } g.pushed = null; g.repo = undefined;
   assert.equal(await says("kid"), "tried"); g.repo = { language: null }; act("lists"); assert.equal(await says("lists"), "nocode"); g.repo = { fork: true }; act("forks"); assert.equal(await says("forks"), "nocode"); g.repo = undefined;
   // never asked: opt-outs, pruned names, members; the same account under a new name
   OPT.takeByFile("outy"); FR.store.prune("vet"); const n = g.calls.length; for (const lc of ["outy", "vet", "good"]) assert.equal(await says(lc), "known"); assert.equal(g.calls.length, n); idOf.vet2 = idOf.vet; assert.equal(await says("vet2"), "known");
@@ -193,6 +194,7 @@ test("the seed rule: people by followers, organizations by an own 10,000-star co
   act("late"); g.onEvents = lc => { if (lc === "late") OPT.takeByFile("late"); }; assert.equal(await says("late"), "known"); assert.equal(FR.store.get("late"), null); g.onEvents = null;
   // an organization on the map: its own log, no claim, "Take me off" works
   assert.equal(FR.store.get("orga").org, true); await h.admin.landlog.pollOne(FR.store.followed().find(l => l.lc === "orga")); assert.ok(g.calls.some(c => c.p === "/orgs/orga/events")); assert.deepEqual(FR.landData("orga").meta.a.w, { release: 1 }); assert.equal(FR.landData("orga").meta.org, 1);
+  const nw = (await go("/claim/orgn")).html; assert.match(nw, /<dt>Source<\/dt><dd>From public GitHub activity, not a member/); assert.doesNotMatch(nw, /No public activity/);
   const pg = (await go("/claim/orga")).html; assert.match(pg, /Public project/); assert.doesNotMatch(pg, /Claim with GitHub|yours to claim/); assert.doesNotMatch((await go("/claim/orga/remove")).html, /Sign in with GitHub and remove/);
   assert.equal((await go("/claim/orga/remove", FORM, "POST", "act=hide&u=orga")).status, 200); assert.equal(db.prepare("SELECT COUNT(*) n FROM land_events").get().n, 0); assert.equal(OPT.out("orga"), true);
   // a member still cannot add an organization by hand

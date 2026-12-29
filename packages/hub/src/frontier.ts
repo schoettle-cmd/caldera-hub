@@ -515,7 +515,8 @@ export function workWords(n: LandCounts | undefined): string {
   const W: [keyof LandCounts, string, string][] = [["push", "push", "pushes"], ["pr", "merged pull request", "merged pull requests"], ["release", "release", "releases"], ["newrepo", "new repository", "new repositories"], ["issue", "closed issue", "closed issues"]];
   return W.filter(([k]) => n?.[k]).map(([k, a, b]) => `${n![k]} ${n![k] === 1 ? a : b}`).join(", ");
 }
-const activityRow = (a: { d: LandCounts; w: LandCounts } | null | undefined): string => `<dt>Last 7 days</dt><dd>${workWords(a?.w) || "No public activity"} <small>(from public GitHub activity, not a member)</small></dd>`;
+const activityRow = (a: { d: LandCounts; w: LandCounts } | null | undefined): string => workWords(a?.w) ? `<dt>Last 7 days</dt><dd>${workWords(a?.w)} <small>(from public GitHub activity, not a member)</small></dd>`
+  : `<dt>Source</dt><dd>From public GitHub activity, not a member</dd>`;   // nothing counted is not "no activity": the first look can still be ahead
 
 /** "Post my city" (Growth copy, 12-29): the owner only. The hub picks the text at the tap; `data-pmc` counts the button when it is on the screen. */
 export const POST_LINE = "Opens X with your text. You can change it first.";
