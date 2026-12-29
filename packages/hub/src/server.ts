@@ -109,6 +109,7 @@ import { FLEET_TOKENS, FLEET_LINK_CSS, fleetAgents, fleetProfile, fleetSettingsR
 import { refCounter, refParam } from "./refcount";
 import { optOuts } from "./optout";
 import { campaigns } from "./campaign";
+import { landLog, LANDLOG } from "./landlog";
 export { profileMeta } from "./seometa";
 
 const hashToken = (t: string) => crypto.createHash("sha256").update(t).digest("hex");
@@ -1265,7 +1266,7 @@ p{color:var(--muted)}ul{padding-left:18px}li{margin:6px 0}.card{border:1px solid
     return w.members.map(m => byH.get(m.handle)).filter(Boolean).map((pr: any) => ({ id: pr.id, handle: pr.handle, name: pr.name || "@" + pr.handle,
       created: Date.parse(pr.created || pr.updated || "") || Date.now(), login: lm.get(pr.id) ?? null, city: publicCityOf(pr.handle) }));
   }
-  const GROWTH = opts.growth === false || process.env.CALDERA_GROWTH === "0" ? null : growthHub({ q, fetch: opts.githubFetch || fetch, pause: opts.githubFetch ? 0 : undefined, dataDir: opts.dataDir,
+  const GROWTH = opts.growth === false || process.env.CALDERA_GROWTH === "0" ? null : growthHub({ q, now: opts.now, fetch: opts.githubFetch || fetch, pause: opts.githubFetch ? 0 : undefined, dataDir: opts.dataDir,
     poll: opts.growthPoll ?? process.env.CALDERA_GROWTH_POLL !== "0", members: growthMembers, token: async id => (await GH.tokenOf(id)) || (await GH.anyToken()),
     landSide: id => (q("SELECT side FROM land_side WHERE profile=?").get(id) as any)?.side || null, memberOf: r => memberOf(r), json: (r, s, b) => json(r, s, b) });
   function worldLive(since: string | null) {
@@ -3037,8 +3038,18 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
     saveArm: (req) => { const v = FUNNEL.vid(req); return v ? saveArm(v) : null; }, track: (req, step) => FUNNEL.track(req, step, SAVE_TEST),
     careerArm: (req) => { const v = FUNNEL.vid(req); return v ? careerArm(v) : null; }, trackCareer: (req, step) => { FUNNEL.track(req, step, CAREER_TEST); if (humanClick(req)) FUNNEL.track(req, step === "cg-b" ? "cg-b-h" : "cg-a-h", CAREER_TEST); },
     memberOf: memberOfLogin, memberCity: (h: string) => { const pr = byHandle(h); return pr && !modOf(pr.handle, pr.id) ? publicCityOf(h) : null; }, pause: opts.githubFetch ? 0 : 150,
-    hidden: (login: string, ghId?: number) => OPT.out(login, ghId),
+    hidden: (login: string, ghId?: number) => OPT.out(login, ghId), isLand: (login: string) => FR?.store.get(login)?.state === "live",
     challengeButton: (login: string, req: http.IncomingMessage) => { const id = memberOf(req); return CH && CH.canCreate(id) && !memberOfLogin(login) ? challengeButton(login, CH.leftToday(id!)) : ""; } });
+
+  // ---------------------------------------------------------------- public activity of the lands (landlog.ts, cal-product-public-cities-v1 part B)
+  /** the switch (CALDERA_LAND_POLL=0: off), and the Privacy Policy that describes the log must be the live one */
+  let noticeAt = 0, noticeOk = false;
+  const noticeLive = () => { if (Date.now() - noticeAt < 60_000 && noticeAt) return noticeOk; noticeAt = Date.now(); try { noticeOk = !!opts.siteDir && fs.readFileSync(path.join(opts.siteDir, "privacy.html"), "utf8").includes(LANDLOG.notice); } catch { noticeOk = false; } return noticeOk; };
+  const LANDS = landLog({ q, now: opts.now, fetch: (u, i) => (opts.githubFetch || fetch)(u, i), pause: opts.githubFetch ? 0 : 250, ready: () => process.env.CALDERA_LAND_POLL !== "0" && noticeLive(),
+    auth: () => { try { const j = JSON.parse(fs.readFileSync(path.join(opts.dataDir, "github-oauth.json"), "utf8")); return j.client_id && j.client_secret ? "Basic " + Buffer.from(j.client_id + ":" + j.client_secret).toString("base64") : null; } catch { return null; } },
+    lands: () => FR?.store.followed() || [], out: (l, id) => OPT.out(l, id) || !!memberOfLogin(l), refresh: (l, r) => FR?.refresh(l, r) });
+  OPT.onForget(lc => LANDS.forget(lc)); GROWTH?.setLands((a, b) => LANDS.film(a, b)); (admin as any).landlog = LANDS;
+  if (!opts.githubFetch && process.env.CALDERA_NO_TIMERS !== "1") setInterval(() => { LANDS.tick().catch(e => console.error("[landlog]", e?.message)); }, 60_000).unref();
 
   // ---------------------------------------------------------------- the Frontier (frontier.ts): unclaimed GitHub lands on the world's edge
   const FR: ReturnType<typeof frontier> | null = process.env.CALDERA_FRONTIER === "0" ? null : frontier({ q, hub: () => opts.publicUrl || "https://caldera.social",
@@ -3048,10 +3059,10 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
     ghAccount: r => { const a = GH.account(r); return a ? { gh_id: Number(a.gh_id), login: String(a.login || ""), profile_id: a.profile_id || null, handle: a.handle || (a.profile_id ? profile(a.profile_id)?.handle || null : null) } : null; },
     ghUser: login => GHP.user(login),
     ghRepos: async login => { const g = await GHP.get(login, null); return g.ok ? g.p.city.districts.flatMap((d: any) => d.repos || []) : null; },
-    opt: OPT, claimed: (r, id) => CAMP.note(r, "claim", id),
+    opt: OPT, log: LANDS, claimed: (r, id) => CAMP.note(r, "claim", id),
     sameOrigin: r => sameOrigin(r), readBody: r => readBody(r), json: (r, s2, b) => json(r, s2, b), tooMany, ipOf,
     alertPost: o => { try { alerts.post(o); } catch (e: any) { console.error("[frontier] alert", e?.message); } },
-    landGone: login => { try { BATTLE?.landGone(login); } catch (e: any) { console.error("[frontier] refunds", e?.message); } },
+    landGone: login => { LANDS.forget(login.toLowerCase()); try { BATTLE?.landGone(login); } catch (e: any) { console.error("[frontier] refunds", e?.message); } },
     leaveBattles: id => BATTLE?.leave(id),
     connect: (a, b, why) => { befriend(a, b, "invite", now(), why); worldCache = null; },
     changed: () => { worldCache = null; worldPng = null; } });

@@ -189,7 +189,7 @@ export function growthHub(c: GrowthHubCtx) {
   }
 
   // ---------------------------------------------------------------- the time-lapse on arrival (cal-day-night-v1)
-  let filmFn: (() => FilmNight | null) | null = null;
+  let filmFn: (() => FilmNight | null) | null = null, landFn: ((from: number, end: number) => any[]) | null = null;
   /** a member's plot at an instant: the snapshot of the UTC day before it, then the build log up to it */
   function plotAt(sim: SimOut, seed: Seed | undefined, t: number): { k: number; l: string } {
     const d = dayOf(t), b = sim.snaps.get(d - 1), side0 = b ? b.side : seed ? seed.side : sim.side, l0 = b ? b.lots : seed ? seed.lots : sim.lots;
@@ -227,7 +227,8 @@ export function growthHub(c: GrowthHubCtx) {
     }
     for (const [q, p] of priv) ev.push([q, "priv", "", Math.round(p.n), p.sites.size]);
     ev.sort((a, b) => a[0] - b[0] || (a[1] < b[1] ? -1 : 1));
-    return { k, from, to, end, m, ev: ev.slice(-400), night: null, battles: [], dmg: {}, n: [] };
+    let lands: any[] = []; try { lands = landFn?.(from, end) || []; } catch (e: any) { console.error("world film lands", e?.message); }   // public cities (landlog.ts): their own lines, no points
+    return { k, from, to, end, m, ev: [...ev.slice(-400), ...lands].sort((a, b) => a[0] - b[0]), night: null, battles: [], dmg: {}, n: [] };
   }
 
   // ---------------------------------------------------------------- the daily drop
@@ -309,5 +310,5 @@ export function growthHub(c: GrowthHubCtx) {
   }
   /** the simulation as it stands (fresh within 15 minutes), for the battles: they read it, never change it */
   const sim = () => { fresh(); return { sims, events, ai: S.ai() }; };
-  return { route, tick, schedule, recompute, state, worldState: (w: Window) => withDyn(state(w)), setDyn: (fn: () => WorldDyn | null) => { dynFn = fn; dynC = null; }, setFilm: (fn: () => FilmNight | null) => { filmFn = fn; }, film, drops, today, store: S, poller: POLL, sim, onTick: (fn: () => void | Promise<void>) => { after.push(fn); }, erase: (id: string) => { S.erase(id); views.clear(); simAt = 0; } };
+  return { route, tick, schedule, recompute, state, worldState: (w: Window) => withDyn(state(w)), setDyn: (fn: () => WorldDyn | null) => { dynFn = fn; dynC = null; }, setFilm: (fn: () => FilmNight | null) => { filmFn = fn; }, setLands: (fn: (from: number, end: number) => any[]) => { landFn = fn; }, film, drops, today, store: S, poller: POLL, sim, onTick: (fn: () => void | Promise<void>) => { after.push(fn); }, erase: (id: string) => { S.erase(id); views.clear(); simAt = 0; } };
 }

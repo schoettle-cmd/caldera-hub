@@ -64,6 +64,8 @@ export function filmCaptions(f, hm) {
   function at(t) { if (!by.has(t)) by.set(t, []); return by.get(t); }
   if (f.k === 'build') {
     (f.ev || []).forEach(function (e) {
+      var L = { push: ['push', 'pushes'], pr: ['pull request merged', 'pull requests merged'], release: ['release', 'releases'], newrepo: ['new repository', 'new repositories'], issue: ['issue closed', 'issues closed'] }[e[4]];
+      if (e[1] === 'land') { if (L) at(e[0]).push(e[2] + ' · ' + n(e[3], L[0], L[1]) + ' · from public GitHub activity, not a member'); return; }
       at(e[0]).push(e[1] === 'priv' ? n(e[4] || 1, 'private site', 'private sites') + ' at work · ' + n(e[3], 'commit', 'commits') + ' of private work'
         : e[1] === 'com' ? e[2] + ' · ' + n(e[3], 'commit', 'commits') : e[1] === 'pr' ? 'Pull request merged in ' + e[2] + "'s city" : 'New release in ' + e[2] + "'s city");
     });

@@ -12,11 +12,15 @@ const UA = n => `Mozilla/5.0 (iPhone; CPU iPhone OS 18_${n} like Mac OS X) Apple
 const pem = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs1", format: "pem" });
 let nextId = 100; const idOf = {};
 
-async function hub({ alarms = [] } = {}) {
+async function hub({ alarms = [], now, siteDir } = {}) {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), "caldera-pubcity-")); dirs.push(d);
   fs.writeFileSync(path.join(d, "github-app.json"), JSON.stringify({ client_id: "x", client_secret: "y", slug: "t", id: 1, pem }));
-  const seen = [], g = { me: "nobody", busy: false, onUser: null };
-  const gh = async url => { const u = new URL(String(url));
+  if (now) fs.writeFileSync(path.join(d, "github-oauth.json"), JSON.stringify({ client_id: "oa", client_secret: "ob" }));
+  const seen = [], g = { me: "nobody", busy: false, onUser: null, events: {}, head: {}, status: 0, calls: [] };
+  const gh = async (url, init) => { const u = new URL(String(url));
+    const ev = /^\/(users|orgs)\/([^/]+)\/events/.exec(u.pathname);
+    if (ev) { g.calls.push({ p: u.pathname, auth: init.headers.authorization, inm: init.headers["if-none-match"] }); g.onEvents?.(ev[2]);
+      return new Response(JSON.stringify(g.events[ev[2]] || []), { status: g.status || 200, headers: { "content-type": "application/json", etag: '"e1"', "x-ratelimit-remaining": "4900", ...g.head } }); }
     if (u.pathname.includes("access_token")) return J({ access_token: "t", token_type: "bearer" });
     const user = lc => ({ id: idOf[lc] ??= nextId++, login: lc, type: "User", name: "Real Name", public_repos: 1, followers: 9000, created_at: "2019-01-01T00:00:00Z" });
     if (u.pathname === "/user") return J(user(g.me));
@@ -26,7 +30,7 @@ async function hub({ alarms = [] } = {}) {
     if (m[2]) return J([{ name: "alpha", full_name: lc + "/alpha", language: "Go", size: 900, fork: false, private: false, archived: false, pushed_at: new Date().toISOString(), created_at: "2020-01-01T00:00:00Z", html_url: `https://github.com/${lc}/alpha` }]);
     if (u.pathname.startsWith("/users/") && u.pathname.split("/").length === 3) { g.onUser?.(lc); return J(user(lc)); }
     return J([]); };
-  const h = createHub({ dataDir: d, siteDir: path.join(import.meta.dirname, "../../site"), publicUrl: "https://hub.test", githubFetch: gh, growthPoll: false, limits: { newProfilesPerDay: 100 }, onAlarm: t => alarms.push(t), email: { send: async () => {} } });
+  const h = createHub({ dataDir: d, now, siteDir: siteDir || path.join(import.meta.dirname, "../../site"), publicUrl: "https://hub.test", githubFetch: gh, growthPoll: false, limits: { newProfilesPerDay: 100 }, onAlarm: t => alarms.push(t), email: { send: async () => {} } });
   const port = await h.listen(0);
   after(() => { h.server.closeAllConnections?.(); h.server.close(); h.privateServer?.close?.(); });
   // node:http: fetch() overwrites sec-fetch-mode
@@ -121,4 +125,53 @@ test("Do not challenge me: a person who is not a member also leaves the map, and
   const by = C.newIdentity(); db.prepare("INSERT INTO gh_challenges (id, by, login, night, at) VALUES (?,?,?,1,?)").run("c1", by.id, "fay", Date.now());
   const CH = db.prepare("SELECT tw FROM gh_challenges WHERE id='c1'"); assert.ok(CH.get());
   OPT.take("fay", () => {}); assert.equal(db.prepare("SELECT state FROM gh_challenges WHERE id='c1'").get().state, "gone"); assert.equal(CH.get().tw, "[]");
+});
+
+// ---------------------------------------------------------------- part B: the activity log
+const T0 = Date.parse("2026-12-29T23:00:00Z"), H = 3600_000, D = 24 * H;   // 15:00 Pacific, in build hours
+const evt = (lc, type, payload, ago, x = {}) => ({ id: "" + Math.random(), type, public: true, actor: { id: idOf[lc], login: lc }, repo: { name: lc + "/alpha" }, payload, created_at: new Date(T0 - ago).toISOString().replace(/\.000/, ""), ...x });
+
+test("the land log: what is kept, today and the week on the building, the film line, the label; no points, no bots, own key, ETag", async () => {
+  let t = T0; const { h, go, g, FR, db } = await hub({ now: () => t }), LOG = h.admin.landlog; await FR.seedSome(["gil"], 5);
+  g.events.gil = [evt("gil", "PushEvent", { head: "x", commits: [{ message: "SECRET-MESSAGE", author: { email: "a@b.test", name: "Real Name" } }] }, H), evt("gil", "PushEvent", {}, 2 * H), evt("gil", "PushEvent", {}, 3 * D),
+    evt("gil", "PullRequestEvent", { action: "merged", pull_request: { id: 1 } }, 30 * 60_000), evt("gil", "PullRequestEvent", { action: "closed", pull_request: { id: 2 } }, 31 * 60_000), evt("gil", "ReleaseEvent", { action: "published", release: { name: "SECRET-TITLE" } }, 20 * D),
+    evt("gil", "PushEvent", {}, 5 * 60_000, { actor: { id: 999, login: "gil" } }), evt("gil", "PushEvent", {}, 6 * 60_000, { actor: { id: idOf.gil, login: "renovate[bot]" } }), evt("gil", "PushEvent", {}, 7 * 60_000, { public: false }), evt("gil", "PushEvent", {}, 100 * D), evt("gil", "WatchEvent", { action: "started" }, H)];
+  assert.deepEqual(await LOG.tick(), { polled: 1, added: 5 }); assert.equal(g.calls[0].auth, "Basic " + Buffer.from("oa:ob").toString("base64"), "the app's own budget, no member token");
+  const rows = db.prepare("SELECT * FROM land_events").all(); assert.deepEqual(Object.keys(rows[0]).sort(), ["kind", "lc", "repo", "ts"]); assert.doesNotMatch(JSON.stringify(rows), /SECRET|@b\.test|Real Name/);
+  const d = FR.landData("gil"), r = d.district.repos.find(x => x.name === "alpha"); assert.deepEqual([r.today, r.week, r.weeks.at(-1)], [3, 4, 4]); assert.deepEqual(d.meta.a, { d: { push: 2, pr: 1 }, w: { push: 3, pr: 1 } }); assert.equal(d.meta.name, "gil");
+  await LOG.tick(); assert.equal(g.calls.length, 1, "not again within 3 hours"); t += 3 * H; await LOG.tick(); assert.equal(g.calls[1].inm, '"e1"'); assert.equal(rows.length, db.prepare("SELECT COUNT(*) n FROM land_events").get().n, "the same events count once"); t = T0;
+  const film = JSON.parse((await go("/v1/world/film?k=build")).html).ev.filter(e => e[1] === "land"); assert.ok(film.length >= 2); assert.ok(film.some(e => e[2] === "@gil" && e[3] === 1 && e[4] === "pr")); assert.ok(film.every(e => e[0] >= T0 - 7 * H && e[0] <= T0));
+  const pg = (await go("/gh/gil")).html; assert.match(pg, /From public GitHub activity, not a member\./); assert.doesNotMatch(pg, /Real Name/); assert.match((await go("/claim/gil")).html, /3 pushes, 1 merged pull request <small>\(from public GitHub activity, not a member\)/);
+  for (const tb of ["growth_events", "ledger", "battle_opt", "points_log"]) if (db.prepare("SELECT 1 FROM sqlite_master WHERE name=?").get(tb)) assert.doesNotMatch(JSON.stringify(db.prepare(`SELECT * FROM ${tb}`).all()), /gil/, tb);
+  assert.doesNotMatch((await go("/v1/world/battle")).html, /gil/); assert.doesNotMatch(JSON.stringify(JSON.parse((await go("/v1/world/state?window=day")).html).members), /gil/);
+  // night work is built at the next 08:00; the night itself adds nothing
+  g.events.gil = [evt("gil", "PushEvent", {}, -8 * H)]; t = T0 + 9 * H; await LOG.tick(); assert.equal(FR.landData("gil").meta.a.d.push, 2, "at midnight: the day as it closed at 20:00"); t = T0 + 18 * H; LOG.prune(true); assert.equal(FR.landData("gil").meta.a.d.push, 1, "09:00: the night's push");
+});
+
+test("the 90-day delete: older rows are gone from the table, newer rows stay", async () => {
+  let t = T0; const { h, g, FR, db } = await hub({ now: () => t }), LOG = h.admin.landlog, n = () => db.prepare("SELECT COUNT(*) n FROM land_events").get().n; await FR.seedSome(["hal"], 5);
+  g.events.hal = [evt("hal", "PushEvent", {}, H), evt("hal", "PushEvent", {}, 60 * D)]; await LOG.tick(); assert.equal(n(), 2);
+  g.events.hal = []; t = T0 + 29 * D; await LOG.tick(); assert.equal(n(), 2, "89 days old"); t = T0 + 30 * D + H; await LOG.tick(); assert.equal(n(), 1); assert.equal(db.prepare("SELECT MIN(ts) t FROM land_events").get().t, T0 - H);
+  t = T0 + 90 * D; await LOG.tick(); assert.equal(n(), 0);
+});
+
+test("Take me off deletes the log and the cached files at once, on each list, also while GitHub is answering; a claim ends the log too", async () => {
+  const { h, d, go, g, FR, OPT, db } = await hub({ now: () => T0 }), LOG = h.admin.landlog, n = lc => db.prepare("SELECT (SELECT COUNT(*) FROM land_events WHERE lc=?)+(SELECT COUNT(*) FROM land_polls WHERE lc=?) n").get(lc, lc).n;
+  const files = lc => fs.readdirSync(path.join(d, "gh-preview")).filter(f => f.startsWith(lc + ".")).length, ls = ["ian", "jan", "kai", "lea", "mia"]; await FR.seedSome(ls, 5);
+  for (const lc of ls) { g.events[lc] = [evt(lc, "PushEvent", {}, H)]; await go("/gh/" + lc); await go(`/gh/${lc}/card.png`); } const live = FR.store.followed();
+  for (const l of live) await LOG.pollOne(l); for (const lc of ls) { assert.equal(n(lc), 2, lc); assert.equal(files(lc), 2); }
+  const r = await go("/claim/ian/remove", FORM, "POST", "act=hide&u=ian"); assert.equal(r.status, 200); OPT.takeByFile("jan"); OPT.take("kai", () => db.prepare("INSERT INTO challenge_optout (h, at) VALUES (?,?)").run(crypto.createHash("sha256").update("caldera-challenge:lg:kai").digest("hex"), T0));
+  for (const lc of ["ian", "jan", "kai"]) { assert.equal(n(lc), 0, lc); assert.equal(files(lc), 0, lc); const c = g.calls.length; await LOG.pollOne(live.find(l => l.lc === lc)); assert.equal(g.calls.length, c, "never asked again"); }
+  g.onEvents = lc => { if (lc === "lea") FR.takeOff("lea", null); }; await LOG.pollOne(live.find(l => l.lc === "lea")); assert.equal(n("lea"), 0, "removed while GitHub answered");
+  const me = C.newIdentity(); assert.equal(FR.claimNow(FR.store.get("mia"), { gh_id: idOf.mia, profile_id: me.id, handle: "mia" }), true); assert.equal(n("mia"), 0, "a member has the member log");
+});
+
+test("the budget stop, 403 and Retry-After; no log before the Privacy Policy is live", async () => {
+  let t = T0; const { h, g, FR } = await hub({ now: () => t }), LOG = h.admin.landlog; await FR.seedSome(["ned", "oda", "pia"], 5);
+  g.head = { "x-ratelimit-remaining": "1499", "x-ratelimit-reset": String((T0 + 40 * 60_000) / 1000) }; assert.equal((await LOG.tick(3)).polled, 1, "stops after the first low answer"); assert.equal(LOG.stats().lowest_budget_today, 1499);
+  t = T0 + 39 * 60_000; assert.equal((await LOG.tick(3)).polled, 0); t = T0 + 41 * 60_000; g.head = {}; g.status = 429; g.head = { "retry-after": "1800" }; assert.equal((await LOG.tick(3)).polled, 1); assert.equal(LOG.holdUntil(), t + 1800_000);
+  t += 1801_000; g.status = 403; g.head = {}; await LOG.tick(3); assert.ok(LOG.holdUntil() - t >= 120_000);
+  const site = fs.mkdtempSync(path.join(os.tmpdir(), "caldera-oldsite-")); dirs.push(site); fs.writeFileSync(path.join(site, "privacy.html"), "<p>old text</p>");
+  const o = await hub({ now: () => T0, siteDir: site }); await o.FR.seedSome(["quy"], 5); o.g.events.quy = [evt("quy", "PushEvent", {}, H)];
+  assert.deepEqual(await o.h.admin.landlog.tick(), { polled: 0, added: 0 }); assert.equal(o.g.calls.length, 0); assert.equal(o.h.admin.landlog.stats().on, false);
 });

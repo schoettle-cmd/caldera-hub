@@ -86,7 +86,7 @@ try {
   if (cmd === "gh-remove" || cmd === "gh-restore" || cmd === "frontier") {   // removals (optout.ts): one check, three lists
     const F = a.frontier, sub = cmd === "gh-remove" ? "file" : cmd === "gh-restore" ? "restore" : argv[1] || "stats", login = clean(String((cmd === "frontier" ? argv[2] : argv[1]) || ""));
     if (!F) { out({ error: "the frontier is off (CALDERA_FRONTIER=0)" }); process.exit(1); }
-    if (sub === "stats") { out(F.stats()); process.exit(0); }
+    if (sub === "stats") { out({ ...F.stats(), activity: a.landlog.stats() }); process.exit(0); }
     if (sub === "pending") { out(F.store.pending().map((r: any) => ({ login: r.lc, asked: new Date(r.ts).toISOString(), note: r.note }))); process.exit(0); }
     if (!/^[a-z0-9-]{1,39}$/.test(login) || !["file", "hide", "confirm", "restore"].includes(sub)) { out({ error: "usage: admin.js gh-remove|gh-restore <github-login> | frontier stats|pending|confirm|hide|restore <github-login> [--force]" }); process.exit(1); }
     if (sub === "file") { a.optout.takeByFile(login, F.store.get(login)?.gh_id); F.takeOff(login, "asked by mail"); F.store.confirm(login, Date.now()); out({ ok: true, removed: login }); process.exit(0); }

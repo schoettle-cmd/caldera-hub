@@ -17,6 +17,7 @@
 import crypto from "node:crypto";
 import type http from "node:http";
 import { frontierHash, type OptOuts } from "./optout";
+import type { LandCounts, LandLog } from "./landlog";
 import type { CityRepo } from "../../../../caldera/packages/plugin/src/city";
 import { CLAIM_CSS, CLAIM_JS, GH_ICON, FLAG_ICON, WADD_CSS, ADD_CSS, ADD_JS } from "./frontierpage";
 
@@ -28,8 +29,8 @@ export const FRONTIER = { famous: 5000, addsPerDay: 20, lookupsPerHour: 60, rewa
 /** a GitHub username: 1 to 39 of [A-Za-z0-9-], no hyphen at either end, no "--" */
 export const GH_LOGIN = /^(?!.*--)[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
 export type LandState = "live" | "hidden" | "claimed" | "removed";
-export interface Land { lc: string; login: string; gh_id: number; name: string; repos: number; adder: string; ts: number; state: LandState; slot: number; claimed_by: string | null; claimed_ts: number | null; city: CityRepo[]; friend: boolean }
-const landOf = (r: any): Land => ({ lc: r.lc, login: r.login, gh_id: Number(r.gh_id), name: r.name || r.login, repos: r.repos || 0, adder: r.adder, ts: r.ts, state: r.state, slot: r.slot, claimed_by: r.claimed_by || null, claimed_ts: r.claimed_ts || null, friend: !!r.friend, city: (() => { try { return JSON.parse(r.city || "[]"); } catch { return []; } })() });
+export interface Land { lc: string; login: string; gh_id: number; name: string; repos: number; adder: string; ts: number; state: LandState; slot: number; claimed_by: string | null; claimed_ts: number | null; city: CityRepo[]; friend: boolean; org: boolean }
+const landOf = (r: any): Land => ({ lc: r.lc, login: r.login, gh_id: Number(r.gh_id), name: r.name || r.login, repos: r.repos || 0, adder: r.adder, ts: r.ts, state: r.state, slot: r.slot, claimed_by: r.claimed_by || null, claimed_ts: r.claimed_ts || null, friend: !!r.friend, org: !!r.org, city: (() => { try { return JSON.parse(r.city || "[]"); } catch { return []; } })() });
 export const SYSTEM_ADDER = "caldera";
 const sha = frontierHash;
 
@@ -44,6 +45,7 @@ export function pacificDayStart(at: number): number {
 export function frontierStore(q: Q, opt?: OptOuts) {
   q(`CREATE TABLE IF NOT EXISTS frontier_lands (lc TEXT PRIMARY KEY, login TEXT, gh_id INTEGER, name TEXT, repos INTEGER, adder TEXT, ts INTEGER,
       state TEXT, slot INTEGER, claimed_by TEXT, claimed_ts INTEGER, city TEXT)`).run();
+  try { q("ALTER TABLE frontier_lands ADD COLUMN org INTEGER DEFAULT 0").run(); } catch { /* already there */ }   // an organization (Caldera's own list only)
   try { q("ALTER TABLE frontier_lands ADD COLUMN friend INTEGER DEFAULT 0").run(); } catch { /* already there */ }   // added as the adder's friend: a claim makes them friends
   q("CREATE INDEX IF NOT EXISTS frontier_lands_adder ON frontier_lands(adder, ts)").run();
   // the do-not-add list: hashes of the GitHub numeric id and of the lowercase login, nothing else. A pending request (no
@@ -59,17 +61,19 @@ export function frontierStore(q: Q, opt?: OptOuts) {
     byAdder: (p: string): Land[] => (q("SELECT * FROM frontier_lands WHERE adder=? AND state IN ('live','claimed') ORDER BY ts DESC").all(p) as any[]).map(landOf),
     addsSince: (p: string, since: number): number => (q("SELECT COUNT(*) n FROM frontier_lands WHERE adder=? AND ts>=?").get(p, since) as any).n,
     blocked: (login: string, ghId?: number | null): boolean => !!q("SELECT 1 FROM frontier_block WHERE h=? OR h=?").get(sha("lg:" + login.toLowerCase()), ghId ? sha("id:" + ghId) : "-"),
-    add: (l: { login: string; gh_id: number; name: string; repos: number; adder: string; city: CityRepo[]; friend?: boolean }, at: number): Land => {
+    add: (l: { login: string; gh_id: number; name: string; repos: number; adder: string; city: CityRepo[]; friend?: boolean; org?: boolean }, at: number): Land => {
       const lc = l.login.toLowerCase(), old = S.get(lc);
       if (old && old.state === "live") return old;
       // a slot is the land's place in line on the frontier (the map puts lower slots first); a removed land's row is reused
       const slot = old ? old.slot : (Number((q("SELECT MAX(slot) m FROM frontier_lands").get() as any).m) || 0) + 1;
-      q("INSERT OR REPLACE INTO frontier_lands (lc,login,gh_id,name,repos,adder,ts,state,slot,claimed_by,claimed_ts,city,friend) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)").run(lc, l.login, l.gh_id, l.name.slice(0, 80), l.repos, l.adder, at, "live", slot, null, null, JSON.stringify(l.city), l.friend ? 1 : 0);
+      q("INSERT OR REPLACE INTO frontier_lands (lc,login,gh_id,name,repos,adder,ts,state,slot,claimed_by,claimed_ts,city,friend,org) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)").run(lc, l.login, l.gh_id, l.name.slice(0, 80), l.repos, l.adder, at, "live", slot, null, null, JSON.stringify(l.city), l.friend ? 1 : 0, l.org ? 1 : 0);
       return S.get(lc)!;
     },
     /** taken off the map by Caldera (not famous, or no code): no block, so a member can still add them as a friend */
     prune: (lc: string) => q("UPDATE frontier_lands SET state='pruned', city='[]' WHERE lc=? AND state='live'").run(lc).changes > 0,
     setCity: (login: string, city: CityRepo[], repos: number) => q("UPDATE frontier_lands SET city=?, repos=? WHERE lc=?").run(JSON.stringify(city), repos, login.toLowerCase()),
+    /** the lands Caldera follows on GitHub (Privacy Policy: well-known accounts): not a member's friend */
+    followed: () => S.live().filter(l => !l.friend).map(l => ({ lc: l.lc, login: l.login, gh_id: l.gh_id, org: l.org })),
     /** a GitHub-verified claim: true the first time (the caller pays the adder) */
     claim: (login: string, p: string, at: number): boolean => q("UPDATE frontier_lands SET state='claimed', claimed_by=?, claimed_ts=? WHERE lc=? AND state IN ('live','hidden')").run(p, at, login.toLowerCase()).changes > 0,
     /** removed by the owner (signed in): the land data goes, the block stays */
@@ -135,6 +139,7 @@ export interface FrontierCtx {
   /** the public preview city (ghpreview.ts), cached a day */
   ghRepos: (login: string) => Promise<CityRepo[] | null>;
   /** the one opt-out check (optout.ts) */ opt: OptOuts;
+  /** public activity of lands (landlog.ts) */ log?: { repoWork: LandLog["repoWork"]; counts: LandLog["counts"] };
   /** a land was claimed by this request (campaign.ts counts it) */ claimed?: (req: http.IncomingMessage, profileId: string) => void;
   sameOrigin: (req: http.IncomingMessage) => boolean; readBody: (req: http.IncomingMessage) => Promise<any>;
   json: (res: http.ServerResponse, status: number, body: unknown) => void;
@@ -169,7 +174,7 @@ export function frontier(c: FrontierCtx) {
     const m = c.memberByName(login); if (m) return { st: "member", login, handle: m.handle };
     const l = S.get(login);
     if (l?.state !== "claimed" && isOut(login, l?.gh_id)) return { st: "removed", login };   // before the first GitHub request
-    if (l && l.state === "live") { const by = adderName(l); return { st: "land", login: l.login, by: by ? "@" + by : null, repos: l.repos, name: l.name }; }
+    if (l && l.state === "live") { const by = adderName(l); return { st: "land", login: l.login, by: by ? "@" + by : null, repos: l.repos, name: l.login }; }
     if (l && l.state === "claimed") { const h = l.claimed_by ? c.handleOf(l.claimed_by) : null; if (h) return { st: "member", login, handle: h }; }
     const u = await c.ghUser(login).catch(() => ({ status: 502 } as GhUser));
     if (u.status === 404) return { st: "missing", login };
@@ -205,9 +210,11 @@ export function frontier(c: FrontierCtx) {
   function districts(): { name: string; label: string; nb: string; notes: number; repos: CityRepo[]; uc: 1; by: string | null; slot: number }[] {
     return S.live().map(districtOf);
   }
+  /** public GitHub work on the land's buildings (landlog.ts): pushes, merged pull requests, releases, new repositories, closed issues */
+  const worked = (l: Land): CityRepo[] => { const w = c.log?.repoWork().get(l.lc); return w ? l.city.map(r => { const x = w.get(l.lc + "/" + String(r.name).toLowerCase()); return x ? { ...r, today: x.today, week: x.week, weeks: x.weeks } : r; }) : l.city; };
   function districtOf(l: Land) { const by = adderName(l);
-    return { name: "@" + l.login + "/GitHub", label: "GitHub", nb: "@" + l.login, notes: 0, repos: l.city.map(r => ({ ...r, project: "@" + l.login + "/GitHub" })), uc: 1 as const, by: by ? "@" + by : null, slot: l.slot }; }
-  function metaOf(l: Land) { const by = adderName(l); return { by: by ? "@" + by : null, at: l.ts, n: l.repos, name: l.name }; }
+    return { name: "@" + l.login + "/GitHub", label: "GitHub", nb: "@" + l.login, notes: 0, repos: worked(l).map(r => ({ ...r, project: "@" + l.login + "/GitHub" })), uc: 1 as const, by: by ? "@" + by : null, slot: l.slot }; }
+  function metaOf(l: Land) { const by = adderName(l); const a = c.log?.counts(l.lc); return { by: by ? "@" + by : null, at: l.ts, n: l.repos, name: l.login, ...(a ? { a } : {}), ...(l.org ? { org: 1 } : {}) }; }
   /** gap 1 (MB 11-17): a claimed land keeps its ring cell. "@handle" -> its old slot and adder; the map lays that member out
    *  in the ring like a land, lit. */
   /** gap 2: lands added in the last 15 minutes, for the world map's live poll (other members' adds appear on open maps) */
@@ -287,10 +294,10 @@ ${gone ? `<p class="cl-fine">Is this your GitHub? <a href="${signIn(`/claim/${u}
     }
     const msg = url.searchParams.get("cancel") ? `<p class="cl-msg" role="alert">Sign-in was cancelled. Nothing changed.</p>` : url.searchParams.get("err") ? `<p class="cl-msg" role="alert">Could not claim the land right now. Nothing changed. Try again.</p>` : "";
     send(res, 200, shell(`@${u}, this city is yours to claim`, twoCol(`${eyebrow("Unclaimed land")}<h1>${at}, this city is yours to claim.</h1>
-<p class="cl-lede">A Caldera member added your GitHub to the world map. The city is built from your public repos. Claim it and the lights come on.</p>${msg}
+<p class="cl-lede">${by ? "A Caldera member" : "Caldera"} added your GitHub to the world map. The city is built from your public repos. Claim it and the lights come on.</p>${msg}
 <a class="cl-go" href="${signIn(`/claim/${u}?go=1`)}">${GH_ICON}Claim with GitHub</a>
 <p class="cl-fine">GitHub confirms your username. Caldera does not ask for your email or your private repos. Claiming is free.</p>
-<dl class="cl-facts"><dt>Shown now</dt><dd>${l.repos} public repo${l.repos === 1 ? "" : "s"} as buildings: name, size and language</dd><dt>Never shown</dt><dd>Email, private repos, anything not public on GitHub</dd>
+<dl class="cl-facts"><dt>Shown now</dt><dd>${l.repos} public repo${l.repos === 1 ? "" : "s"} as buildings: name, size and language</dd>${activityRow(c.log?.counts(l.lc))}<dt>Never shown</dt><dd>Email, private repos, anything not public on GitHub</dd>
 <dt>Added by</dt><dd>${by ? `<a href="/@${esc(by)}/">@${esc(by)}</a>` : "Caldera"} on ${dateOf(l.ts)}</dd><dt>Battles</dt><dd>Nobody can hit this city before you claim it. After that, battles are your choice.</dd></dl>
 <p class="cl-alt">Do not want this? <a href="/claim/${esc(u)}/remove">Take me off</a></p>`, true, "Unclaimed · fogged, lights off"), { art }));
   }
@@ -373,6 +380,13 @@ ${l ? `<p class="cl-fine">Or <a href="${signIn(`/claim/${u}?go=1`)}">claim it</a
     const by = Object.fromEntries((c.q("SELECT state, COUNT(*) n FROM frontier_lands GROUP BY state").all() as any[]).map(r => [r.state, r.n]));
     const w = Object.fromEntries((c.q("SELECT state, COUNT(*) n FROM frontier_block WHERE lc IS NOT NULL OR state='done' GROUP BY state").all() as any[]).map(r => [r.state, r.n]));
     return { tag: "cal-day-night-v1", part: "public-cities", lands: by, live_now: S.live().length, removals: c.opt.stats(), requests_waiting: w.pending || 0 };
+  }
+  /** new code in a followed land (landlog.ts, once a day): the buildings take their new size; they never shrink here */
+  function refresh(login: string, repos: any[]) {
+    const l = S.get(login); if (!l || l.state !== "live") return;
+    const own = repos.filter(r => r && !r.fork && !r.private && !r.archived), old = new Map(l.city.map(r => [String(r.name).toLowerCase(), r] as [string, CityRepo])); if (!own.length) return;
+    S.setCity(l.lc, landRepos(own.map(r => ({ name: String(r.name), project: "", public: true, language: r.language || "Other", commits: old.get(String(r.name).toLowerCase())?.commits || 0, weeks: [], week: 0, today: 0,
+      pushed: r.pushed_at, created: r.created_at, size: r.size, url: r.html_url, description: String(r.description || "") }) as CityRepo), l.login), own.length);
   }
   const chooser = (u: string, l: Land | null, msg: string) => `${eyebrow(l ? "Unclaimed land" : "GitHub city")}<h1>Remove @${esc(u)} from Caldera</h1>
 <p class="cl-lede">${l ? "The land was built from public GitHub data after a member added your username. You can take it off the map. Nobody can add it again." : "The city is built from public GitHub data. You can take it off Caldera. Nobody can add it to the map or challenge it after that."}</p>${msg}
@@ -484,5 +498,12 @@ ${l ? `<p class="cl-fine">Or <a href="${signIn(`/claim/${u}?go=1`)}">claim it</a
     return /<\/main>/i.test(html) ? html.replace(/<\/main>/i, () => sec + "</main>") : html.replace(/<\/body>/i, () => sec + "</body>");
   }
 
-  return { route, look, add, districts, meta, claimedSlots, landData, recentLands, addPage, store: S, takeOff, restore, removalProof, stats, seedSome, pruneSeeds, reheight, claimNow, profileSection, erase: (p: string) => S.erase(p) };
+  return { route, look, add, districts, meta, claimedSlots, landData, recentLands, addPage, store: S, takeOff, restore, removalProof, refresh, stats, seedSome, pruneSeeds, reheight, claimNow, profileSection, erase: (p: string) => S.erase(p) };
 }
+
+/** "3 pushes, 1 release" (landlog.ts counts) */
+export function workWords(n: LandCounts | undefined): string {
+  const W: [keyof LandCounts, string, string][] = [["push", "push", "pushes"], ["pr", "merged pull request", "merged pull requests"], ["release", "release", "releases"], ["newrepo", "new repository", "new repositories"], ["issue", "closed issue", "closed issues"]];
+  return W.filter(([k]) => n?.[k]).map(([k, a, b]) => `${n![k]} ${n![k] === 1 ? a : b}`).join(", ");
+}
+const activityRow = (a: { d: LandCounts; w: LandCounts } | null | undefined): string => `<dt>Last 7 days</dt><dd>${workWords(a?.w) || "No public activity"} <small>(from public GitHub activity, not a member)</small></dd>`;
