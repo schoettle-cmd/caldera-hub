@@ -14,7 +14,7 @@ test("battle overlays: pill row under the tools; the morning card is gone (its r
 
 test("world fit: with a tab bar the map stops above it, leaving 50px of the deck in Battle mode (map audit 11-20)", () => {
   assert.doesNotMatch(WORLD_FIT_JS, /@media \(min-width:601px\) and \(max-height:760px\)/, "one header row: no one-line-intro rule");
-  assert.match(WORLD_FIT_JS, /if\(!bb\|\|innerWidth<700\)/, "M and L only; under 700px the CSS sets the height");
+  assert.match(WORLD_FIT_JS, /if\(\(!bb\|\|innerWidth<700\)&&R\.classList\.contains\('w-battle'\)\)/, "Battle mode: M and L only, the CSS sets the rest; World mode always fits, so the time-lapse bar is on the first screen");
   assert.match(WORLD_FIT_JS, /deck=R\.classList\.contains\('w-battle'\)\?58:10,h=Math\.round\(innerHeight-top-bb-deck\)/);
   assert.match(WORLD_FIT_JS, /if\(h<380\)h=Math\.round\(innerHeight-nh-bb-16\)/);
   assert.match(WORLD_FIT_JS, /if\(st\.classList\.contains\('c-full'\)\)return/);

@@ -199,7 +199,7 @@ test("short countdown at 0 (20:00 PT): one 'Battle running' swap, no null parent
   let iv = null; const doc = { querySelectorAll: () => [el], getElementById: () => null, querySelector: () => null };
   const run = new Function("document", "setInterval", "window", "navigator", "matchMedia", js);
   run(doc, f => { iv = f; }, {}, {}, () => ({ matches: false }));
-  assert.doesNotThrow(() => { iv(); iv(); iv(); }); assert.equal(parent.textContent, "Battle running. Results in a moment.");
+  assert.doesNotThrow(() => { iv(); iv(); iv(); }); assert.equal(parent.textContent, "Battle running. Results at 08:00 PT.");
 });
 
 test("home challenge form: it waits for the claim, no battle time, no lock, no claim that nobody contacts them", async () => {

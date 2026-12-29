@@ -14,11 +14,11 @@ function rig(o = {}) {
   const db = new DatabaseSync(":memory:"), q = s => db.prepare(s);
   const A = AR.armoryStore(q), sent = [];
   let clock = o.now ?? Date.UTC(2026, 10, 18, 18, 0);   // 10:00 PT on Nov 18
-  const night = Math.floor(clock / DAY) + 1;   // tonight's battle: 10:00 UTC Nov 19 (02:00 PT), salvo on the map 20:00 PT Nov 19
+  const night = Math.floor(clock / DAY) + 1;   // tonight's battle: 20:00 PT Nov 18
   const people = { s: { handle: "sender", name: "Sam Sender", email: "s@x.test" }, r: { handle: "rae", name: "Rae Lee", email: "r@x.test" }, k: { handle: "kai", name: "Kai", email: null }, t: { handle: "tok", name: "To", email: "t@x.test", tz: "Asia/Tokyo" } };
   const prefs = { r: { mail: true } };
   let mailOn = true, summary = null, ran = false;
-  const G = GM.giftMail({ q, hub: "https://hub.test", now: () => clock, postal: "PO", A, battleAt: n => n * DAY + 10 * H, ran: () => ran, summary: () => summary,
+  const G = GM.giftMail({ q, hub: "https://hub.test", now: () => clock, postal: "PO", A, battleAt: n => n * DAY + 4 * H, ran: () => ran, summary: () => summary,
     emailOf: id => people[id]?.email || null, prefs: id => ({ tz: people[id]?.tz || "America/Los_Angeles", mail: prefs[id]?.mail !== false, token: "tk-" + id }),
     mailOn: () => mailOn, handle: id => "@" + (people[id]?.handle || id), nameOf: id => people[id]?.name || "", send: async m => { sent.push(m); return true; },
     unsubAll: id => "https://hub.test/v1/email/unsub?t=all-" + id, fmtUsd: n => "$" + Math.round(n / 1000) + "K" });
@@ -28,17 +28,6 @@ function rig(o = {}) {
 }
 const res = () => { const r = { status: 0, headers: {}, body: null, writeHead(s, h) { r.status = s; r.headers = h || {}; }, end(b) { r.body = b; } }; return r; };
 const get = async (G, path) => { const u = new URL("https://hub.test" + path), r = res(); const hit = await G.route({ method: "GET" }, r, u.pathname, u); return { hit, ...r }; };
-
-test("salvoAt: 20:00 local on the day that plays the night", () => {
-  const battle = Date.UTC(2026, 10, 19, 10);   // 02:00 PT Nov 19, 19:00 Tokyo Nov 19
-  assert.equal(new Date(AR.salvoAt(battle, "America/Los_Angeles")).toISOString(), "2026-11-20T04:00:00.000Z", "20:00 PT Nov 19");
-  assert.equal(new Date(AR.salvoAt(battle, "Asia/Tokyo")).toISOString(), "2026-11-19T11:00:00.000Z", "20:00 JST Nov 19: the first 20:00 at or after the battle (19:00 JST)");
-  // from 2026-11-25 the battle is at 20:00 PT: the Pacific map fires it live, Europe that evening
-  const b2 = Date.parse("2026-11-27T04:00:00Z");
-  assert.equal(new Date(AR.salvoAt(b2, "America/Los_Angeles")).toISOString(), "2026-11-27T04:00:00.000Z", "live at 20:00 PT");
-  assert.equal(new Date(AR.salvoAt(b2, "Europe/Berlin")).toISOString(), "2026-11-27T19:00:00.000Z", "20:00 CET the same day");
-  assert.equal(new Date(AR.salvoAt(battle, "Europe/London")).toISOString(), "2026-11-19T20:00:00.000Z");
-});
 
 test("email 1: a bomb at a member's city, once per gift, named only when the buyer chose to", async () => {
   const R = rig();
@@ -77,11 +66,12 @@ test("email 1: who never gets one", async () => {
 
 test("email 2: the next morning, only when the summary names them, once", async () => {
   const R = rig(); await R.G.afterBuy("s", R.night, R.buy("s", [{ kind: "nova", word: "GG", target: "r" }]));
-  const salvo = AR.salvoAt(R.night * DAY + 10 * H, "America/Los_Angeles");
+  const salvo = R.night * DAY + 4 * H;
   R.set({ ran: true, summary: { postId: "p123", top: [["x", 9]], hit: [["y", { f: 41000, towers: 2 }]] } });
   R.set({ now: salvo + 13 * H }); assert.equal(await R.G.tick(), 0, "not named: no email 2");
   R.set({ summary: { postId: "p123", top: [["x", 9]], hit: [["r", { f: 41000, towers: 2 }]] } });
   R.set({ now: salvo + 2 * H }); assert.equal(await R.G.tick(), 0, "too soon: that night, not the next day");
+  R.set({ now: salvo + 12 * H - 1000 }); assert.equal(await R.G.tick(), 0, "07:59:59 PT: the result is not public");
   R.set({ now: salvo + 13 * H }); assert.equal(await R.G.tick(), 1, "09:00 PT the next day");
   const m = R.sent.at(-1); assert.equal(m.src, "armory-gift-2"); assert.match(m.text, /2 towers hit/); assert.match(m.text, /\$41K/);
   assert.equal(m.subject, "Your city made the battle summary"); assert.match(m.text, /A Nova from someone, with the word GG/, "the gift bomb, unnamed");

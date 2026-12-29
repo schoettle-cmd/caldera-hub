@@ -245,7 +245,7 @@ test("report and email: what my city did last night, in dollars; subject formula
   const w = B.worldLines(shots, { handle, built: [["@mike", 11]], rebuilt: [["@nadia", 61]], pairsByNight: [], season: { n: 1, week: 1 } });
   const m = B.battleEmail(r, w, { name: "Nadia K", hub: "https://caldera.social", unsub: "https://caldera.social/u/battle?t=x", postal: "mjonesone, LLC, 450 S Melrose Dr, Vista, CA 92081" });
   assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(m.text) && /^[\x20-\x7e]*$/.test(m.subject), "plain ASCII");
-  for (const s of ["Hey Nadia,", "YOUR CITY", "Armed by 19:45 PT: 2 missiles bought with a $2M budget (the day's work).", "Salvo at 20:00 PT: 2 fired, 1 landed on @quinn, $5M of damage.", "Hits on your towers: $1.5M of damage from @oscar (1 tower hit, 1 caught fire). Cranes rebuild overnight, whole by noon.", "MVP: build-bot, 38 bricks laid.", "Watch the replay: https://caldera.social/world?view=battle&replay=1", "TODAY IN THE WORLD", "Most ammo stacked: @nadia 2 missiles, @oscar 1 missile", "Built the most: @mike 11 lots", "Towers hit the hardest: @quinn ($5M), @nadia ($1.5M)", "Most hits landed: @nadia 1 hit", "Leaderboard: https://caldera.social/leaderboard", "Season 1, week 1", "Daily, weekly or off: https://caldera.social/world?view=battle#reports", "Unsubscribe: https://caldera.social/u/battle?t=x", "Vista, CA"]) assert.ok(m.text.includes(s), "email has: " + s + "\n" + m.text);
+  for (const s of ["Hey Nadia,", "YOUR CITY", "Armed by 19:45 PT: 2 missiles bought with a $2M budget (the day's work).", "Salvo at 20:00 PT: 2 fired, 1 landed on @quinn, $5M of damage.", "Hits on your towers: $1.5M of damage from @oscar (1 tower hit, 1 caught fire). Cranes rebuild overnight, whole by 08:00 PT.", "MVP: build-bot, 38 bricks laid.", "Watch the replay: https://caldera.social/world?view=battle&replay=1", "TODAY IN THE WORLD", "Most ammo stacked: @nadia 2 missiles, @oscar 1 missile", "Built the most: @mike 11 lots", "Towers hit the hardest: @quinn ($5M), @nadia ($1.5M)", "Most hits landed: @nadia 1 hit", "Leaderboard: https://caldera.social/leaderboard", "Season 1, week 1", "Daily, weekly or off: https://caldera.social/world?view=battle#reports", "Unsubscribe: https://caldera.social/u/battle?t=x", "Vista, CA"]) assert.ok(m.text.includes(s), "email has: " + s + "\n" + m.text);
   // 11-30: a non-Latin name gave "Hey ," (the text is ASCII-only) and the mail guard held it: fall back to the handle, else no greeting
   for (const [name, h, want] of [["李 小龍", "@li", "Hey li,"], ["José Ruiz", "@x", "Hey Jose,"], ["", "@nadia", "Hey nadia,"], ["李", "@李", null]]) {
     const g = B.battleEmail({ ...r, h }, w, { name, hub: "https://h", unsub: "u", postal: "P" });
@@ -355,8 +355,8 @@ test("live: Battle is one more view (Now stays the default); every city is in un
     assert.ok(h.db.prepare("SELECT json FROM battle_nights WHERE night=?").get(n).json.includes('"restruck"'), "the night is marked restruck");
     assert.equal(sent.filter(m => m.src === "battle-report").length, 0, "restrike sends nothing");
     s = await (await fetch(base + "/v1/world/battle")).json();
-    const hitOn = ["@rae", "@sam"].find(k => s.members[k].hits.length);
-    assert.ok(hitOn, "the night left damage to see");
+    const hitOn = s.fallen; assert.ok(["@rae", "@sam"].includes(hitOn));
+    assert.ok(["@rae", "@sam"].every(k => !s.members[k].hits.length), "noon PT: every hit was repaired at 08:00 PT");
     const last = (await (await fetch(base + "/v1/world/battle/me", { headers: { cookie: await cookie("rae") } })).json()).last;
     assert.ok(last && last.night === new Date(n * DAY).toISOString().slice(0, 10) && typeof last.rebuilt === "number", "the morning replay data: " + JSON.stringify(last));
     // earned state untouched: the growth state is the same whether or not the battle happened

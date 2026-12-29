@@ -4,6 +4,8 @@
  * Kill switches (in the hub's environment, then restart it): CALDERA_GROWTH=0 turns the whole thing off (the World
  * shows the Current map only); CALDERA_GROWTH_POLL=0 stops GitHub polling and keeps everything else.
  */
+import { battleAt, lastNight, nextEdge, wholeAt } from "./battle";
+import type { Buy } from "./growth";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import type http from "node:http";
@@ -16,7 +18,10 @@ import { laDayStart } from "./challenge";
 export type MoveType = "attack" | "build" | "defend" | "orders";
 export const MOVE_TYPE: Record<string, MoveType> = { aim: "attack", strike: "attack", place: "defend", order: "orders", note: "orders", unaim: "orders" };
 /** the battles' part of the world's day (battlehub.worldDyn): public handles, counts and lot numbers only */
-export interface WorldDyn { night: { n: string; at: number } | null; battles: { a: string; d: string; ha: number; hd: number; shots: [number, 1 | -1][] }[]; dmg: Record<string, [number, number][]>; b: number }
+export interface WorldDyn { night: { n: string; at: number; whole: number } | null; battles: { a: string; d: string; ha: number; hd: number; shots: [number, 1 | -1][] }[]; dmg: Record<string, [number, number][]>; b: number }
+
+/** the battle half of the time-lapse (battlehub.filmNight): the last night whose whole result is public */
+export interface FilmNight { night: { n: string; at: number; dawn: number; whole: number }; battles: WorldDyn["battles"]; dmg: Record<string, [number, number, number][]>; /** [seconds after 20:00 PT, launches] */ n: [number, number][] }
 
 type Q = (sql: string) => { run: (...a: any[]) => any; get: (...a: any[]) => any; all: (...a: any[]) => any[] };
 export interface GrowthMember { id: string; handle: string; name: string; created: number; login: string | null; city: any }
@@ -169,7 +174,7 @@ export function growthHub(c: GrowthHubCtx) {
   /** the day's moving parts on top of the cached state: agent moves (counts by type), the latest night's battles and the damage
    *  still showing. Cached for a minute; never cached into the 15-minute views. */
   function dyn(): { ag: Map<string, { n: number; t: Partial<Record<MoveType, number>> }>; byH: Map<string, string>; w: WorldDyn | null } {
-    if (dynC && now() - dynC.at < 60_000) return dynC.v;
+    if (dynC && now() >= dynC.at && now() < Math.min(dynC.at + 60_000, nextEdge(dynC.at))) return dynC.v;   // never past a wave (cal-day-night-v1)
     const ms = c.members(); let w: WorldDyn | null = null;
     try { w = dynFn ? dynFn() : null; } catch (e: any) { console.error("world dyn", e?.message); }
     const v = { ag: agentToday(ms), byH: new Map(ms.map(m => [m.id, "@" + m.handle] as [string, string])), w };
@@ -181,6 +186,48 @@ export function growthHub(c: GrowthHubCtx) {
     for (const [h, mv] of Object.entries(base.members)) { const ag = agBy.get(h), dm = d.w?.dmg[h]; members[h] = ag || dm ? { ...(mv as any), ...(ag ? { ag } : {}), ...(dm && dm.length ? { dmg: dm } : {}) } : mv; }
     const battles = (d.w?.battles || []).filter(b => listed.has(b.a) && listed.has(b.d));
     return { ...base, members, totals: { ...base.totals, am, b: battles.length }, night: d.w?.night || null, battles };
+  }
+
+  // ---------------------------------------------------------------- the time-lapse on arrival (cal-day-night-v1)
+  let filmFn: (() => FilmNight | null) | null = null;
+  /** a member's plot at an instant: the snapshot of the UTC day before it, then the build log up to it */
+  function plotAt(sim: SimOut, seed: Seed | undefined, t: number): { k: number; l: string } {
+    const d = dayOf(t), b = sim.snaps.get(d - 1), side0 = b ? b.side : seed ? seed.side : sim.side, l0 = b ? b.lots : seed ? seed.lots : sim.lots;
+    let k = side0; const l = Array.from({ length: k * k }, (_, i) => Number(l0[i]) || 0);
+    for (const [ts, i, v] of sim.log) { if (ts < d * DAY || ts >= t) continue; if (i < 0) { k = v; while (l.length < k * k) l.push(0); } else l[i] = v; }
+    return { k, l: l.join("") };
+  }
+  /** One half of the day for the film. build: the build day that runs now, or the one that ended at the last 20:00 PT, from the real
+   *  growth events (times, counts and lot numbers). Public work by city and kind; private work only as a size, all cities together:
+   *  never a repo name, a message or whose it was. battle: the last night whose result is public. */
+  function film(k: "build" | "battle") {
+    fresh();
+    const at = now(), n = lastNight(at), listed = new Set(Object.keys(state("day").members)), byId = new Map(seeds.map(s => [s.p, s] as [string, Seed]));
+    const ms = c.members().filter(m => listed.has("@" + m.handle)), m: Record<string, { k: number; l: string; g: Buy[]; c: [number, number][] }> = {};
+    if (k === "battle") {
+      let f: FilmNight | null = null; try { f = filmFn ? filmFn() : null; } catch (e: any) { console.error("world film", e?.message); }
+      if (!f) return { k, from: 0, to: 0, end: 0, m, ev: [], night: null, battles: [], dmg: {}, n: [] };
+      for (const x of ms) { const sim = sims.get(x.id); if (sim && sim.log.some(b => b[0] >= f!.night.at)) m["@" + x.handle] = { ...plotAt(sim, byId.get(x.id), f.night.at), g: [], c: [] }; }   // the plots as they stood that night
+      return { k, from: f.night.at, to: f.night.whole, end: f.night.whole, m, ev: [], night: f.night, battles: f.battles.filter(b => listed.has(b.a) && listed.has(b.d)), dmg: Object.fromEntries(Object.entries(f.dmg).filter(([h]) => listed.has(h))), n: f.n };
+    }
+    const day = at >= wholeAt(n) ? n : n - 1, from = wholeAt(day), to = battleAt(day + 1), end = Math.min(at, to), Q = 15 * 60_000;
+    const ev: [number, string, string, number, number?][] = [], priv = new Map<number, { n: number; sites: Set<string> }>();
+    for (const x of ms) {
+      const sim = sims.get(x.id); if (!sim) continue;
+      const h = "@" + x.handle, g = sim.log.filter(b => b[0] >= from && b[0] < end), com = new Map<number, number>(), pub = new Map<number, number>();
+      for (const e of events) {
+        if (e.p !== x.id || e.v || e.seen < from || e.seen >= end) continue;
+        const q = Math.floor(e.seen / Q) * Q;
+        if (e.k === "commit" || e.k === "private") { com.set(q, (com.get(q) || 0) + (e.n || 1)); if (e.k === "commit") pub.set(q, (pub.get(q) || 0) + (e.n || 1)); else { const p = priv.get(q) || { n: 0, sites: new Set<string>() }; p.n += e.n || 1; p.sites.add(x.id + e.repo); priv.set(q, p); } }
+        else if (e.k === "pr") ev.push([e.seen, "pr", h, 1]); else if (e.k === "release") ev.push([e.seen, "rel", h, 1]);
+      }
+      for (const [q, v] of pub) ev.push([q, "com", h, Math.round(v)]);
+      const later = sim.log.some(b => b[0] >= from);
+      if (g.length || com.size || later) m[h] = { ...plotAt(sim, byId.get(x.id), from), g: g.map(b => [b[0], b[1], b[2]] as Buy), c: [...com].map(([q, v]) => [q, Math.round(v)] as [number, number]).sort((a, b) => a[0] - b[0]) };
+    }
+    for (const [q, p] of priv) ev.push([q, "priv", "", Math.round(p.n), p.sites.size]);
+    ev.sort((a, b) => a[0] - b[0] || (a[1] < b[1] ? -1 : 1));
+    return { k, from, to, end, m, ev: ev.slice(-400), night: null, battles: [], dmg: {}, n: [] };
   }
 
   // ---------------------------------------------------------------- the daily drop
@@ -243,7 +290,13 @@ export function growthHub(c: GrowthHubCtx) {
     if (req.method === "GET" && p === "/v1/world/state") {
       const w = String(url.searchParams.get("window") || "day") as Window;
       if (!(w in WINDOW_DAYS)) { c.json(res, 400, { error: "window must be day, week or month" }); return true; }
-      res.setHeader("cache-control", "public, max-age=60"); c.json(res, 200, withDyn(state(w))); return true;
+      const sec = Math.max(0, Math.min(60, Math.floor((nextEdge(now()) - now()) / 1000)));
+      res.setHeader("cache-control", sec ? `public, max-age=${sec}` : "no-store"); c.json(res, 200, withDyn(state(w))); return true;
+    }
+    if (req.method === "GET" && p === "/v1/world/film") {
+      const k = url.searchParams.get("k"); if (k !== "build" && k !== "battle") { c.json(res, 400, { error: "k must be build or battle" }); return true; }
+      const sec = Math.max(0, Math.min(60, Math.floor((nextEdge(now()) - now()) / 1000)));
+      res.setHeader("cache-control", sec ? `public, max-age=${sec}` : "no-store"); c.json(res, 200, film(k)); return true;
     }
     if (req.method === "GET" && p === "/v1/world/drops") {
       const d = String(url.searchParams.get("day") || ""), day = /^\d{4}-\d{2}-\d{2}$/.test(d) ? dayOf(Date.parse(d + "T00:00:00Z")) : dayOf(now());
@@ -256,5 +309,5 @@ export function growthHub(c: GrowthHubCtx) {
   }
   /** the simulation as it stands (fresh within 15 minutes), for the battles: they read it, never change it */
   const sim = () => { fresh(); return { sims, events, ai: S.ai() }; };
-  return { route, tick, schedule, recompute, state, worldState: (w: Window) => withDyn(state(w)), setDyn: (fn: () => WorldDyn | null) => { dynFn = fn; dynC = null; }, drops, today, store: S, poller: POLL, sim, onTick: (fn: () => void | Promise<void>) => { after.push(fn); }, erase: (id: string) => { S.erase(id); views.clear(); simAt = 0; } };
+  return { route, tick, schedule, recompute, state, worldState: (w: Window) => withDyn(state(w)), setDyn: (fn: () => WorldDyn | null) => { dynFn = fn; dynC = null; }, setFilm: (fn: () => FilmNight | null) => { filmFn = fn; }, film, drops, today, store: S, poller: POLL, sim, onTick: (fn: () => void | Promise<void>) => { after.push(fn); }, erase: (id: string) => { S.erase(id); views.clear(); simAt = 0; } };
 }

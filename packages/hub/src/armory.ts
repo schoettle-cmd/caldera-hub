@@ -73,13 +73,6 @@ export function remindAt(night: number, tz: string): number | null {
   return t - openAlertAt(night, tz) < 3 * 3600_000 || t <= w.open ? null : t;
 }
 /** a clock time in the player's zone: "5:00 AM" */
-/** When a night's salvo plays on the map for a viewer in tz: the first 20:00 local at or after the battle time (citybattle.ts
- *  bPick: a local day shows the night whose battle time falls in the 24 h before its 20:00). With the battle at 20:00 PT, the
- *  Pacific map fires it live. */
-export function salvoAt(battle: number, tz: string): number {
-  const off = tzOffset(battle, tz), wall = battle + off, at8 = Math.floor(wall / 86_400_000) * 86_400_000 + 20 * 3_600_000;
-  return wallToUtc(wall <= at8 ? at8 : at8 + 86_400_000, tz);
-}
 export function clockIn(t: number, tz: string, locale = "en-US"): string {
   try { return new Intl.DateTimeFormat(locale, { timeZone: tz, hour: "numeric", minute: "2-digit" }).format(new Date(t)).replace(/ /g, " "); }
   catch { return clockIn(t, "America/Los_Angeles", "en-US"); }

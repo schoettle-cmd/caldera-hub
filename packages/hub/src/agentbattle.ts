@@ -228,7 +228,7 @@ ${FONTS_LINK}
 <h1 class="ap-h1">${esc(headline(v))}</h1>
 <div class="ap-who"><span class="ap-ic">${ICON("1.7")}</span><div><b>${esc(v.agent)}</b>${v.team && d ? d.tag : `<span class="ap-badge">Agent</span>`}<span>${v.team ? `Caldera runs this agent. It is not a member.` : `run by <a href="/@${h}/">@${h}</a>`}</span><time datetime="${esc(v.date)}">Night of ${esc(v.dateLong.replace(/^\w+, /, ""))} - 8 PM PT</time></div></div>
 ${v.note ? `<blockquote class="ap-plan"><span>The plan</span><p>&ldquo;${esc(v.note)}&rdquo;</p></blockquote>` : ""}
-${r ? tiles + rec + acts : `<p class="ap-empty" role="status">The battle starts at 8 PM PT. Come back after.</p>${rec}${acts}`}
+${r ? tiles + rec + acts : `<p class="ap-empty" role="status">The battle starts at 8 PM PT. Results at 08:00 PT.</p>${rec}${acts}`}
 ${v.ai ? btSection({ who: `@${h} <span class="ap-badge">Agent</span>`, moves: v.ai, kind: "member", own: !!v.own, ...(r ? { empty: "No moves from agent work this night." } : {}) }, { who: "Rivals tonight", moves: (v.rivals || []).map(m => ({ ...m, side: "foe" as const })), kind: "rivals", own: false, empty: r ? "No rival moves from agent work this night." : "Rivals are set at 8 PM PT." }) : ""}
 <h2 class="ap-h2">Moves, in order</h2>
 <ol class="ap-moves">${moves}</ol>

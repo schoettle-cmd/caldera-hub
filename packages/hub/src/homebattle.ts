@@ -74,7 +74,7 @@ const pct = (v: number, max: number) => max > 0 ? Math.max(2, Math.round(v / max
 function copyOf(d: HomeBattle | null, viewer: string | null, gh: string, now: number, challenge = ""): string {
   let kicker: string;
   if (!d) kicker = `<p class="kicker"><b>Season 1</b>${SEP}<span>Jan 4 to 31, 2027</span>${SEP}<span>One battle every night at 20:00 PT</span></p>`;
-  else if (d.running || d.next <= now) kicker = `<p class="kicker"><b>One battle every night at 20:00 PT</b>${SEP}<span role="status">Battle running. Results in a moment.</span></p>`;
+  else if (d.running || d.next <= now) kicker = `<p class="kicker"><b>One battle every night at 20:00 PT</b>${SEP}<span role="status">Battle running. Results at 08:00 PT.</span></p>`;
   else { const cd = countdown(d.next - now); kicker = `<p class="kicker"><b>One battle every night at 20:00 PT</b>${SEP}<span role="timer" aria-label="${esc(cd.long)}">Next battle in <b class="num" data-cd data-until="${d.next}" data-format="short">${esc(cd.short)}</b></span></p>`; }
   const watch = !d ? "Watch the first battle of Season 1." : d.last && !d.running ? "Watch last night's battle." : "Watch the latest battle.";
   const cta = viewer ? `<a class="btn btn-primary" href="/world?view=battle">Open tonight's battle</a>` : gh;
@@ -179,15 +179,15 @@ export const homeStrip = (html: string) => html.replace(/<!--\/?(hb2-copy|hb2-le
  *  the Play button puts the muted replay (an iframe of /world?view=battle&embed=1&replay=1) on the stage, wide or phone.
  *  No replay with reduced motion or Save-Data. 3 loops, then the still. The beacon home_battle:play counts the first tap. */
 const HOME2_JS = `(function(){var AUTO=__AUTO__;
-function next20(){var now=new Date(),p={};try{new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',hour12:false,hour:'2-digit',minute:'2-digit',second:'2-digit'}).formatToParts(now).forEach(function(x){p[x.type]=+x.value})}catch(e){return now.getTime()+864e5}var d=20*3600-((p.hour%24)*3600+p.minute*60+p.second);if(d<=0)d+=86400;return now.getTime()+d*1000}
+var SK=0;function next20(){var now=new Date(Date.now()+SK),p={};try{new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',hour12:false,hour:'2-digit',minute:'2-digit',second:'2-digit'}).formatToParts(now).forEach(function(x){p[x.type]=+x.value})}catch(e){return now.getTime()+864e5}var d=20*3600-((p.hour%24)*3600+p.minute*60+p.second);if(d<=0)d+=86400;return now.getTime()+d*1000}
 function pad(n){return(n<10?'0':'')+n}
 var els=[].slice.call(document.querySelectorAll('#hb2 [data-cd]'));
 els.forEach(function(el){el._t=+el.getAttribute('data-until')||next20();if(el.getAttribute('data-format')==='units'){var f=el.querySelector('.clock-fallback'),c=el.querySelector('.clock');if(f)f.hidden=true;if(c)c.hidden=false;var loc=el.parentNode.querySelector('[data-local]');if(loc){var dt=new Date(el._t);loc.textContent='20:00 PT is '+dt.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})+' on '+dt.toLocaleDateString([],{month:'short',day:'numeric'})+' in your time.';loc.hidden=false}}});
-function tick(){els.forEach(function(el){var s=Math.max(0,Math.floor((el._t-Date.now())/1000)),d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);
+function tick(){els.forEach(function(el){var s=Math.max(0,Math.floor((el._t-Date.now()-SK)/1000)),d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);
 if(el.getAttribute('data-format')==='units'){var q=function(u,v){var b=el.querySelector('[data-u='+u+']');if(b)b.textContent=v};q('d',d);q('h',pad(h));q('m',pad(m));q('s',pad(s%60))}
-else if(s<=0){if(el._done)return;el._done=true;var p=el.parentNode;if(!p)return;p.setAttribute('role','status');p.removeAttribute('aria-label');p.textContent='Battle running. Results in a moment.'}
+else if(s<=0){if(el._done)return;el._done=true;var p=el.parentNode;if(!p)return;p.setAttribute('role','status');p.removeAttribute('aria-label');p.textContent='Battle running. Results at 08:00 PT.'}
 else el.textContent=(d?d+'d ':'')+h+'h '+pad(m)+'m'})}
-if(els.length){tick();setInterval(tick,1000)}
+if(els.length){tick();setInterval(tick,1000);var c0=Date.now();try{fetch('/v1/world/clock',{cache:'no-store'}).then(function(r){return r.json()}).then(function(c){if(!c||!c.now)return;SK=c.now-(c0+Date.now())/2;els.forEach(function(el){if(!el.getAttribute('data-until'))el._t=next20()});tick()}).catch(function(){})}catch(e){}}
 var B=document.getElementById('ln-pp'),T=document.getElementById('ln-capt'),G=document.querySelector('#hb2 .stage');if(!B||!T||!G||!window.postMessage)return;
 var rm=false;try{rm=matchMedia('(prefers-reduced-motion: reduce)').matches}catch(e){}var sd=!!(navigator.connection&&navigator.connection.saveData);if(rm||sd)return;
 var still=T.textContent,F=null,loops=0,seen=false,user=false,vis=true,pl0=false,E=document.getElementById('ln-end'),eshown=false,ST=document.querySelector('#hb2 .stage'),L=B.querySelector('.lb')||B,lab=L.textContent;B.hidden=false;

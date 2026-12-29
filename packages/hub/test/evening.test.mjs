@@ -234,10 +234,10 @@ test("the summary open rule (LOOP.md c.10): once a day, never during a replay, a
   assert.equal(ok({ search: "?summary=1", me: { ...me, last: { ...me.last, seen: 1 } } }), true, "summary=1 opens it again");
 });
 
-test("the Tonight card's words: the lock line in PT (and the viewer's clock), the work line, the result words", () => {
+test("the Tonight card's words: the lock line in PT for every viewer, the work line, the result words", () => {
   const L = (0, eval)("(" + BC.eveningLib + ")()"), lk = Date.parse("2026-12-10T03:45:00Z"), st = Date.parse("2026-12-10T04:00:00Z");
   const open = L.tnSub({ now: lk - 5 * H, lockAt: lk, startAt: st });
-  assert.match(open[0], /^Defenses lock at 19:45 PT( \(\d\d:\d\d your time\))?\. Your city fires by itself at 20:00 PT\.$/); assert.equal(open[1], "");
+  assert.match(open[0], /^Defenses lock at 19:45 PT\. Your city fires by itself at 20:00 PT\.$/); assert.equal(open[1], "");
   assert.deepEqual(L.tnSub({ now: lk - 37 * M, lockAt: lk, startAt: st }), ["Last hour. Defenses lock in 37m, at 19:45 PT.", "hot"]);
   assert.deepEqual(L.tnSub({ now: lk + M, lockAt: lk, startAt: st }), ["Locked at 19:45 PT. Your city fires by itself at 20:00 PT.", ""]);
   assert.deepEqual(L.tnSub({ now: st + M, lockAt: lk, startAt: st }), ["The replay opens when the battle ends.", ""]);
@@ -251,7 +251,7 @@ test("the Tonight card's words: the lock line in PT (and the viewer's clock), th
     "Your beginner dome covers every tower. You can place a shield when the dome ends.", "No shield yet. A 7-day streak raises one. You are at ", "Aim up to ", " shots. The rest pick a fair rival by themselves. You reach ", "You have no missiles yet. Your aims stay ready for the work you push.",
     "Strike back = 1 extra aimed shot at your rival.", "Strike back set", ". The strike back does not use your ", " aimed here.", "Remove the strike back at ", " last night. No city is hit by the same rival two nights in a row.", "Pick one. Rivals see your orders only in the replay.", "Reach 2 more rivals", "25 points more of every hit gets through",
     "Your reach and your shield as you earned them", "20 points less of every hit gets through", "1 missile in 3 stays home and is not kept", "You can change all of this until ", "Armory: add a bomb", "You can set the next night after this battle.", "Not saved. Try again.",
-    "Today's orders", " of 3 done", "New orders at 20:00 PT. Orders pay Caldera Points. Points buy promotion for your project and have no cash value.", " earned", "Back to my city", "Cranes rebuild your towers. Whole by noon.", "Rank up: ", " of 8. Your season score passed ",
+    "Today's orders", " of 3 done", "New orders at 20:00 PT. Orders pay Caldera Points. Points buy promotion for your project and have no cash value.", " earned", "Back to my city", "Cranes rebuild your towers. Whole by 08:00 PT.", "Rank up: ", " of 8. Your season score passed ",
     "New badge: ", " is your rival tonight", "Caldera Points", "Set tonight's defenses", "Watch the replay", "Share my city's night", "You see this one time a day. It is always in the 'Last night' card.", "No missiles in or out. Your city fired nothing because no work counted that day.",
     "The link opens the replay at your city. The picture shows on X, LinkedIn, Slack and Discord.", "Save story size (9:16)", "Save picture", "Your summary", " cities fought, ", " missiles hit, ", "The top three at the end of the season keep a season badge.", " more season score for ", "Top rank of the season.", "A badge never changes a score.", "/points"])
     assert.ok(n(js).includes(n(t)), "copy: " + t);

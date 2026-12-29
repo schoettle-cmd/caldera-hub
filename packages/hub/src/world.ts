@@ -7,6 +7,7 @@
  * appear. Live activity is the same coarse public projection a member's own public city gets, folded per member.
  */
 import { WATCH_JS } from "./worldwatch";
+import { FILM_CSS, WORLD_FILM_JS } from "./worldfilm";
 import { fleetRow, mark, FLEET_CSS, FLEET_WORLD_CSS, FLEET_WORLD_JS, type FleetChip } from "./fleet";
 import { mapPanel } from "./mapprompt";
 import { WADD_CSS, WADD_HTML, WADD_JS } from "./frontierpage";
@@ -192,10 +193,11 @@ new MutationObserver(lay).observe(st,{subtree:true,childList:true,attributes:tru
  *  With the app's bottom tab bar (601px+ wide in the old rule; now 700px+, the M and L sizes) the map runs from where it
  *  starts down to the tab bar, less 58px in Battle mode (the 8px gap and 50px of the Tonight card stay above the bar) or
  *  10px in World mode (380px at least; if less is left, it fills the screen under the top bar and the page scrolls to it).
- *  Under 700px the CSS rules alone set the height. The header is one row now, so the old one-line-intro rule is gone. */
+ *  In Battle mode under 700px, or with no tab bar, the CSS rules alone set the height; World mode always fits, so the time-lapse bar at the
+ *  bottom of the map is on the first screen (cal-day-night-v1). The header is one row now, so the old one-line-intro rule is gone. */
 export const WORLD_FIT_JS = String.raw`(function(){var st=document.getElementById('stage');if(!st)return;var R=document.documentElement;
 function bar(){var b=document.querySelector('.ch-bn');if(!b)return 0;var cs=getComputedStyle(b);if(cs.display==='none'||cs.position!=='fixed')return 0;var r=b.getBoundingClientRect();return r.top>innerHeight*.5?innerHeight-r.top:0}
-function fitH(){if(st.classList.contains('c-full'))return;var bb=bar();if(!bb||innerWidth<700){if(st.style.height){st.style.height='';dispatchEvent(new Event('resize'))}return}
+function fitH(){if(st.classList.contains('c-full'))return;var bb=bar();if((!bb||innerWidth<700)&&R.classList.contains('w-battle')){if(st.style.height){st.style.height='';dispatchEvent(new Event('resize'))}return}
   var top=st.getBoundingClientRect().top+scrollY,nav=document.querySelector('.ch,header.nav'),nh=nav?nav.getBoundingClientRect().height:0,deck=R.classList.contains('w-battle')?58:10,h=Math.round(innerHeight-top-bb-deck);
   if(h<380)h=Math.round(innerHeight-nh-bb-16);h=Math.max(300,h)+'px';if(st.style.height!==h){st.style.height=h;dispatchEvent(new Event('resize'))}}
 var T=0;function later(){clearTimeout(T);T=setTimeout(fitH,120)}addEventListener('resize',later);
@@ -292,7 +294,7 @@ export function legendSheet(n: number, b: number, growth: boolean): string {
 }
 
 /** The old Battle paragraph (PAGE.md section 2, row 6): now the first paragraph of the "How battles work" sheet. */
-export const BATTLE_INTRO = "Cities at war: every city in the battles has an ammo pad in front of its buildings. At noon on your clock, that day's real code drops from the sky as missiles and stacks on the pad. Through the afternoon they load into the launch center. At 20:00 every city fires at once, and the hits land on rival repo towers. From midnight to noon the cranes rebuild them, whole by noon. Every city with buildings is in, and you can leave or rejoin at any time. Damage shows only on this map: land and data are never touched.";
+export const BATTLE_INTRO = "Cities at war: every city in the battles has an ammo pad in front of its buildings. From 08:00 to 20:00 PT every city builds, and that day's real code becomes its missiles. At 20:00 PT the battle starts: the missiles launch in waves until 04:00, and the hits land on rival repo towers. From 06:00 the cranes rebuild them, whole by 08:00 PT. Every city with buildings is in, and you can leave or rejoin at any time. Damage shows only on this map: land and data are never touched.";
 
 /** The shell's behaviour: the Add a friend popover (Esc and a tap outside close it, focus goes to the field and back to
  *  the button, signed-out content, #add opens it), the "How battles work" link (opens the battle client's sheet through its
@@ -342,7 +344,7 @@ export function worldPage(w: World, o: { hub: string; nav: string; tools?: unkno
   const EMB = !!o.embed && !!BT;
   // cal-product-world-weight-v1: with o.split the big parts go to cached files (hash names) and the data to one JSON file;
   // without it (tests, old callers) the page is the same single document as before
-  const css = `${CITY_CSS}${G ? GROWTH_CSS + WORLD_DAY_CSS : ""}${BT ? BATTLE_CSS : ""}
+  const css = `${CITY_CSS}${G ? GROWTH_CSS + WORLD_DAY_CSS + (EMB ? "" : FILM_CSS) : ""}${BT ? BATTLE_CSS : ""}
 ${WORLD_CSS}${EMB ? "" : WORLD_AGENT_CSS}${FL.length ? FLEET_CSS + "\n" + FLEET_WORLD_CSS + "\n" : ""}@media (max-width:600px){.w-main .c-tools{flex-wrap:wrap;justify-content:flex-end;left:8px;right:8px;gap:4px}.w-main .c-tools button{padding:5px 8px}}
 .w-main .c-stage.c-full{height:100%;min-height:0}
 @media (max-width:600px){html.w-battle .w-main .c-live{display:none}.w-main .b-chip{font-size:11px;gap:6px;padding:6px 10px 6px 8px}}
@@ -350,12 +352,12 @@ ${WORLD_CSS}${EMB ? "" : WORLD_AGENT_CSS}${FL.length ? FLEET_CSS + "\n" + FLEET_
 .w-main .b-me .b-small{line-height:1.45}.w-main .b-me .b-link{min-height:0;padding:7px 0;margin:-7px 0;vertical-align:baseline}.w-main .b-board summary{line-height:1.35;padding:6px 0}
 `;
   const SP = o.split || null, cssTag = SP ? `<link rel="stylesheet" href="${SP("css", css)}">` : `<style>${css}</style>`;
-  const pieces: string[] = [...(G ? [WORLD_SEEN_JS] : []), CITY_JS, ...(BT ? [BATTLE_CLIENT_JS] : []), ...(G ? [GROWTH_CLIENT_JS, WORLD_DAY_JS] : []), CARD_CLEAR_JS, WORLD_FIT_JS, ...(o.frontier ? [WADD_JS] : []), WORLD_UI_JS, ...(FL.length ? [FLEET_WORLD_JS] : [])];
+  const pieces: string[] = [...(G ? [WORLD_SEEN_JS] : []), CITY_JS, ...(BT ? [BATTLE_CLIENT_JS] : []), ...(G ? [GROWTH_CLIENT_JS, WORLD_DAY_JS, ...(EMB ? [] : [WORLD_FILM_JS])] : []), CARD_CLEAR_JS, WORLD_FIT_JS, ...(o.frontier ? [WADD_JS] : []), WORLD_UI_JS, ...(FL.length ? [FLEET_WORLD_JS] : [])];
   const jsUrls = SP ? pieces.map(x => SP("js", x)) : [], dataUrl = SP ? SP("json", JSON.stringify({ c: data, g: G, b: BT })) : "";
   const tail = SP ? `<style>${WORLD_LOADING_CSS}</style>${o.frontier ? `<style>${WADD_CSS}</style>` : ""}<script>${worldLoader(dataUrl, jsUrls)}</script>`
     : `<script type="application/json" id="city-data">${safeJson(data)}</script>
 ${G ? `<script>window.CALDERA_GROWTH=${safeJson(G)}</script><script>${WORLD_SEEN_JS}</script>` : ""}${BT ? `<script>window.CALDERA_BATTLE=${safeJson(BT)}</script>` : ""}
-<script>${CITY_JS}</script>${BT ? `<script>${BATTLE_CLIENT_JS}</script>` : ""}${G ? `<script>${GROWTH_CLIENT_JS}</script><script>${WORLD_DAY_JS}</script>` : ""}<script>${CARD_CLEAR_JS}</script><script>${WORLD_FIT_JS}</script>${o.frontier ? `<style>${WADD_CSS}</style><script>${WADD_JS}</script>` : ""}<script>${WORLD_UI_JS}</script>${FL.length ? `<script>${FLEET_WORLD_JS}</script>` : ""}`;
+<script>${CITY_JS}</script>${BT ? `<script>${BATTLE_CLIENT_JS}</script>` : ""}${G ? `<script>${GROWTH_CLIENT_JS}</script><script>${WORLD_DAY_JS}</script>${EMB ? "" : `<script>${WORLD_FILM_JS}</script>`}` : ""}<script>${CARD_CLEAR_JS}</script><script>${WORLD_FIT_JS}</script>${o.frontier ? `<style>${WADD_CSS}</style><script>${WADD_JS}</script>` : ""}<script>${WORLD_UI_JS}</script>${FL.length ? `<script>${FLEET_WORLD_JS}</script>` : ""}`;
   const preload = SP ? `<link rel="preload" as="fetch" href="${dataUrl}" crossorigin>` + jsUrls.map(u => `<link rel="preload" as="script" href="${u}">`).join("") : "";
   return `<!doctype html><html lang="en"${EMB ? ' class="w-embed"' : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>The Caldera world: every member's city on one map</title>${EMB ? `<meta name="robots" content="noindex"><script>window.CALDERA_EMBED=1</script><style>${EMBED_CSS}</style>` : ""}
@@ -367,7 +369,7 @@ ${BT ? `<script>window.CALDERA_BATTLE_ON=1</script>` : ""}${G ? `<script>${GROWT
 <link rel="stylesheet" href="/assets/theme.css"><link rel="stylesheet" href="/assets/site.css">${cssTag}</head><body>
 ${o.nav}
 <main class="w-main">
-<div class="w-head"><h1>The world</h1><p class="w-sent"><span class="w-s-txt"><span class="w-now-only">${n} cit${n === 1 ? "y" : "ies"} on one map.<span class="w-xl"> Tap a name to fly there.</span></span>${G ? `<span class="w-grow-only">Purple outlines are new in this window.</span>` : ""}${BT ? `<span class="w-battle-only">Every city fires at 20:00.<span class="w-xl"> Cranes rebuild the hits by noon.</span></span>` : ""}</span>${BT ? ` <a class="w-how-a" href="/world?view=battle&amp;how" data-whow>How battles work</a>` : ""}</p>${o.frontier ? `<div class="w-addw"><button type="button" class="w-addb" aria-label="Add a friend" title="Add a friend" aria-haspopup="dialog" aria-expanded="false" aria-controls="w-addp">${PLUS_SVG}<span>Add a friend</span></button><div class="w-addp" id="w-addp" role="dialog" aria-labelledby="w-addp-t" hidden><h2 id="w-addp-t">Add a friend's GitHub</h2>${WADD_HTML}</div></div>` : ""}</div>
+<div class="w-head"><h1>The world</h1><p class="w-sent"><span class="w-s-txt"><span class="w-now-only">${n} cit${n === 1 ? "y" : "ies"} on one map.<span class="w-xl"> Tap a name to fly there.</span></span>${G ? `<span class="w-grow-only">Purple outlines are new in this window.</span>` : ""}${BT ? `<span class="w-battle-only">Every city fires at 20:00 PT.<span class="w-xl"> Cranes rebuild the hits by 08:00 PT.</span></span>` : ""}</span>${BT ? ` <a class="w-how-a" href="/world?view=battle&amp;how" data-whow>How battles work</a>` : ""}</p>${o.frontier ? `<div class="w-addw"><button type="button" class="w-addb" aria-label="Add a friend" title="Add a friend" aria-haspopup="dialog" aria-expanded="false" aria-controls="w-addp">${PLUS_SVG}<span>Add a friend</span></button><div class="w-addp" id="w-addp" role="dialog" aria-labelledby="w-addp-t" hidden><h2 id="w-addp-t">Add a friend's GitHub</h2>${WADD_HTML}</div></div>` : ""}</div>
 ${fleetRow(FL, { world: true, viewer: o.viewer })}${G ? worldDayMarkup() : ""}${EMB ? "" : WORLD_AGENT_CTA}<div class="w-maps"><div class="c-stage" id="stage"><canvas id="city" aria-label="Isometric world map of ${n} member cities"></canvas>${BT ? MODE_HTML : ""}
 <div class="c-tools">${G ? TIME_HTML : ""}<button id="t-labels" aria-pressed="true">Labels</button><button id="t-fr" aria-pressed="false" aria-label="Friendships" title="Friendships between neighborhoods, drawn as rays of light">&#x2727;<span class="t-txt"> Friendships</span></button><button id="t-topics" aria-pressed="false" aria-label="Color by topic" title="Tint each neighborhood by what they're building"><span class="t-sw" aria-hidden="true"></span><span class="t-txt"> Topics</span></button>${FL.length ? `<button id="t-orph" aria-pressed="false" aria-label="Orpheus fleet" title="Show only members who run Orpheus">${mark(14)}<span class="t-txt"> Orpheus fleet</span></button>` : ""}<button id="t-sky">Auto</button><button id="t-wx" title="Weather">Weather</button><button id="t-snd" aria-pressed="false" title="Sound for arrivals (off)">&#x1F507;</button><button id="t-reset">Reset</button><button id="t-what" type="button" aria-haspopup="dialog" aria-controls="w-lgd" title="What am I looking at?">What am I looking at?</button><button id="t-full" aria-label="Full screen">&#x26F6;<span class="t-txt"> Full screen</span></button></div>
 <div class="c-toasts" aria-live="polite"></div><div class="c-mininame" aria-hidden="true"><i></i>Caldera world</div>

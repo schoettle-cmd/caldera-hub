@@ -91,8 +91,8 @@ test("world state: battles and damage, handles only, both sides on the map; raid
     ["@ann", "raiders from the sea", "shell", 1, t0 + m, -1, 0, 0, null], ["@ann", "@hidden", "shell", 1, t0 + m, 0, 0, 0, null]];
   const mem = { "@ann": { hits: [[1, 0.0911, 0.1, t0, "@bo"], [1, 0.2, 0.3, t0, "@bo"], [-1, 1, 1, t0, "raiders"], [4, 0.001, 0.1, t0, "@bo"]] }, "@bo": { hits: [[3, 0.35, 0.4, t0, "@ann"]] }, "@hidden": { hits: [[0, 1, 1, t0, "@ann"]] } };
   const w = BH.worldDynOf(rows, mem, new Set(["@ann", "@bo"]), t0, "2026-12-16");
-  assert.deepEqual(w.night, { n: "2026-12-16", at: t0 });
-  assert.equal(w.b, 1); assert.deepEqual(w.battles, [{ a: "@ann", d: "@bo", ha: 1, hd: 1, shots: [[0.05, 1], [0.125, -1], [0.225, 1], [0.5, -1]] }], JSON.stringify(w.battles));
+  assert.deepEqual(w.night, { n: "2026-12-16", at: t0, whole: 1797436800000 });
+  assert.equal(w.b, 1); assert.deepEqual(w.battles, [{ a: "@ann", d: "@bo", ha: 1, hd: 1, shots: [[120, 1], [300, -1], [540, 1], [1200, -1]] }], JSON.stringify(w.battles));
   assert.deepEqual(w.dmg, { "@ann": [[1, 0.2]], "@bo": [[3, 0.35]] }, "the worst open hit per lot; under 1% and unlisted left out");
   assert.ok(!JSON.stringify(w).includes("SECRET") && !JSON.stringify(w).includes("cruise") && !JSON.stringify(w).includes("raiders"));
   const many = Array.from({ length: 60 }, (_, i) => ["@ann", "@bo", "shell", 0, t0 + i * 30_000, 0, 0, 0, null]);

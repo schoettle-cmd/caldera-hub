@@ -15,7 +15,8 @@
 import type http from "node:http";
 import crypto from "node:crypto";
 import { encodeGif, Canvas, type RGB } from "./gif";
-import { bombOf, salvoAt, type ArmoryStore, type BombRow, type BombKind } from "./armory";
+import { wholeAt, dawnAt, lastNight } from "./battle";
+import { bombOf, type ArmoryStore, type BombRow, type BombKind } from "./armory";
 import { GIFT_PAL, CD_W, CD_H, BOMB_PX, drawCountdown, whenText, giftEmail1, giftEmail2, bombSvg, type CdFrame } from "./giftlook";
 
 export const GIFT_CAP = 3;
@@ -77,7 +78,7 @@ export function giftMail(c: GiftCtx) {
       const already = (q("SELECT COUNT(*) n FROM gift_mail WHERE night=? AND rcpt=? AND step=1").get(night, rcpt) as any).n as number;
       if (already >= GIFT_CAP) continue;
       const gift = `${night}:${sender}:${rcpt}`, t = claim(gift, 1, night, sender, rcpt); if (!t) continue;
-      const named = mine.some(b => b.named), start = salvoAt(c.battleAt(night), r.tz), u = unsubOf(rcpt, r.token);
+      const named = mine.some(b => b.named), start = c.battleAt(night), u = unsubOf(rcpt, r.token);
       const m = giftEmail1({ hub, to: greet(rcpt), from: named ? c.handle(sender) : null,
         bombs: mine.map(b => ({ k: b.kind, name: bombOf(b.kind)!.name, line: bombOf(b.kind)!.line, word: b.word })), start, now: c.now(),
         tz: r.tz, battle: link(t, "/world?view=battle"), gif: `${hub}/email/countdown.gif?b=${night}&t=${t}`, unsubArmory: u.armory, unsubAll: u.all, postal: c.postal });
@@ -101,8 +102,8 @@ export function giftMail(c: GiftCtx) {
         if (q("SELECT 1 FROM gift_mail WHERE gift=? AND step=2").get(`${night}::${rcpt}`)) continue;
         const top = s.top.find(x => x[0] === rcpt), hit = s.hit.find(x => x[0] === rcpt); if (!top && !hit) continue;   // not named: no email 2, ever
         const r = reachable(rcpt); if (!r) continue;
-        // "the next day": from the morning after the salvo plays on their map (20:00 their time), 09:00-21:00 local, for 2 days
-        const start = salvoAt(c.battleAt(night), r.tz); if (now < start + 12 * H || now > start + 48 * H) continue;
+        // "the next day": after the city is whole and the result is public (08:00 PT), 09:00-21:00 local, for 2 days
+        const start = c.battleAt(night); if (now < wholeAt(lastNight(start)) || now > start + 48 * H) continue;
         const hr = Number(new Date(now).toLocaleString("en-US", { timeZone: r.tz, hour: "numeric", hourCycle: "h23" })) || 0; if (hr < 9 || hr >= 21) continue;
         const t = claim(`${night}::${rcpt}`, 2, night, "", rcpt); if (!t) continue;
         const u = unsubOf(rcpt, r.token);
@@ -123,11 +124,11 @@ export function giftMail(c: GiftCtx) {
 
   // ---------------------------------------------------------------- the countdown GIF (K5)
   /** 120 one-second frames from `at`, then a held frame with the clock time (a cached or late-fetched image is never wrong).
-   *  Reaches zero: count to 00:00:00, then hold BATTLE ON. After the start: one still frame, ON for 30 minutes, then OVER. */
+   *  Reaches zero: count to 00:00:00, then hold BATTLE ON. After the start: one still frame, ON until 06:00 PT, then OVER. */
   function countdownGif(start: number, at: number, tz = "America/Los_Angeles", secs = 120): Buffer {
     const frames: { px: Uint8Array; delay: number }[] = [];
     const add = (o: CdFrame, delay = 100) => { const cv = new Canvas(CD_W, CD_H, 0); drawCountdown(cv, o); frames.push({ px: cv.copy(), delay }); };
-    if (at >= start) { add(at >= start + 30 * 60_000 ? { state: "over" } : { state: "on" }); return encodeGif(CD_W, CD_H, GIFT_PAL, frames, null); }
+    if (at >= start) { add(at >= dawnAt(lastNight(start)) ? { state: "over" } : { state: "on" }); return encodeGif(CD_W, CD_H, GIFT_PAL, frames, null); }
     const s0 = Math.ceil((start - at) / 1000);
     let zero = false;
     for (let i = 0; i < secs; i++) { const left = Math.max(0, s0 - i); add({ state: "count", sec: left }); if (left === 0) { zero = true; break; } }
@@ -150,7 +151,7 @@ export function giftMail(c: GiftCtx) {
       if (!night || night < 0 || night > 1e6) { res.writeHead(404); res.end(); return true; }
       try { seen(t, "open"); } catch { /* best effort */ }
       let tz = "America/Los_Angeles"; try { if (row?.rcpt) tz = c.prefs(row.rcpt).tz || tz; } catch { /* PT */ }
-      const body = countdownGif(salvoAt(c.battleAt(night), tz), c.now(), tz);
+      const body = countdownGif(c.battleAt(night), c.now(), tz);
       res.writeHead(200, { "content-type": "image/gif", "cache-control": "no-store, no-cache, must-revalidate, max-age=0", "pragma": "no-cache", "expires": "0", "content-length": body.length });
       res.end(req.method === "HEAD" ? undefined : body); return true;
     }

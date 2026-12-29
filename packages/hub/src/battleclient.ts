@@ -66,12 +66,11 @@ export function powerupLib() {
 }
 
 /** The evening turn's pure helpers (LOOP.md c.6 and c.10), shared by the page and the tests: the summary open rule, the result
- *  words, the Tonight card's line under the clock (19:45 PT lock, 20:00 PT battle; the viewer's own clock when it differs) */
+ *  words, the Tonight card's line under the clock (19:45 PT lock, 20:00 PT battle; Pacific time for every viewer, cal-day-night-v1) */
 export function eveningLib() {
   var PTZ = 'America/Los_Angeles';
   function pad(n) { return String(n).padStart(2, '0'); }
   function ptClock(t) { try { var p = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: PTZ }).format(new Date(t)); return p.replace(/^24/, '00'); } catch (e) { return ''; } }
-  function localClock(t) { var d = new Date(t); return pad(d.getHours()) + ':' + pad(d.getMinutes()); }
   function span(ms) { var m = Math.max(0, Math.round(ms / 60000)); return m >= 60 ? Math.floor(m / 60) + 'h ' + (m % 60) + 'm' : m + 'm'; }
   /** the full-screen "Last night" card opens by itself one time a day: a member with a night that is not seen, not during a
    *  replay, the results board or a battle, never from a replay link; ?summary=1 opens it again */
@@ -91,8 +90,7 @@ export function eveningLib() {
     if (o.running || o.now >= o.startAt) return ['The replay opens when the battle ends.', ''];
     if (o.now >= o.lockAt) return ['Locked at ' + lk + ' PT. Your city fires by itself at ' + st + ' PT.', ''];
     if (o.lockAt - o.now < 3600000) return ['Last hour. Defenses lock in ' + span(o.lockAt - o.now) + ', at ' + lk + ' PT.', 'hot'];
-    var loc = localClock(o.lockAt);
-    return ['Defenses lock at ' + lk + ' PT' + (loc !== lk ? ' (' + loc + ' your time)' : '') + '. Your city fires by itself at ' + st + ' PT.', ''];
+    return ['Defenses lock at ' + lk + ' PT. Your city fires by itself at ' + st + ' PT.', ''];
   }
   /** "6 commits, 1 merged PR": the counted work of the day */
   function workWords(w) {
@@ -100,7 +98,7 @@ export function eveningLib() {
     if (w.commits) p.push(pl(w.commits, 'commit', 'commits')); if (w.prs) p.push(pl(w.prs, 'merged PR', 'merged PRs')); if (w.releases) p.push(pl(w.releases, 'release', 'releases')); if (w.ci) p.push('green CI');
     return p.join(', ');
   }
-  return { ptClock: ptClock, localClock: localClock, span: span, summaryOpen: summaryOpen, resCard: resCard, resBig: resBig, moveWords: moveWords, tnSub: tnSub, workWords: workWords };
+  return { ptClock: ptClock, span: span, summaryOpen: summaryOpen, resCard: resCard, resBig: resBig, moveWords: moveWords, tnSub: tnSub, workWords: workWords };
 }
 
 export function battleClient() {
@@ -130,7 +128,7 @@ export function battleClient() {
   var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   function dLabel(iso) { var t = new Date(iso + 'T12:00:00Z'); return MON[t.getUTCMonth()] + ' ' + t.getUTCDate(); }
   function hhmm(t) { var d = new Date(t); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
-  function until(t) { var m = Math.max(0, Math.round((t - Date.now()) / 60000)); return m >= 60 ? Math.floor(m / 60) + 'h ' + (m % 60) + 'm' : m + 'm'; }
+  function until(t) { var m = Math.max(0, Math.round((t - nowS()) / 60000)); return m >= 60 ? Math.floor(m / 60) + 'h ' + (m % 60) + 'm' : m + 'm'; }
   var WN = { orbital: 'orbital strike', beam: 'beam tower', cannon: 'cannon', catapult: 'catapult' };   // weapon names on nights from before 11-13
   // ---------------------------------------------------------------- 11-13: dollars, sizes, "How damage works" and the per-shot math
   function usd(n) { n = Math.round(n || 0); var f = function (v, u) { return '$' + (v >= 100 ? Math.round(v) : Math.round(v * 10) / 10) + u; }; return n >= 1e9 ? f(n / 1e9, 'B') : n >= 1e6 ? f(n / 1e6, 'M') : n >= 1e3 ? f(n / 1e3, 'k') : '$' + n; }
@@ -194,8 +192,10 @@ export function battleClient() {
     if (h.sh > 0) return who + ': shield cut it to ' + usd(h.usd) + tail;
     return who + ' -' + usd(h.usd) + tail;
   }
+  /** the last finished night (cal-day-night-v1): while a battle runs (20:00 to 08:00 PT) the cards, the shot lists and Replay stay on the night before; the running one plays on the map */
+  function fin() { return data.live && data.prev ? data.prev : data; }
   function nightShots(night) { return night && data.prev && data.prev.night === night ? data.prev.shots || [] : data.shots || []; }
-  function pickShot() { var best = null, bv = -1, mh = me && me.h ? String(me.h).replace(/^@?/, '@') : null; (data.shots || []).forEach(function (s) { if (!s[8]) return; var v = shotUsd(s) + (s[6] ? 0 : 1) + (mh && (s[0] === mh || s[1] === mh) ? 1e12 : 0); if (v > bv) { bv = v; best = s; } }); return best; }
+  function pickShot() { var best = null, bv = -1, mh = me && me.h ? String(me.h).replace(/^@?/, '@') : null; (fin().shots || []).forEach(function (s) { if (!s[8]) return; var v = shotUsd(s) + (s[6] ? 0 : 1) + (mh && (s[0] === mh || s[1] === mh) ? 1e12 : 0); if (v > bv) { bv = v; best = s; } }); return best; }
   var howEl = null, howShot = null;
   function howHtml() {
     var r = rules(); if (!r) return '<p>The rules load with the battle. Try again in a moment.</p>';
@@ -286,7 +286,7 @@ export function battleClient() {
       + (open ? '<div class="b-shot">' + act + shotHtml(s) + '</div>' : '') + '</li>';
   }
   function lists() {
-    var S = data.shots || [], M = data.members || {}, keys = Object.keys(M), mh = me && me.h ? String(me.h).replace(/^@?/, '@') : null;
+    var S = fin().shots || [], M = data.members || {}, keys = Object.keys(M), mh = me && me.h ? String(me.h).replace(/^@?/, '@') : null;
     var landed = S.filter(function (x) { return x[3] > 0; }).length, armed = keys.filter(function (k) { return M[k].usd > 0; }).sort(function (a, b) { return (M[b].usd || 0) - (M[a].usd || 0) || (a < b ? -1 : 1); });
     setText('nshots', String(S.length)); setText('narmed', armed.length + ' of ' + keys.length); setText('narmeds', String(armed.length));
     setText('shotsum', S.length ? S.length + ' fired · ' + landed + ' landed · ' + (data.fires || 0) + ' fire' + (data.fires === 1 ? '' : 's') + ' spread. Biggest hits first. Open a shot to see how its damage was worked out, or replay it on the map.' : 'No missiles last night.');
@@ -337,7 +337,7 @@ export function battleClient() {
   }
   function lastRender() {
     var el = q('[data-b="last"]'); if (!el) return;
-    var S = data.shots || [], landed = S.filter(function (x) { return x[3] > 0; }).length, eb = '<p class="b-eb">Last night · ' + esc(dLabel(data.night)) + '</p>';
+    var S = fin().shots || [], landed = S.filter(function (x) { return x[3] > 0; }).length, eb = '<p class="b-eb">Last night · ' + esc(dLabel(fin().night)) + '</p>';
     var lay = '<button type="button" class="b-gb" data-pop="layers" aria-haspopup="dialog" aria-expanded="' + (popKind === 'layers') + '">' + ic('layers') + 'Layers</button>';
     if (!S.length) { el.innerHTML = eb + '<h2 class="b-big b-none">No battle last night</h2><p class="b-sub">No city had missiles. Watch a demo to see how a battle looks.</p><div class="b-lbtn"><button type="button" class="b-rp" data-bdemo aria-pressed="false">' + ic('play') + 'Watch a demo battle</button>' + lay + '</div>'; popRefresh(); return; }
     var dmg = data.usd != null ? data.usd : S.reduce(function (t, x) { return t + shotUsd(x); }, 0);
@@ -358,7 +358,7 @@ export function battleClient() {
     return fetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
       .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j && j.error || r.status); return j; }); });
   }
-  function load() { return fetch('/v1/world/battle', { credentials: 'same-origin' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) { if (d) { data = d; window.CALDERA_PEOPLE = d.people || null; if (api()) api().view(on, d); stats(); } return d; }).catch(function () {}); }
+  function load(e) { return fetch('/v1/world/battle', { cache: e ? 'no-store' : 'default', credentials: 'same-origin' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) { if (d) { data = d; window.CALDERA_PEOPLE = d.people || null; if (api()) api().view(on, d); stats(); } return d; }).catch(function () {}); }
   function stats() { lastRender(); lists(); setTab(tab); if (meLoaded && !me) render(); }
   // ---------------------------------------------------------------- the view: shown and hidden by the switcher (growthclient.ts)
   var chip = null, chipT = 0, pollT = 0;
@@ -366,7 +366,8 @@ export function battleClient() {
   function lockAt() { return me && me.tonight ? me.tonight.lockAt : me && me.armory ? me.armory.locksAt : data.lock || data.next; }
   /** the battle itself (20:00 PT): the title counts down to it; the lock (19:45 PT) is in the line under it */
   function startAt() { return me && me.tonight ? me.tonight.startAt : data.next; }
-  function leftMs() { return (lockAt() || 0) - (Date.now() + armSkew); }
+  function leftMs() { return (lockAt() || 0) - nowS(); }
+  document.addEventListener('caldera:edge', function () { load(1); mine(); });   // a wave, 06:00, 08:00, the lock (worldfilm.ts): the hub's new state at once
   function chipTick() {
     mapReplay();
     if (!on || !api() || !api().phase) return; var ph = api().phase();
@@ -375,8 +376,8 @@ export function battleClient() {
     if (ph.replay && ph.board && !ph.demo) scoutDone('replay');   // the Scout order: the replay reached the results board
     if (ph.replay) { chip.classList.toggle('rebuild', ph.stage === 'rebuild'); t = '<b>' + (ph.demo ? 'Demo replay' : 'Replay') + '</b> ' + esc((ph.stage === 'beat' || ph.stage === 'pre' ? 'Strike ' + ph.beat + ' of ' + ph.beats + (ph.label ? ' · ' + ph.label : '') : ph.label || '') + (ph.paused ? ' · paused' : '')); if (ct.innerHTML !== t) ct.innerHTML = t; hud(ph); return; }
     var left = (startAt() || 0) - nowS(), reb = ph.seg === 'rebuild' && left > 0, n = ph.total || 0;
-    if (reb) t = 'Cranes rebuild until <b>12:00</b>';
-    else if (left <= 0) t = '<b>Battle running</b>';
+    if (reb) t = 'Cranes rebuild until <b>08:00 PT</b>';
+    else if (left <= 0 || data.live) t = '<b>Battle running</b>';
     else { var sp = esc(armSpan(left)); t = '<span class="b-cw">Battle starts in <b>' + sp + '</b> · <b>' + n + '</b> missile' + (n === 1 ? '' : 's') + ' loaded</span><span class="b-cn">Starts in <b>' + sp + '</b></span>'; }
     chip.classList.toggle('rebuild', reb); if (ct.innerHTML !== t) ct.innerHTML = t;
   }
@@ -386,7 +387,7 @@ export function battleClient() {
   function rpState() {
     var ph = null; try { ph = api() && api().phase ? api().phase() : null; } catch (e) {}
     var left = (startAt() || 0) - nowS(), reb = !!(ph && ph.seg === 'rebuild' && left > 0), cl = document.documentElement.classList;
-    return BSPD.mapRp({ on: on && !!api(), replay: !!(ph && ph.replay) || cl.contains('w-replay'), board: cl.contains('w-board'), running: !!startAt() && left <= 0 && !reb, shots: (data.shots || []).length });
+    return BSPD.mapRp({ on: on && !!api(), replay: !!(ph && ph.replay) || cl.contains('w-replay'), board: cl.contains('w-board'), running: !!startAt() && left <= 0 && !reb, shots: (fin().shots || []).length });
   }
   function mapReplay() {
     var s = rpState(); if (!s) { if (rpEl) rpEl.hidden = true; return null; } if (!stage) return null;
@@ -558,9 +559,9 @@ export function battleClient() {
   function show() {
     on = true; if (bar) bar.hidden = false; document.documentElement.classList.add('w-battle');
     if (api()) { api().layers(layers); api().view(true, data); }
-    stats(); load(); mine(); chipTick(); clearInterval(chipT); chipT = setInterval(chipTick, 1000); clearInterval(pollT); pollT = setInterval(load, 600000);
+    stats(); load(); mine(); chipTick(); clearInterval(chipT); chipT = setInterval(chipTick, 1000); clearInterval(pollT); pollT = setInterval(function () { load(); }, 600000);
     var shotP = U && U.searchParams.get('shot'), nightP = U && U.searchParams.get('night');
-    if (layers.replay && shotP != null && /^\d+$/.test(shotP) && (data.shots || [])[+shotP] && (!nightP || nightP === data.night)) { rpGapsLoad(); rpStart([+shotP], null, true); }
+    if (layers.replay && shotP != null && /^\d+$/.test(shotP) && (fin().shots || [])[+shotP] && (!nightP || nightP === fin().night)) { rpGapsLoad(); rpStart([+shotP], null, true); }
     else if (layers.replay) play(replayMode, true); else maybeSummary();
   }
   function hide() {
@@ -670,7 +671,7 @@ export function battleClient() {
     if ((b = t.closest('[data-more]'))) { more[b.getAttribute('data-more')] = true; lists(); return; }
     if ((b = t.closest('[data-rps]'))) { var ri = +b.getAttribute('data-rps'); if (rpNow() === ri) { rpToMap(); return; } rpStart([ri], b); return; }
     if ((b = t.closest('[data-rpall]'))) { var ro = rpOrder(); if (ro.length) rpStart(ro, b); return; }
-    if ((b = t.closest('[data-rplink]'))) { var lu = location.origin + '/world?view=battle&replay=1' + (data.night ? '&night=' + encodeURIComponent(data.night) : '') + '&shot=' + b.getAttribute('data-rplink') + (me && me.ref ? '&' + me.ref : ''), ll = b.querySelector('span') || b,
+    if ((b = t.closest('[data-rplink]'))) { var lu = location.origin + '/world?view=battle&replay=1' + (fin().night ? '&night=' + encodeURIComponent(fin().night) : '') + '&shot=' + b.getAttribute('data-rplink') + (me && me.ref ? '&' + me.ref : ''), ll = b.querySelector('span') || b,
         lok = function () { ll.textContent = 'Link copied'; b.classList.add('ok'); setTimeout(function () { ll.textContent = 'Copy link to this hit'; b.classList.remove('ok'); }, 2000); };
       try { navigator.clipboard.writeText(lu).then(lok, function () { prompt('Link to this hit', lu); }); } catch (e5) { prompt('Link to this hit', lu); } return; }
     if ((b = t.closest('[data-shot]'))) { var i = +b.getAttribute('data-shot'); openShot = openShot === i ? -1 : i; lists(); var nb = q('[data-shot="' + i + '"]'); if (nb) try { nb.focus({ preventScroll: true }); } catch (e4) {} return; }
@@ -693,7 +694,7 @@ export function battleClient() {
   var rpQ = null, rpGaps = null, rpEnd = null;   // rpQ: { list: raw shot indices in play order, src: the control that started it, at: the beat playing }
   function rpGapsLoad() { if (rpGaps) return; try { if (on && api() && api().gaps) rpGaps = api().gaps(); } catch (e) {} }
   function rpGap(i) { var g = rpGaps && rpGaps[i]; return g === 'pad' ? 'No replay: no launch point stored.' : g ? 'No replay: no landing point stored.' : ''; }
-  function rpOrder() { var S = data.shots || []; return S.map(function (s, i) { return i; }).sort(function (a, b) { return shotUsd(S[b]) - shotUsd(S[a]) || a - b; }).filter(function (i) { return !rpGap(i); }); }
+  function rpOrder() { var S = fin().shots || []; return S.map(function (s, i) { return i; }).sort(function (a, b) { return shotUsd(S[b]) - shotUsd(S[a]) || a - b; }).filter(function (i) { return !rpGap(i); }); }
   function rpNow() { if (!rpQ) return -1; var k = rpQ.at || 0; return rpQ.list[k] != null ? rpQ.list[k] : -1; }
   function rmq() { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } }
   function markPlaying() { var sl = q('[data-b="shotlist"]'); if (!sl) return; var was = sl.querySelector('li.playing'), wi = was ? +was.getAttribute('data-si') : -1; if (wi !== rpNow()) lists(); }
@@ -710,7 +711,7 @@ export function battleClient() {
   function rpEndOff() { if (rpEnd) { rpEnd.remove(); rpEnd = null; } document.documentElement.classList.remove('w-rpend'); }
   function rpRes(s) { var x = s[8]; return s[6] ? 'Blocked ' + usd(x && x.pot != null ? x.pot : shotUsd(s)) : '−' + usd(shotUsd(s)); }
   function rpEndShow(why, gapOnly) {
-    if (!stage || !rpQ) return; rpEndOff(); var S = data.shots || [], L = rpQ.list, one = L.length === 1, s = S[L[0]], sum;
+    if (!stage || !rpQ) return; rpEndOff(); var S = fin().shots || [], L = rpQ.list, one = L.length === 1, s = S[L[0]], sum;
     if (why) sum = why; else if (one) sum = (s[0].charAt(0) === '@' ? s[0] : 'Raiders') + ' → ' + nameOf(s[1]) + ' · ' + rpRes(s);
     else sum = L.length + ' hits replayed · −' + usd(L.reduce(function (t, i) { return t + (S[i][6] ? 0 : shotUsd(S[i])); }, 0)) + ' in all';
     var ord = rpOrder(), nx = one && !gapOnly && ord.indexOf(L[0]) >= 0 ? ord[ord.indexOf(L[0]) + 1] : undefined;
@@ -730,7 +731,7 @@ export function battleClient() {
   function rpBack() {
     var L = rpQ ? rpQ.list : [], last = L.length > 1 ? L[L.length - 1] : L[0];
     stopPlay(); setTab('shots', false, true); if (last == null) return;
-    var S = data.shots || [], ord = S.map(function (s, i) { return i; }).sort(function (a, b) { return shotUsd(S[b]) - shotUsd(S[a]) || a - b; }); if (ord.indexOf(last) >= 8) more.shots = true; lists();
+    var S = fin().shots || [], ord = S.map(function (s, i) { return i; }).sort(function (a, b) { return shotUsd(S[b]) - shotUsd(S[a]) || a - b; }); if (ord.indexOf(last) >= 8) more.shots = true; lists();
     var li = q('li[data-si="' + last + '"]'); if (!li) return; try { li.scrollIntoView({ block: 'center', behavior: rmq() ? 'auto' : 'smooth' }); } catch (e) {}
     var h = li.querySelector('.b-hit0'); if (h) try { h.focus({ preventScroll: true }); } catch (e) {} li.classList.add('b-arrive'); setTimeout(function () { li.classList.remove('b-arrive'); }, 1600);
   }
@@ -981,7 +982,7 @@ export function battleClient() {
   function gearBtn() { return '<button type="button" class="b-gear" data-pop="set" aria-haspopup="dialog" aria-expanded="' + (popKind === 'set') + '" aria-label="Battle settings" title="Battle settings">' + ic('gear') + '</button>'; }
   function clockTitle(left) { return left > 0 ? 'Battle starts in <b data-arm="clock" role="timer" aria-live="off"' + (left < 3600000 ? ' class="last"' : '') + '>' + esc(armSpan(left)) + '</b>' : 'Battle running'; }
   function openSub(left) { return left < 3600000 ? 'Last hour. Your bombs lock at ' + armClock(lockAt()) + '.' : 'Your bombs lock then. Your city fires by itself.'; }
-  function nowS() { return Date.now() + armSkew; }
+  function nowS() { return Date.now() + (window.CALDERA_SKEW != null ? window.CALDERA_SKEW : armSkew); }
   // ---------------------------------------------------------------- the evening turn (LOOP.md part c, mockup c-evening-turn.html)
   var CHEV = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6 L8 2 L14 6 L14 9 L8 5 L2 9Z M2 11 L8 7 L14 11 L14 14 L8 10 L2 14Z" fill="currentColor"/></svg>';
   var TICK = '<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2 6.5 L5 9 L10 3" fill="none" stroke="#0C0E13" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -1154,7 +1155,7 @@ export function battleClient() {
       if (k === 'fight:aim' && !(T.rivals || []).length) return 'No rivals in reach tonight.';
       if (!q(ORD[k].step)) return 'Open the Tonight card to do this.';
     }
-    if (k === 'scout:replay' && !((data && data.shots) || []).length) return 'No replay yet. It comes after tonight\'s battle.';
+    if (k === 'scout:replay' && !((data && fin().shots) || []).length) return 'No replay yet. It comes after tonight\'s battle.';
     return null;
   }
   function ordersRender() {
@@ -1249,7 +1250,7 @@ export function battleClient() {
       + '<h2 class="b-res ' + T[0] + '" id="b-sum-h"><small>' + T[1] + '</small>' + T[2] + '</h2>'
       + (q2 ? '<p class="b-sub" style="font-size:15px">No missiles in or out. Your city fired nothing because no work counted that day.</p>'
         : '<div class="b-f3"><div class="b-tile"><span>Dealt</span><b>' + esc(usd(L.dealt)) + '</b></div><div class="b-tile"><span>Took</span><b>' + esc(usd(L.took)) + '</b></div><div class="b-tile"><span>Shield held</span><b style="color:var(--cy)">' + esc(usd(L.held)) + '</b></div></div>'
-          + (L.rank ? '<p class="b-sub" style="font-size:15px;margin:0">Season rank <b style="color:var(--ink)">#' + L.rank + '</b>, ' + (L.move > 0 ? '<span style="color:var(--up)">' : L.move < 0 ? '<span style="color:var(--fall)">' : '<span>') + BEV.moveWords(L.move) + '</span>.' + (r === 'FELL' ? ' Cranes rebuild your towers. Whole by noon.' : '') + '</p>' : r === 'FELL' ? '<p class="b-sub" style="font-size:15px;margin:0">Cranes rebuild your towers. Whole by noon.</p>' : ''))
+          + (L.rank ? '<p class="b-sub" style="font-size:15px;margin:0">Season rank <b style="color:var(--ink)">#' + L.rank + '</b>, ' + (L.move > 0 ? '<span style="color:var(--up)">' : L.move < 0 ? '<span style="color:var(--fall)">' : '<span>') + BEV.moveWords(L.move) + '</span>.' + (r === 'FELL' ? ' Cranes rebuild your towers. Whole by 08:00 PT.' : '') + '</p>' : r === 'FELL' ? '<p class="b-sub" style="font-size:15px;margin:0">Cranes rebuild your towers. Whole by 08:00 PT.</p>' : ''))
       + (L.rankUp ? '<div class="b-up" role="status">' + CHEV.replace('<svg', '<svg style="color:var(--gd)"') + '<b>Rank up: ' + esc(L.rankUp.name) + '</b><span>Level ' + L.rankUp.level + ' of 8. Your season score passed ' + esc(usd(L.rankUp.at)) + '.</span></div>' : '')
       + ((L.newBadges || []).length ? '<div class="b-bdgs">' + L.newBadges.map(function (n) { return '<span class="b-bdg new">' + DOT + 'New badge: ' + esc(n) + '</span>'; }).join('') + '</div>' : '')
       + (riv && !q2 ? '<div class="b-card" style="border-color:rgba(255,106,61,.5)"><div class="b-rv" style="border:0">' + avOf(riv.h, 3) + '<span class="nm">' + esc(riv.h) + ' is your rival tonight<small>Hit you for ' + esc(usd(riv.usd)) + ' last night.</small></span>' + (riv.canStrike && !(me.tonight.locked) ? '<button class="b-gb" type="button" data-sstrike>Strike back</button>' : '<span></span>') + '</div></div>' : '')

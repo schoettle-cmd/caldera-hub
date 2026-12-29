@@ -87,10 +87,11 @@ export function worldDay() {
       var o = {}; PT.formatToParts(new Date(ms)).forEach(function (p) { o[p.type] = p.value; }); return { wd: o.weekday, mon: o.month, day: +o.day, h: +o.hour % 24, mi: +o.minute };
     } catch (e) { var d = new Date(ms); return { wd: '', mon: '', day: d.getDate(), h: d.getHours(), mi: d.getMinutes() }; }
   }
+  function hubNow() { return Date.now() + (window.CALDERA_SKEW || 0); }
   function chip(p) {
-    var hrs = p.h + p.mi / 60;
-    if (hrs >= 20 && hrs < 20.5) return { t: 'Battle live now', live: true };
-    if (hrs >= 20.5) return { t: "Tonight's battle is over" };
+    var hrs = p.h + p.mi / 60;   // waves until 04:00 PT, whole at 08:00 PT (cal-day-night-v1)
+    if (hrs >= 20 || hrs < 6) return { t: 'Battle live now', live: true };
+    if (hrs < 8) return { t: 'Rebuilding, whole by 08:00 PT' };
     var m = Math.round((20 - hrs) * 60); return { t: 'Battle at 8 PM PT, in ' + Math.floor(m / 60) + ' h ' + (m % 60) + ' min' };
   }
   function since(G) {
@@ -103,13 +104,13 @@ export function worldDay() {
       if (n) per.push(h);
     }
     out.n = G.night && G.night.at > (S.at || 0) ? (G.totals && G.totals.b || 0) : 0;
-    var y = pt(Date.now() - 864e5), s = pt(S.at || 0);
+    var y = pt(hubNow() - 864e5), s = pt(S.at || 0);
     out.label = s.mon === y.mon && s.day === y.day ? 'Since yesterday' : 'Since ' + s.wd + ', ' + s.mon + ' ' + s.day;
     return out;
   }
   function render(G) {
     if (!G || !G.members) return;
-    var t = G.totals || {}, now = Date.now(), p = pt(now), late = p.h >= 20;
+    var t = G.totals || {}, now = hubNow(), p = pt(now), late = p.h >= 20 || p.h < 8;
     var parts = [];
     if (t.c) parts.push([t.c, pl(t.c, 'commit', 'commits')]);
     if (t.z) parts.push([t.z, pl(t.z, 'lot broke ground', 'lots broke ground')]);
@@ -159,6 +160,7 @@ export function worldDay() {
   if (list) list.addEventListener('click', function (ev) { var b = ev.target.closest && ev.target.closest('[data-h]'); if (b) fly(b.getAttribute('data-h')); });
   var G = window.CALDERA_GROWTH; render(G);
   document.addEventListener('caldera:worldday', function (ev) { if (ev.detail && ev.detail.members) { G = ev.detail; render(G); } });
+  document.addEventListener('caldera:clock', function () { render(G); });   // the hub's time arrived (worldfilm.ts)
   var iv = setInterval(function () { if (!document.hidden) render(G); }, 60000); if (iv && iv.unref) iv.unref();   // (unref: tests run this in node)   // the date and the battle chip move with the clock
 }
 

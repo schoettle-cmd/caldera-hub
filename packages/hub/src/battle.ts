@@ -110,6 +110,48 @@ export function battleAt(night: number): number {
 export const lockAt = (night: number) => night < SWITCH_NIGHT ? battleAt(night) : battleAt(night) - WAR.lockMin * 60_000;
 /** the latest night whose battle time has passed */
 export const lastNight = (now: number) => { const d = dayOf(now); return now >= battleAt(d) ? d : now >= battleAt(d - 1) ? d - 1 : d - 2; };
+// ---------------------------------------------------------------- the world's one clock (cal-day-night-v1, Mike 2026-12-29)
+/** the first night in waves: the battle of 2026-12-29 20:00 PT. Earlier nights stay as they were: public at once, mailed the same evening */
+export const CLOCK_NIGHT = Math.floor(Date.parse("2026-12-30T00:00:00Z") / DAY);
+/** the instant of a Pacific wall time (ms as if it were UTC), right on both daylight-saving nights: an hour that does not
+ *  exist goes forward (02:00 -> 03:00 PDT), an hour that comes twice is the second one */
+export function ptAt(wall: number): number {
+  const std = wall + 8 * 3600_000, dst = wall + 7 * 3600_000;   // the same wall time in PST and in PDT
+  return ptOff(std) === -8 * 3600_000 || ptOff(dst) !== -7 * 3600_000 ? std : dst;
+}
+/** hours of the clock, Pacific: build 08:00-20:00, battle 20:00-06:00 in waves, repair 06:00-08:00, whole at 08:00 */
+export const CLOCK = { build: 8, battle: 20, dawn: 6, whole: 8, waves: [20, 22, 24, 26, 28], firstShare: 0.4 };
+const clockMemo = new Map<number, { waves: number[]; dawn: number; whole: number }>();
+function clockOf(night: number) {
+  const hit = clockMemo.get(night); if (hit) return hit;
+  const eve = (night - 1) * DAY, H = 3600_000, v = { waves: CLOCK.waves.map((h, i) => i ? ptAt(eve + h * H) : battleAt(night)), dawn: ptAt(eve + (24 + CLOCK.dawn) * H), whole: ptAt(eve + (24 + CLOCK.whole) * H) };
+  if (clockMemo.size > 4000) clockMemo.clear(); clockMemo.set(night, v); return v;
+}
+/** the five wave times of night N: 20:00, 22:00, 00:00, 02:00, 04:00 PT */
+export const wavesAt = (night: number): number[] => clockOf(night).waves;
+/** 06:00 PT: the repair crews start; 08:00 PT: everything stands again and the next build day starts */
+export const dawnAt = (night: number): number => clockOf(night).dawn;
+export const wholeAt = (night: number): number => clockOf(night).whole;
+/** when the whole result of night N is public: 08:00 PT (nights before the clock: at the battle) */
+export const openAt = (night: number): number => night < CLOCK_NIGHT ? battleAt(night) : wholeAt(night);
+/** the newest night whose whole result is public at t */
+export const pubNight = (t: number): number => { const n = lastNight(t); return t >= openAt(n) ? n : n - 1; };
+/** the next moment after t at which a public answer changes: a wave, dawn, whole, the lock or the battle */
+export function nextEdge(t: number): number {
+  const n = lastNight(t); return Math.min(...[...wavesAt(n), dawnAt(n), wholeAt(n), lockAt(n + 1), battleAt(n + 1)].filter(x => x > t));
+}
+/** Launch times (pure): the largest hits (about 40% of the shots, at least 1) fly at 20:00, the rest go round the later waves
+ *  from the largest, so a night with few shots fills the early waves and an empty wave stays empty. Same shots, same times.
+ *  Returns one time per shot, in the order given. The stored rows do not change. */
+export function launchTimes(night: number, shots: Shot[]): number[] {
+  const W = wavesAt(night), out = new Array<number>(shots.length).fill(W[0]!), first = Math.max(1, Math.round(shots.length * CLOCK.firstShare));
+  const order = shots.map((s, i) => ({ i, k: s.k, u: usdOf(s), f: s.f })).sort((a, b) => b.u - a.u || b.f - a.f || a.k - b.k);
+  order.forEach((o, r) => { if (r >= first) out[o.i] = W[1 + (r - first) % (W.length - 1)]!; });
+  return out;
+}
+/** the part of a night's damage still standing on the map at t: 1 until 06:00, down to 0 at 08:00 */
+export const standing01 = (night: number, t: number): number => { const a = dawnAt(night), b = wholeAt(night); return t < a ? 1 : t >= b ? 0 : (b - t) / (b - a); };
+
 /** The work day an event at t counts for: night N spends work day N-1. Before 2026-11-24 00:00 UTC, the UTC day (as the nights
  *  then ran). From then on, the day ends at the lock: work up to 19:45 Pacific fires that night. So the switch night (2026-11-25)
  *  spends [2026-11-24 00:00 UTC, its lock at 19:45 PST = 03:45 UTC 11-25): no gap and no overlap with the 10:00 UTC night before. */
@@ -732,7 +774,7 @@ ${H(`THE WORLD, ${esc(RANGE)}`)}${world.map(l => P(esc(l))).join("")}`;
     C.push(r.fired ? `Armed by 19:45 PT: ${n1(r.fired, "missile")} bought with a ${fmtUsd(r.usd)} budget (the day's work).` : "Nothing armed by 19:45 PT: no work counted that day.");
     if (r.fired) C.push(`Salvo at 20:00 PT: ${r.fired} fired, ${r.landed} landed${r.on.length ? " on " + r.on.slice(0, 3).join(", ") : ""}${r.dealtUsd > 0 ? `, ${fmtUsd(r.dealtUsd)} of damage` : ""}.`);
     if (!r.raids.length) C.push("No missiles came your way.");
-    else C.push(r.taken > 0 ? `Hits on your towers: ${fmtUsd(r.takenUsd)} of damage from ${r.raids.map(x => x.from).join(", ")}${r.tiers ? ` (${n1(r.tiers, "tower")} hit${r.fires ? `, ${r.fires} caught fire` : ""})` : ""}.${r.heldUsd > 0 ? ` Your shield took ${fmtUsd(r.heldUsd)} off.` : ""}${res === "FELL" ? " Your city fell." : ""} Cranes rebuild overnight, whole by noon.` : `Your shield held: ${r.raids.map(x => x.from).join(", ")} fired at you, nothing landed.`);
+    else C.push(r.taken > 0 ? `Hits on your towers: ${fmtUsd(r.takenUsd)} of damage from ${r.raids.map(x => x.from).join(", ")}${r.tiers ? ` (${n1(r.tiers, "tower")} hit${r.fires ? `, ${r.fires} caught fire` : ""})` : ""}.${r.heldUsd > 0 ? ` Your shield took ${fmtUsd(r.heldUsd)} off.` : ""}${res === "FELL" ? " Your city fell." : ""} Cranes rebuild overnight, whole by 08:00 PT.` : `Your shield held: ${r.raids.map(x => x.from).join(", ")} fired at you, nothing landed.`);
     const bs = r.bombs || [];
     if (bs.length) C.push(`Custom bombs on you: ${bs.length}. ${bs.slice(0, 5).map(b => `${bq(b)} from ${b.from}`).join(", ")}${bs.length > 5 ? `, and ${bs.length - 5} more` : ""}.`);
     if (r.mine) C.push(`Your bombs: ${r.mine.n} flew, ${r.mine.hit ? `${r.mine.hit} hit.${r.mine.top ? ` ${bq(r.mine.top)} hit ${r.mine.top.on}.` : ""}` : "none hit: shields held."}`);
@@ -749,7 +791,7 @@ ${H(`THE WORLD, ${esc(RANGE)}`)}${world.map(l => P(esc(l))).join("")}`;
     if (w.hit.length) W.push(`Towers hit the hardest: ${list(w.hit, n => `(${fmtUsd(n)})`)}`);
     if (w.attackers.length) W.push(`Most hits landed: ${list(w.attackers, n => n1(n, "hit"))}`);
     if (w.rivalry) W.push(`Rivalry of the day: ${w.rivalry[0]} vs ${w.rivalry[1]}${w.rivalry[2] > 1 ? `, ${w.rivalry[2]} days running` : ""}`);
-    W.push("Cranes rebuild every tower overnight; by noon the world stands as it did.");
+    W.push("Cranes rebuild every tower overnight; by 08:00 PT the world stands as it did.");
   }
   // text: the order of today
   const T: string[] = [];
@@ -787,7 +829,7 @@ export function battleSummary(shots: Shot[], o: { night: string; handle: (id: st
   L.push(top.length ? `Most ammo stacked: ${top.map(([id, n]) => `${o.handle(id)} ${n1(n, "missile")}`).join(", ")}${raiders ? `; raiders from the sea brought ${raiders}` : ""}.` : `Only raiders from the sea fired today (${n1(raiders, "missile")}).`);
   L.push(`The 20:00 salvo: ${n1(shots.length, "missile")}, ${landed} landed${total > 0 ? `, ${fmtUsd(total)} of damage` : ""}${landed && held > 0 ? ` (shields took ${fmtUsd(held)} off)` : ""}.`);
   L.push(hitTop.length ? `Towers hit: ${hitTop.map(([id, h]) => `${o.handle(id)} (${n1(h.towers.size, "tower")}, ${fmtUsd(h.f)})`).join("; ")}.` : "No towers hit: every shield held.");
-  L.push("Cranes rebuild overnight; by noon every tower stands as it did.", `Replay: ${hub}/world?view=battle&replay=1`, `Leaderboard: ${hub}/leaderboard`);
+  L.push("Cranes rebuild overnight; by 08:00 PT every tower stands as it did.", `Replay: ${hub}/world?view=battle&replay=1`, `Leaderboard: ${hub}/leaderboard`);
   return L.join("\n").replace(/[^\x09\x0a\x0d\x20-\x7e]/g, "");
 }
 /** The world section of the email, from the night's shots and yesterday's growth stats */

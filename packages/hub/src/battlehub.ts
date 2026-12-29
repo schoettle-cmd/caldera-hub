@@ -16,7 +16,7 @@ import type http from "node:http";
 import { DAY, dayOf, dayKey, type GEvent, type SimOut } from "./growth";
 import { POINTS } from "./points";
 const POINTS_ORDER = POINTS.order;
-import { WAR, RAIDERS, SWITCH_NIGHT, battleAt, lockAt, bdOf, lastNight, arsenal, firedOf, reachOf, rivalOf, rankOf as levelOf, ordersFor, badgesFor, shieldAt, type Order, type OrderKey, shield, towersOf, dmgAt, dmgAll, usdOf, fallenOf, heldOf, restrike, fmtUsd, summaryNames, scaledDistance, isBeginner, towerH as towerHOf, resolveNight, remaining, season, scoreOf, reportFor, mvpOf, battleEmail, battleSummary, worldLines, battleStore, targetable,
+import { WAR, RAIDERS, SWITCH_NIGHT, CLOCK_NIGHT, wavesAt, dawnAt, wholeAt, openAt, pubNight, nextEdge, launchTimes, standing01, battleAt, lockAt, bdOf, lastNight, arsenal, firedOf, reachOf, rivalOf, rankOf as levelOf, ordersFor, badgesFor, shieldAt, type Order, type OrderKey, shield, towersOf, dmgAt, dmgAll, usdOf, fallenOf, heldOf, restrike, fmtUsd, summaryNames, scaledDistance, isBeginner, towerH as towerHOf, resolveNight, remaining, season, scoreOf, reportFor, mvpOf, battleEmail, battleSummary, worldLines, battleStore, targetable,
   freqOf, nightOf, nightSummary, weekSummary, weekRange, sundayNight, dateLong, type Fighter, type Shot, type Report, type ReportFreq, type MailOpts, type NightSum } from "./battle";
 import { battleCardSvg, battleStorySvg, battleCardAlt, weeklyCardSvg, weeklyCardAlt, fetchAvatar, avatarUri, type CardNight, type CardMe, type CardWeek, type CardWeekMe } from "./battlecard";
 import type { GrowthMember } from "./growthhub";
@@ -78,8 +78,17 @@ export interface BattleHubCtx {
 }
 
 export function battleHub(c: BattleHubCtx) {
-  const S = battleStore(c.q, () => crypto.randomBytes(18).toString("base64url"));
+  const S0 = battleStore(c.q, () => crypto.randomBytes(18).toString("base64url"));
   const now = () => (c.now ? c.now() : Date.now());
+  // No spoiler (cal-day-night-v1 part 4): every reader below uses S, which knows a night only once its whole result is public
+  // (08:00 PT, openAt). The resolver and the order lock read the real rows inside raw(); state() alone shows the launched part.
+  let rawOn = 0;
+  const raw = <T>(f: () => T): T => { rawOn++; try { return f(); } finally { rawOn--; } };
+  const shown = (n: number) => rawOn > 0 || n <= pubNight(now());
+  const S: typeof S0 = { ...S0, hasNight: n => shown(n) && S0.hasNight(n), night: n => shown(n) ? S0.night(n) : null, ranks: n => shown(n) ? S0.ranks(n) : null,
+    shots: (from, to = from) => S0.shots(from, rawOn > 0 ? to : Math.min(to, pubNight(now()))) };
+  /** a cached answer is good until `at` + ms, but never past a wave, dawn, 08:00, the lock or the battle */
+  const fresh = (at: number, ms: number) => now() >= at && now() < Math.min(at + ms, nextEdge(at));
   const heads = (id: string) => Math.max(1, c.heads ? c.heads(id) || 1 : 1);
   if (!S.meta("launch")) S.setMeta("launch", String(lastNight(now())));
   const AGB = agentBattleStore(c.q);
@@ -165,6 +174,26 @@ export function battleHub(c: BattleHubCtx) {
   // ---------------------------------------------------------------- the night
   /** dry: resolve the night with today's rules and return it without saving anything (operator check) */
   function resolve(night: number, o: { force?: boolean; dry?: boolean } = {}): any {
+    try { return raw(() => resolveRaw(night, o)); } finally { rankMemo.clear(); scoreMemo.clear(); histMemo = null; if (!o.dry) release(); }
+  }
+  /** What a night pays or tells (battle reward, points, agent door gifts), once, when its result is public: at the battle for
+   *  the nights before the clock, from 08:00 PT after it. The amounts are the same; each call is idempotent per night. */
+  function release() {
+    const p = pubNight(now());
+    for (let n = p - 3; n <= p; n++) {
+      if (!S0.hasNight(n) || S0.meta("paid:" + n)) continue;
+      if (n < CLOCK_NIGHT) continue;   // paid in resolveRaw
+      payNight(n, S0.shots(n)); S0.setMeta("paid:" + n, String(now()));
+    }
+  }
+  function payNight(night: number, shots: Shot[]) {
+    const x = ctxFor();
+    for (const id of new Set(shots.map(s => s.a))) if (x.byId.has(id)) A.reward(id, night, now());
+    try { c.onNight?.(night, shots, n => S0.shots(n)); } catch (e: any) { console.error("[points] night", e?.message); }
+    try { DH?.settle(night); } catch (e: any) { console.error("[agent door] night", e?.message); }
+    cache = null; homeC = null;
+  }
+  function resolveRaw(night: number, o: { force?: boolean; dry?: boolean } = {}): any {
     if (S.hasNight(night) && !o.force && !o.dry) return S.night(night);
     const x = ctxFor(), T = battleAt(night), on = warSet(T, x), opts = new Map(S.opts().map(r => [r.p, r] as [string, any]));
     const turns = S.turns(night), strikes = new Map<string, string>();
@@ -189,9 +218,7 @@ export function battleHub(c: BattleHubCtx) {
     // the Armory: mark what flew, refund what could not, and pay the daily battle reward to every city that fired
     for (const f of r.fired) A.fired(f.id, f.k);
     for (const id of r.unfired) A.refund(id, "could not fire", now());
-    for (const id of new Set(r.shots.map(s => s.a))) if (x.byId.has(id)) A.reward(id, night, now());
-    try { c.onNight?.(night, r.shots, n => S.shots(n)); } catch (e: any) { console.error("[points] night", e?.message); }
-    try { DH?.settle(night); } catch (e: any) { console.error("[agent door] night", e?.message); }
+    if (night < CLOCK_NIGHT) payNight(night, r.shots);   // from the clock on: release(), at 08:00 PT
     S.prune(night - 120); cache = null;
     console.log(`[battle] night ${dayKey(night)}: ${fighters.length} cities, ${r.shots.length} shots, ${r.shots.filter(s => s.f > 0).length} landed, ${fmtUsd(r.shots.reduce((t, s) => t + usdOf(s), 0))} damage, raiders ${r.raiders.length}`);
     return meta;
@@ -202,7 +229,7 @@ export function battleHub(c: BattleHubCtx) {
    *  equal (nothing fired, nothing taken) count as "same". Counts only. */
   function orderCheck(nights = 14, tune?: Partial<typeof WAR.orders>) {
     const keep = WAR.orders; if (tune) WAR.orders = { ...keep, ...tune };
-    try { return orderRun(nights); } finally { WAR.orders = keep; }
+    try { return raw(() => orderRun(nights)); } finally { WAR.orders = keep; }
   }
   function orderRun(nights: number) {
     const x = ctxFor(), lastN = lastNight(now()), net = new Map<string, Record<Order, number>>(), done: number[] = [], fires = new Set<string>();
@@ -232,19 +259,26 @@ export function battleHub(c: BattleHubCtx) {
   /** on each growth tick: resolve the night once its time has passed (a hub that was down more than 20 hours skips it: no
    *  retroactive damage), then the report email when it's on and past 9am Pacific */
   async function tick() {
-    const n = lastNight(now()); landBombsBack();
-    if (!S.hasNight(n) && now() - battleAt(n) < 20 * 3600_000) { try { resolve(n); } catch (e: any) { console.error("[battle] resolve", e?.message); } }
+    const n = lastNight(now()); landBombsBack(); release();
+    if (!S0.hasNight(n) && now() - battleAt(n) < 20 * 3600_000) { try { resolve(n); } catch (e: any) { console.error("[battle] resolve", e?.message); } }
     // bombs of a night that will never run (the hub was down, or it is long past) get their credits back
-    try { for (const b of A.stale(S.hasNight(n) || now() - battleAt(n) >= 20 * 3600_000 ? n : n - 1)) A.refund(b.id, "the night did not run", now()); } catch (e: any) { console.error("[armory] refund", e?.message); }
+    try { for (const b of A.stale(S0.hasNight(n) || now() - battleAt(n) >= 20 * 3600_000 ? n : n - 1)) A.refund(b.id, "the night did not run", now()); } catch (e: any) { console.error("[armory] refund", e?.message); }
     try { await armoryAlerts(); } catch (e: any) { console.error("[armory] alerts", e?.message); }
-    // the battle mail: once a night, right after the battle at 20:00 PT (spec 11-24 section 2; mailAt follows WAR.hourUtc)
+    // the battle mail: once a night, in the morning when the whole result is public (08:10 PT, mailAt)
     if (now() >= mailAt(n) && c.emailOn()) { try { await sendReports(); } catch (e: any) { console.error("[battle] email", e?.message); } }
-    // the feed summary, 30 minutes after the battle (20:30 PT); nights before the switch kept their time (18.5 h after the
+    // the feed summary, 08:30 PT (summaryAt); nights before the clock: 20:30 PT; nights before the switch kept their time (18.5 h after the
     // 10:00 UTC battle, also 20:30 PT), so on the switch evening both the 11-24 and the 11-25 summaries post (each one time: sysposts key)
     if (c.systemPost) for (const k of [n - 1, n]) if (S.hasNight(k) && now() >= summaryAt(k) && now() - summaryAt(k) < 24 * 3600_000) { try { postSummary({ night: k }); } catch (e: any) { console.error("[battle] summary", e?.message); } }
     try { await G.tick(); } catch (e: any) { console.error("[gift] tick", e?.message); }   // gift email 2: the morning after, if the summary names them
   }
   c.growth.onTick(tick);
+  /** The clock's own moments: the night resolves and shows its first wave at 20:00 PT, and pays at 08:00 PT, to the second.
+   *  The growth tick (every 15 minutes) stays the safety net and sends the mail. */
+  function clockTick() {
+    const n = lastNight(now()); if (!S0.hasNight(n) && now() - battleAt(n) < 20 * 3600_000) resolve(n);
+    release();
+  }
+  if (!c.now) { const arm = () => { const t = setTimeout(() => { try { clockTick(); } catch (e: any) { console.error("[battle] clock", e?.message); } arm(); }, Math.min(6 * 3600_000, nextEdge(Date.now()) - Date.now() + 300)); t.unref?.(); }; arm(); }
 
   // ---------------------------------------------------------------- the night in numbers (one source: LOOP.md section 0 data rule)
   /** the night's summary (battle.ts nightSummary): the "Last night" card, the mail, the picture and the homepage block read this.
@@ -259,7 +293,7 @@ export function battleHub(c: BattleHubCtx) {
   /** season ranks after night n among the cities in the battles (the season score of the board; unscored cities after, by id) */
   const rankMemo = new Map<number, { at: number; m: Map<string, number> }>();
   function ranksAt(n: number, x: Ctx): Map<string, number> {
-    const hit = rankMemo.get(n); if (hit && now() - hit.at < 60_000) return hit.m;
+    const hit = rankMemo.get(n); if (hit && fresh(hit.at, 60_000)) return hit.m;
     const st = S.ranks(n); if (st) { if (rankMemo.size > 8) rankMemo.clear(); rankMemo.set(n, { at: now(), m: st }); return st; }   // stored after the night (prevRank)
     const se = season(n, launch()), fr = S.fair(), on = warSet(Infinity, x);
     const sc = scoreOf(S.shots(se.from, n), heads, (nn, id) => fr.get(nn + "|" + id) ?? 1);
@@ -368,11 +402,19 @@ export function battleHub(c: BattleHubCtx) {
   const weekCardUrl = (n: number, handle?: string | null) => `${c.hub.replace(/\/$/, "")}/v1/world/battle/card/week/${dayKey(n)}${handle ? "/" + handle : ""}.png`;
 
   // ---------------------------------------------------------------- the public state for the Battle view
+  const launchOf = (n: number, all: Shot[], T: number[], s: Shot) => T[all.findIndex(o => o.k === s.k)] ?? battleAt(n);
+  /** the clock of the night that runs or ran last, and of the next one (the page rolls over by itself): epoch ms, never a zone */
+  const clockOut = (n: number) => { const one = (k: number) => ({ t0: battleAt(k), waves: wavesAt(k), dawn: dawnAt(k), whole: wholeAt(k) }); return { build: wholeAt(n), ...one(n), next: { build: wholeAt(n), lock: lockAt(n + 1), ...one(n + 1) }, prev: { build: wholeAt(n - 1), ...one(n - 1) } }; };
   function state() {
-    if (cache && now() - cache.at < 60_000) return cache.v;
-    const x = ctxFor(), at = now(), n = lastNight(at), on = warSet(Infinity, x), opts = new Map(S.opts().map(r => [r.p, r] as [string, any])), today = bdOf(at);
+    if (cache && fresh(cache.at, 60_000)) return cache.v;
+    const x = ctxFor(), at = now(), n = lastNight(at), pn = pubNight(at), wave = at >= wholeAt(CLOCK_NIGHT - 1), live = n >= CLOCK_NIGHT && at < wholeAt(n), on = warSet(Infinity, x), opts = new Map(S.opts().map(r => [r.p, r] as [string, any])), today = bdOf(at);
     const open = new Map<string, [number, number, number, number, string][]>();
-    for (const s of S.shots(n - 4, n)) {
+    // tonight so far: only the shots that have flown (launchTimes); the rest are in no answer. By 08:00 PT all of it is public
+    const all = S0.shots(n), T = launchTimes(n, all), flown = live ? all.filter((_, i) => T[i]! <= at) : all, whole = S0.hasNight(n) && flown.length === all.length;
+    // the damage the map shows: tonight's, down to nothing between 06:00 and 08:00 PT (the damage maths of the next night keep their own rule)
+    const up = standing01(n, at);
+    if (wave) { if (live && up > 0) for (const s of flown) { if (s.f <= 0 || s.lot < 0 || !on.has(s.d)) continue; const h = "@" + (x.byId.get(s.d)?.handle || ""); if (!open.has(h)) open.set(h, []); open.get(h)!.push([s.lot, Math.round(dmgAt(s, at) * up * 1e4) / 1e4, s.f, launchOf(n, all, T, s), x.handle(s.a)]); } }
+    else for (const s of S.shots(n - 4, n)) {
       if (s.f <= 0 || s.lot < 0 || !on.has(s.d)) continue;   // opting out rebuilds instantly
       const r = remaining(dmgAt(s, at), s.t, at, x.pts(s.d)); if (r <= 0.0005) continue;
       const h = "@" + (x.byId.get(s.d)?.handle || ""); if (!open.has(h)) open.set(h, []);
@@ -382,37 +424,53 @@ export function battleHub(c: BattleHubCtx) {
     for (const m of x.ms) {
       if (!on.has(m.id)) continue;
       const f = fighterOf(x, m, today, !!opts.get(m.id)?.waive); if (!f) continue;
-      const h = "@" + m.handle, last = S.shots(n).filter(s => s.d === m.id && s.f > 0), taken = last.reduce((t, s) => t + dmgAt(s, at), 0), left = last.reduce((t, s) => t + remaining(dmgAt(s, at), s.t, at, x.pts(m.id)), 0);
+      const h = "@" + m.handle, last = flown.filter(s => s.d === m.id && s.f > 0), taken = last.reduce((t, s) => t + dmgAt(s, at), 0), left = wave ? taken * (live ? up : 0) : last.reduce((t, s) => t + remaining(dmgAt(s, at), s.t, at, x.pts(m.id)), 0);
       // nx: the arsenal that fires at `next` while it is not today's (from the lock at 19:45 PT to the battle at 20:00 PT the
       // work day has turned), for the map's Armory yard
       const fy = today !== n ? fighterOf(x, m, n, !!opts.get(m.id)?.waive) : null;
       members[h] = { sh: f.sh, beg: f.beg ? 1 : 0, ammo: f.ars.ammo, usd: f.ars.usd, n: f.ars.n, ...(fy ? { nx: fy.ars.n } : {}), tech: f.ars.tech, guide: f.ars.guide, cep: f.ars.cepX, reach: f.ars.reach, best: f.ars.best, shots: f.ars.shots.length, hits: open.get(h) || [], reb: taken > 0 ? Math.round(100 * (1 - left / taken)) : 100, tgt: targetable(f) ? 1 : 0 };
     }
-    const hid = A.hiddenIds([...S.shots(n), ...S.shots(n - 1)].map(s => s.x?.bid).filter((v): v is number => v != null));
+    const hid = A.hiddenIds([...flown, ...S.shots(n - 1)].map(s => s.x?.bid).filter((v): v is number => v != null));
     const xOut = (s: any) => s.x && s.x.bid != null && hid.has(s.x.bid) ? { ...s.x, word: (bombOf(s.x.bk)?.name || "").toUpperCase(), hid: 1 } : s.x || null;   // a hidden word shows as the bomb's name (armory-design B8)
-    const row = (s: any) => [x.handle(s.a), x.handle(s.d), s.w, s.f, s.t, s.lot, s.blocked, s.aim, xOut(s)], shots = S.shots(n).map(row), prevShots = S.shots(n - 1).filter(s => s.night === n - 1).map(row);
-    const se = season(n, launch()), fr = S.fair(), sc = scoreOf(S.shots(se.from, n), heads, (nn, id) => fr.get(nn + "|" + id) ?? 1), night = S.shots(n);
+    // a row's time is its launch time, wave by wave
+    const rows = (k: number, sh: Shot[], full: Shot[]) => { const L = launchTimes(k, full); return sh.map(s => [x.handle(s.a), x.handle(s.d), s.w, s.f, launchOf(k, full, L, s), s.lot, s.blocked, s.aim, xOut(s)]); };
+    const prev = S.shots(n - 1), shots = rows(n, flown, all), prevShots = rows(n - 1, prev, prev);
+    const se = season(n, launch()), fr = S.fair(), sc = scoreOf(S.shots(se.from, n), heads, (nn, id) => fr.get(nn + "|" + id) ?? 1), night = flown;
     // the rules, as numbers, for the page's "How damage works" sheet (one source: battle.ts WAR)
     const rules = { usd: WAR.usd, w: WAR.w, weapons: WAR.weapons, classes: WAR.classes.map(k => ({ k: k.k, name: k.name, kpa: k.kpa, sqm: k.sqm, load: k.load, z: Math.round(scaledDistance(k.kpa) * 100) / 100 })), fire: WAR.fire, guide: WAR.guide, soft: WAR.soft,
       light: WAR.light, floor: WAR.floor, dome: WAR.dome, half: WAR.half, footprint: WAR.footprint, floorM: WAR.floorM, relDays: WAR.relDays, reach: WAR.reach, reachMax: WAR.reachMax, autoRepair: WAR.autoRepair, repairPerPt: WAR.repairPerPt };
     const board = [...sc.entries()].filter(([id]) => on.has(id)).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, 10).map(([id, v]) => [x.handle(id), v]);
     // the renderer fires the night resolved before each local noon from 12:00 to 24:00 and repairs it the next morning, so it also needs the night before (citybattle.ts)
     const fall = (ss: Shot[]) => { const f = fallenOf(ss); return f ? x.handle(f) : null; };   // the city that falls at the end of each night's replay (Mike 11-14)
-    const sum = summaryOf(n, x);   // the "Last night" card's numbers: the same function as the mail, the picture and the homepage
+    const sum = live ? flown.length ? nightSummary(flown, { night: dayKey(n), cities: (S0.night(n)?.fighters || []).length }) : null : summaryOf(n, x);   // the "Last night" card's numbers: the same function as the mail, the picture and the homepage
     // the orders of the night, shown only in the replay and the shot list (LOOP.md c.2): "@h" -> "atk" | "tur" (+ "*" when a tower was guarded)
     const ordersOf = (k: number) => { const out: Record<string, string> = {}; for (const f of S.night(k)?.fighters || []) if (f.o || f.pl != null) out[x.handle(f.id)] = (f.o || "bal") + (f.pl != null ? "*" : ""); return out; };
-    const final = season(n + 1, launch()).n > se.n, left = se.from + WAR.seasonDays - 1 - n;
-    const v = { at: new Date(at).toISOString(), night: dayKey(n), t0: battleAt(n), next: battleAt(n + 1), lock: lockAt(n + 1), fallen: fall(night), orders: ordersOf(n), prev: { night: dayKey(n - 1), t0: battleAt(n - 1), shots: prevShots, fallen: fall(S.shots(n - 1)), orders: ordersOf(n - 1) },
-      season: { n: se.n, week: se.week, left: Math.max(0, left), final: final ? 1 : 0, podium: board.slice(0, 3) }, members, shots, board, rules, usd: sum ? sum.usd : 0, held: sum ? sum.held : 0, fires: night.filter(s => s.x?.sp).length, raiders: (S.night(n)?.raiders || []).map((id: string) => x.handle(id)), cities: sum ? sum.cities : Object.keys(members).length, people: peopleOf(x) };
+    const final = pn === n && season(n + 1, launch()).n > se.n, left = se.from + WAR.seasonDays - 1 - n;
+    const v = { at: new Date(at).toISOString(), night: dayKey(n), t0: battleAt(n), next: battleAt(n + 1), lock: lockAt(n + 1), fallen: whole ? fall(night) : null, orders: ordersOf(n), live: live ? 1 : 0, all: whole ? 1 : 0, clock: clockOut(n), prev: { night: dayKey(n - 1), t0: battleAt(n - 1), shots: prevShots, fallen: fall(S.shots(n - 1)), orders: ordersOf(n - 1) },
+      season: { n: se.n, week: se.week, left: Math.max(0, left), final: final ? 1 : 0, podium: board.slice(0, 3) }, members, shots, board, rules, usd: sum ? sum.usd : 0, held: sum ? sum.held : 0, fires: night.filter(s => s.x?.sp).length, raiders: (live ? [...new Set(flown.filter(s => s.a === RAIDERS).map(s => s.a))] : S.night(n)?.raiders || []).map((id: string) => x.handle(id)), cities: sum ? sum.cities : Object.keys(members).length, people: peopleOf(x) };
     cache = { at, v }; return v;
   }
 
   /** The world map's day (cal-product-world-dynamic-v1, growthhub.withDyn): the latest night's pairs of cities that fought (hits
-   *  each side landed; shot times as 0..1 of the 40-minute window and a direction, no weapon, words or amounts), and the damage
+   *  each side landed so far; shot times in seconds after 20:00 PT and a direction, no weapon, words or amounts), and the damage
    *  still showing per lot. Public handles of listed members only: a pair with a side that is not on the map is dropped. */
   function worldDyn(): import("./growthhub").WorldDyn {
     const v: any = state(), listed = new Set(c.members().map(m => "@" + m.handle));
-    return worldDynOf(v.shots || [], v.members || {}, listed, Number(v.t0) || 0, v.night ? String(v.night) : null);
+    return worldDynOf(v.shots || [], v.members || {}, listed, Number(v.t0) || 0, v.night ? String(v.night) : null, v.clock?.whole);
+  }
+
+  /** the battle half of the time-lapse (growthhub.film): the last night whose whole result is public, from the same public rows */
+  function filmNight(): import("./growthhub").FilmNight | null {
+    const v: any = state(), p: any = v.live ? v.prev : v, C = v.live ? v.clock.prev : v.clock, rows: any[] = p.shots || [];
+    const w = worldDynOf(rows, {}, new Set(c.members().map(m => "@" + m.handle)), p.t0, p.night, C.whole), dmg: Record<string, [number, number, number][]> = {};
+    for (const r of rows) {
+      const f = Math.round(Math.min(1, Number(r[3]) || 0) * 100) / 100, lot = Number(r[5]); if (!(f > 0) || !(lot >= 0) || String(r[1])[0] !== "@") continue;
+      const L = dmg[r[1]] ||= [], o = L.find(x => x[0] === lot), sec = Math.max(0, Math.round((Number(r[4]) - p.t0) / 1000));
+      if (!o) L.push([lot, f, sec]); else { o[1] = Math.max(o[1], f); o[2] = Math.min(o[2], sec); }
+    }
+    const on = new Set(c.members().map(m => "@" + m.handle)), n = new Map<number, number>();   // every launch between two cities on the map, by second (battles caps its list)
+    for (const r of rows) if (on.has(r[0]) && on.has(r[1]) && r[0] !== r[1]) { const s = Math.max(0, Math.round((Number(r[4]) - p.t0) / 1000)); n.set(s, (n.get(s) || 0) + 1); }
+    return { night: { n: p.night, at: p.t0, dawn: C.dawn, whole: C.whole }, battles: w.battles, dmg, n: [...n].sort((a, b) => a[0] - b[0]) };
   }
 
   /** The homepage block "Last night's battle" (LOOP.md b.5, homebattle.ts): the newest resolved night with shots. Its night
@@ -420,9 +478,9 @@ export function battleHub(c: BattleHubCtx) {
    *  after that night, each with its rank before it (the same score over the nights before). null: no battle ever. */
   let homeC: { at: number; key: string; v: HomeBattle | null } | null = null;
   function home(): HomeBattle | null {
-    const at = now(), n = lastNight(at), key = n + "|" + S.hasNight(n);   // a night that just resolved shows at once
-    if (homeC && homeC.key === key && at - homeC.at < 60_000) return homeC.v;
-    const running = !S.hasNight(n) && at - battleAt(n) < 2 * 3600_000;
+    const at = now(), n = lastNight(at), key = n + "|" + S0.hasNight(n) + "|" + pubNight(at);   // a night that just resolved shows at once
+    if (homeC && homeC.key === key && fresh(homeC.at, 60_000)) return homeC.v;
+    const night = n >= CLOCK_NIGHT && at < wholeAt(n), running = night || !S.hasNight(n) && at - battleAt(n) < 2 * 3600_000;
     let N = -1; for (let k = n; k > n - 60 && N < 0; k--) if (S.hasNight(k) && S.shots(k).length) N = k;
     if (N < 0) { homeC = { at, key, v: null }; return null; }
     const x = ctxFor(), on = warSet(Infinity, x), shots = S.shots(N), st = N === n ? state() : null;
@@ -433,7 +491,7 @@ export function battleHub(c: BattleHubCtx) {
     const board = now1.slice(0, 5).map(([id, v], i) => ({ h: member(id)!, usd: v, rank: i + 1, prev: before.get(id) ?? null }));
     const final = season(N + 1, launch()).n > se.n, prevNight = running ? n - 1 : n;
     const v: HomeBattle = { night: dayKey(N), last: N === prevNight, ...facts, cities: st ? st.cities : (S.night(N)?.fighters || []).length, hits: st ? st.shots.filter((r: any) => r[3] > 0).length : facts.hits, usd: st ? st.usd : facts.usd,
-      board, season: se.n, week: se.week, podium: final ? board.slice(0, 3).map(r => ({ h: r.h, usd: r.usd })) : null, next: running ? battleAt(n) : battleAt(n + 1), running };
+      board, season: se.n, week: se.week, podium: final ? board.slice(0, 3).map(r => ({ h: r.h, usd: r.usd })) : null, next: night ? wholeAt(n) : running ? battleAt(n) : battleAt(n + 1), running };
     // the live strip: real finished nights with shots only (fewer than 3 ever: the page shows the Season 1 card)
     const nights: NonNullable<HomeBattle["nights"]> = []; let total = 0;
     for (let k = N; k > N - 400; k--) { if (!S.hasNight(k)) continue; const sh = S.shots(k); if (!sh.length) continue; total++;
@@ -467,20 +525,22 @@ export function battleHub(c: BattleHubCtx) {
   }
   /** the night the Tonight card is about: the next one, or the one running now (its time has passed, not resolved yet) */
   function turnNight(at = now()): { night: number; running: boolean } {
-    const n = lastNight(at); if (!S.hasNight(n) && at - battleAt(n) < 2 * 3600_000 && n >= SWITCH_NIGHT) return { night: n, running: true };
+    const n = lastNight(at); if (!S0.hasNight(n) && at - battleAt(n) < 2 * 3600_000 && n >= SWITCH_NIGHT) return { night: n, running: true };
     return { night: n + 1, running: false };
   }
+  /** the night a member's or a city's "last" values come from: the newest public night (while an old-clock night resolves: the one before) */
+  const shownNight = (at: number) => { const n = pubNight(at); return n < CLOCK_NIGHT && n === lastNight(at) && turnNight(at).running ? n - 1 : n; };
   /** the season score of every city after night n (the board's score; memo for a minute) */
   const scoreMemo = new Map<number, { at: number; m: Map<string, number> }>();
   function scoresAt(n: number, x: Ctx): Map<string, number> {
-    const hit = scoreMemo.get(n); if (hit && now() - hit.at < 60_000) return hit.m;
+    const hit = scoreMemo.get(n); if (hit && fresh(hit.at, 60_000)) return hit.m;
     const se = season(n, launch()), fr = S.fair(), m = n < se.from ? new Map<string, number>() : scoreOf(S.shots(se.from, n), heads, (nn, id) => fr.get(nn + "|" + id) ?? 1);
     if (scoreMemo.size > 8) scoreMemo.clear(); scoreMemo.set(n, { at: now(), m }); return m;
   }
   /** the stored nights of the last 120 (badges): night -> shots (memo until the next resolve or a minute) */
   let histMemo: { at: number; n: number; m: Map<number, Shot[]> } | null = null;
   function history(n: number): Map<number, Shot[]> {
-    if (histMemo && histMemo.n === n && now() - histMemo.at < 60_000) return histMemo.m;
+    if (histMemo && histMemo.n === n && fresh(histMemo.at, 60_000)) return histMemo.m;
     const m = new Map<number, Shot[]>(); for (const s2 of S.shots(n - 119, n)) { if (!m.has(s2.night)) m.set(s2.night, []); m.get(s2.night)!.push(s2); }
     histMemo = { at: now(), n, m }; return m;
   }
@@ -506,7 +566,7 @@ export function battleHub(c: BattleHubCtx) {
    *  Build and Fight are done by the server's own facts; Scout only by POST order-done. Paid through points.ts awardOrder. */
   function ordersOf(x: Ctx, m: GrowthMember, day: number, f?: Fighter | null) {
     const fi = f === undefined ? fighterOf(x, m, day, !!S.opt(m.id)?.waive) : f, P = c.points?.() || null;
-    const list = ordersFor({ day, prs14: prs14(x, m.id, day), canPlace: !!fi && !fi.beg && fi.sh > 0, battled: S.shots(day).length > 0 });
+    const list = ordersFor({ day, prs14: prs14(x, m.id, day), canPlace: !!fi && !fi.beg && fi.sh > 0, battled: S0.shots(day).length > 0 });
     const turn = S.turn(day + 1, m.id), pl = S.place(m.id), start = battleAt(day);
     const fact: Partial<Record<OrderKey, boolean>> = { "build:pr": (fi?.ars.pr || 0) > 0, "build:commit": (fi?.ars.c || 0) > 0,
       "fight:aim": S.aimsOf(day + 1, m.id).length > 0 || !!turn.strike, "fight:orders": turn.ordAt != null, "fight:place": pl.at != null && pl.at >= start };
@@ -522,9 +582,9 @@ export function battleHub(c: BattleHubCtx) {
    *  Season scores after the newest resolved night, cached per night for 5 min */
   let stCache: { n: number; at: number; sc: Map<string, number>; b: Map<string, any>; ids: Set<string> } | null = null;
   function standing(id: string): { rank: string; level: number; badges: { k: string; name: string; gold?: 1 }[] } | null {
-    const at = now(), tn = turnNight(at), lastN = tn.running ? lastNight(at) - 1 : lastNight(at);
+    const at = now(), lastN = shownNight(at);
     if (S.opt(id)?.out) return null;
-    if (!stCache || stCache.n !== lastN || at - stCache.at > 300_000) { const x = ctxFor(); stCache = { n: lastN, at, sc: scoresAt(lastN, x), b: new Map(), ids: new Set(x.ms.map(m => m.id)) }; }
+    if (!stCache || stCache.n !== lastN || !fresh(stCache.at, 300_000)) { const x = ctxFor(); stCache = { n: lastN, at, sc: scoresAt(lastN, x), b: new Map(), ids: new Set(x.ms.map(m => m.id)) }; }
     if (!stCache.ids.has(id)) return null;
     const lv = levelOf(stCache.sc.get(id) || 0);
     if (!stCache.b.has(id)) stCache.b.set(id, badgesOf(id, lastN, lastN));
@@ -534,7 +594,7 @@ export function battleHub(c: BattleHubCtx) {
     const x = ctxFor(), m = x.byId.get(id); if (!m) return null;
     const at = now(), opt = S.ensure(id), n = lastNight(at), tn = turnNight(at), work = tn.night - 1, f = fighterOf(x, m, work, !!opt.waive);
     const on = warSet(Infinity, x), turn = S.turn(tn.night, id), pl = S.place(id), ord: Order = turn.ord, canPlace = !!f && !f.beg && f.sh > 0;
-    const lastN = tn.running ? n - 1 : n, lastShots = S.shots(lastN), riv = rivalOf(id, lastShots), rivOk = riv && on.has(riv.id) ? riv : null;
+    const lastN = shownNight(at), lastShots = S.shots(lastN), riv = lastN === tn.night - 1 || tn.running ? rivalOf(id, lastShots) : null, rivOk = riv && on.has(riv.id) ? riv : null;
     const reach = f ? reachOf(f.ars, ord) : WAR.reach;
     const close = x.ms.filter(o => o.id !== id && on.has(o.id)).map(o => fighterOf(x, o, work, !!S.opt(o.id)?.waive)).filter((y): y is Fighter => !!y && targetable(y))
       .sort((a, b) => Math.abs(a.side - (f?.side || 2)) - Math.abs(b.side - (f?.side || 2)) || a.h.localeCompare(b.h));
@@ -543,7 +603,7 @@ export function battleHub(c: BattleHubCtx) {
     // the rows of step 2: the rival first, then the closest cities in reach, then any city already aimed at
     const rowIds = [...new Set([...(rivOk ? [rivOk.id] : []), ...close.slice(0, reach).map(y => y.id), ...S.aimsOf(tn.night, id)])];
     const rowOf = (rid: string) => { const y = close.find(c2 => c2.id === rid) || fighterOf(x, x.byId.get(rid)!, work, !!S.opt(rid)?.waive); return y ? { h: "@" + y.h, sh: Math.round(y.sh * 100), dome: y.beg ? 1 : 0, n: aims.filter(a => a === "@" + y.h).length } : null; };
-    const nights = S.night(n) ? reportOf(x, m, n) : null, P = c.points?.() || null;
+    const repN = n < CLOCK_NIGHT ? n : lastN, nights = S.night(repN) ? reportOf(x, m, repN) : null, P = c.points?.() || null;
     // season: rank level by the season score after the newest night; place on the board
     const sc = scoresAt(lastN, x), lv = levelOf(sc.get(id) || 0), rk = rankOf(id, lastN, x);
     const fired = f ? firedOf(f.ars, ord).length : 0;
@@ -558,7 +618,7 @@ export function battleHub(c: BattleHubCtx) {
       rivals: rowIds.map(rowOf).filter(Boolean), rival: rivOk ? { h: x.handle(rivOk.id), usd: rivOk.usd, canStrike: rivOk.canStrike } : null,
       work: { commits: f.ars.c, prs: f.ars.pr, releases: f.ars.rel, ci: f.ars.ci, missiles: f.ars.shots.length, fired, usd: f.ars.usd } } : null;
     // the "Last night" summary (LOOP.md c.6): result, dollars, rank move, rank up, new badges, points, seen
-    let last: any = nights ? { ...nights, ...lastBombs(x, id, n) } : null;
+    let last: any = nights ? { ...nights, ...lastBombs(x, id, repN) } : null;
     if (last && S.hasNight(lastN) && lastShots.length) {
       const o = nightOf(id, lastShots), prevLv = levelOf(scoresAt(lastN - 1, x).get(id) || 0), first = lastN === season(lastN, launch()).from;
       const nb = o.res === "QUIET" ? [] : (() => { const was = new Set(badgesOf(id, lastN - 1, lastN).map(b => b.k)); return badgesOf(id, lastN, lastN).filter(b => !was.has(b.k) && b.k !== "founding").map(b => b.name); })();
@@ -578,7 +638,7 @@ export function battleHub(c: BattleHubCtx) {
   }
   /** the Armory panel's state for one member (armory-design A7) */
   function armoryOf(x: Ctx, id: string) {
-    const w = armoryNow(now()), on = warSet(Infinity, x), pr = PR.ensure(id), n = lastNight(now());   // w.lock: 19:45 PT (lockAt)
+    const w = armoryNow(now()), on = warSet(Infinity, x), pr = PR.ensure(id), n = pubNight(now());   // w.lock: 19:45 PT (lockAt)
     const targets = x.ms.filter(o => o.id !== id && on.has(o.id)).map(o => "@" + o.handle).sort((a, b) => a.localeCompare(b, "en", { sensitivity: "base" }));
     return { opensAt: w.open, locksAt: w.lock, startAt: battleAt(w.night), state: w.state, now: now(), night: w.night, balance: A.balance(id), cap: ARMORY.perNight, wordMax: ARMORY.wordMax,
       kinds: ARMORY.types.map(t => ({ k: t.k, name: t.name, cost: t.cost, line: t.line })),
@@ -598,7 +658,7 @@ export function battleHub(c: BattleHubCtx) {
   }
   /** "Armory open" alerts and the reminder, on the growth tick (about every 15 minutes) */
   async function armoryAlerts() {
-    const x = ctxFor(), on = warSet(Infinity, x), at = now(), n = lastNight(at), mailOn = !!c.armoryEmailOn?.();
+    const x = ctxFor(), on = warSet(Infinity, x), at = now(), n = pubNight(at), mailOn = !!c.armoryEmailOn?.();
     if (!c.alertPost) return { sent: 0 };
     let sent = 0;
     for (const m of x.ms) {
@@ -650,11 +710,11 @@ var body={};body[b.dataset.k==='armory-open'?'armoryOpen':'armoryRemind']=on;fet
 
   // ---------------------------------------------------------------- the battle mail (LOOP.md part a; spec 11-24 section 2; sends only with CALDERA_BATTLE_EMAIL=1)
   const unsubUrl = (t: string) => `${c.hub.replace(/\/$/, "")}/u/battle?t=${t}`;
-  /** right after the battle: 10 minutes after it (20:10 PT). Nights before the switch ran at 10:00 UTC and mailed 18 hours later,
+  /** 08:10 PT, when the whole night is public (cal-day-night-v1 part 5). Nights before the clock: 20:10 PT, 10 minutes after the battle. Nights before the switch ran at 10:00 UTC and mailed 18 hours later,
    *  also 20:10 PT; on the switch evening that is the same moment as the 11-25 mail, and sendReports mails the newest night only. */
-  const mailAt = (n: number) => n < SWITCH_NIGHT ? battleAt(n) + 18 * 3600_000 + 10 * 60_000 : battleAt(n) + 10 * 60_000;
-  /** the feed summary: 30 minutes after the battle (20:30 PT); before the switch 18.5 hours after the 10:00 UTC battle */
-  const summaryAt = (n: number) => n < SWITCH_NIGHT ? battleAt(n) + 18.5 * 3600_000 : battleAt(n) + 30 * 60_000;
+  const mailAt = (n: number) => n < SWITCH_NIGHT ? battleAt(n) + 18 * 3600_000 + 10 * 60_000 : openAt(n) + 10 * 60_000;
+  /** the feed summary: 08:30 PT; nights before the clock 30 minutes after the battle (20:30 PT); before the switch 18.5 hours after the 10:00 UTC battle */
+  const summaryAt = (n: number) => n < SWITCH_NIGHT ? battleAt(n) + 18.5 * 3600_000 : openAt(n) + 30 * 60_000;
   /** night n's battle ran on a Sunday, Pacific (WEEKLY.md 6.4): the day of the battle, not of the clock of the send */
   const sundayOf = sundayNight;
   function compose(x: Ctx, m: GrowthMember, night: number, weekly: boolean, o: { first?: boolean; why?: "quiet" | "chose" } = {}) {
@@ -689,7 +749,7 @@ var body={};body[b.dataset.k==='armory-open'?'armoryOpen':'armoryRemind']=on;fet
    *  (operator). The shared mail guard and caps apply (c.send). */
   const QUIET_STOP = 4;
   async function sendReports(o: { dry?: boolean; only?: string; force?: boolean } = {}) {
-    const n = lastNight(now()), x = ctxFor(), day = dayKey(n), sunday = sundayOf(n), out: any[] = [];
+    const n = pubNight(now()), x = ctxFor(), day = dayKey(n), sunday = sundayOf(n), out: any[] = [];
     if (!S.hasNight(n)) return { sent: 0, out: [{ skip: "no battle yet tonight" }] };
     const on = warSet(Infinity, x), shotsN = S.shots(n);
     for (const m of x.ms) {
@@ -733,7 +793,7 @@ var body={};body[b.dataset.k==='armory-open'?'armoryOpen':'armoryRemind']=on;fet
 
   /** the daily feed post, once per battle day (sysposts key battle:<night>); dry: the text only */
   function postSummary(o: { dry?: boolean; night?: number } = {}) {
-    const n = o.night ?? lastNight(now()), x = ctxFor(); if (!S.hasNight(n)) return { skip: "no battle yet" };
+    const n = o.night ?? pubNight(now()), x = ctxFor(); if (!S.hasNight(n)) return { skip: "no battle yet" };
     const text = battleSummary(S.shots(n), { night: dayKey(n), handle: x.handle, hub: c.hub }); if (!text) return { skip: "no missiles today", night: dayKey(n) };
     if (o.dry || !c.systemPost) return { dry: true, night: dayKey(n), text };
     return { night: dayKey(n), ...c.systemPost("battle:" + dayKey(n), text, [c.hub.replace(/\/$/, "") + "/world?view=battle&replay=1"]) };
@@ -875,7 +935,11 @@ var body={};body[b.dataset.k==='armory-open'?'armoryOpen':'armoryRemind']=on;fet
     }
   async function route(req: http.IncomingMessage, res: http.ServerResponse, p: string, url: URL): Promise<boolean> {
     if (p.startsWith("/email/")) return BT.route(req, res, p, url) || G.route(req, res, p, url);
-    if (req.method === "GET" && p === "/v1/world/battle") { res.setHeader("cache-control", "public, max-age=60"); c.json(res, 200, state()); return true; }
+    if (req.method === "GET" && p === "/v1/world/clock") {   // the hub's time and the city's clock: the page never trusts the device
+      const at = now(); res.setHeader("cache-control", "no-store"); c.json(res, 200, { now: at, edge: nextEdge(at), ...clockOut(lastNight(at)) }); return true;
+    }
+    if (req.method === "GET" && p === "/v1/world/battle") { const v = state(), at = now(), s = Math.max(0, Math.min(60, Math.floor((nextEdge(at) - at) / 1000)));
+      res.setHeader("cache-control", s ? `public, max-age=${s}` : "no-store"); c.json(res, 200, { ...v, now: at }); return true; }
     if (p === "/u/battle" && (req.method === "GET" || req.method === "POST")) {
       const t = (url.searchParams.get("t") || "").replace(/[^\w-]/g, "");
       res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
@@ -1007,7 +1071,8 @@ var body={};body[b.dataset.k==='armory-open'?'armoryOpen':'armoryRemind']=on;fet
   /** operator check: a night's stored shots run again through today's strike math (same geometry, shields and order). save:
    *  store them as the night (the same missiles, attackers, targets and times; the night's meta keeps its fighters and gets
    *  restruck = when). Nothing is sent: the report email and the feed post only go from the tick, once per night. */
-  function restrikeNight(night: number, o: { save?: boolean } = {}) {
+  function restrikeNight(night: number, o: { save?: boolean } = {}) { try { return raw(() => restrikeRaw(night, o)); } finally { rankMemo.clear(); scoreMemo.clear(); histMemo = null; } }
+  function restrikeRaw(night: number, o: { save?: boolean } = {}) {
     const x = ctxFor(), old = S.shots(night), now2 = restrike(old);
     if (o.save && old.length) { S.saveNight(night, { ...(S.night(night) || { night: dayKey(night), at: battleAt(night) }), restruck: now() }, now2.map(({ night: _n, ...s }: any) => s), now()); cache = null; dropCards(night); S.dropRanks(night); rankMemo.clear(); scoreMemo.clear(); }
     return { night: dayKey(night), n: old.length, old: old.reduce((t, s) => t + usdOf(s), 0), new: now2.reduce((t, s) => t + usdOf(s), 0),
@@ -1032,6 +1097,9 @@ var body={};body[b.dataset.k==='armory-open'?'armoryOpen':'armoryRemind']=on;fet
    *  real work earned (the re-judged, capped count over the old count). The season score weights that night's damage by it;
    *  shots and replays stay as they were. apply = write the shares. Counts and shares only. */
   function fairRecount(from: number, apply: boolean): { night: number; id: string; x: number }[] {
+    return raw(() => fairRaw(from, apply));
+  }
+  function fairRaw(from: number, apply: boolean): { night: number; id: string; x: number }[] {
     if (!c.growth.store) return [];
     const events = c.growth.store.events((from - 32) * DAY), ai = c.growth.store.ai(), reverted = new Set<string>(), evBy = new Map<string, GEvent[]>();
     for (const e of events) { if (e.x?.rv) reverted.add(e.x.rv.slice(0, 7)); if (!evBy.has(e.p)) evBy.set(e.p, []); evBy.get(e.p)!.push(e); }
@@ -1055,7 +1123,7 @@ var body={};body[b.dataset.k==='armory-open'?'armoryOpen':'armoryRemind']=on;fet
   const seasonStart = () => { const f = season(lastNight(now()) + 1, launch()).from; return f === SWITCH_NIGHT ? (SWITCH_NIGHT - 1) * DAY : f > SWITCH_NIGHT ? lockAt(f - 1) : battleAt(f - 1); };   // work of night f starts at the lock of night f-1 (bdOf)
   /** public agent battle pages for the sitemap: every agent with a night on record, its newest night (page /a/<handle>/<day>) */
   const agentPages = () => ctxFor().ms.map(m => { const n = AGB.nights(m.id).find(x => S.hasNight(x)); return n == null ? null : { id: m.id, handle: m.handle, day: dayKey(n), team: D.isTeam(m.id) }; }).filter(Boolean) as { id: string; handle: string; day: string; team: boolean }[];
-  return { agentPages, seasonStart, standing, orderCheck, route, tick, resolve, restrikeNight, fairRecount, state, worldDyn, home, me, postSummary, sendReports, mailTest, summaryOf, newest, cardFor, og, store: S, armory: A, prefs: PR, armoryAlerts, gift: G, settingsHtml, landGone, landBombsBack, leave, track: BT, agentBattles: { store: AGB, recent: agentRecent, on: (id: string) => agentBattlesOn(AGB, id), counts: () => AGB.counts(turnNight().night),
+  return { agentPages, seasonStart, standing, orderCheck, route, tick, release, resolve, restrikeNight, fairRecount, state, worldDyn, filmNight, home, me, postSummary, sendReports, mailTest, summaryOf, newest, cardFor, og, store: S, raw: S0, armory: A, prefs: PR, armoryAlerts, gift: G, settingsHtml, landGone, landBombsBack, leave, track: BT, agentBattles: { store: AGB, recent: agentRecent, on: (id: string) => agentBattlesOn(AGB, id), counts: () => AGB.counts(turnNight().night),
     /** the switch on /settings/agents (cal-product-agent-switch-place-v1): null when agent battles are not open for this member */
     view: (id: string) => c.agent && agentBattlesOn(AGB, id) ? { on: AGB.assigned(id), names: c.agent.names(id), howto: agentHowTo(c.hub), ...doorView(id) } : null },
     /** admin battle-ai-stats <practice id | YYYY-MM-DD>: the moves with their source event kind; counts only, members as #1, #2 */
@@ -1077,16 +1145,17 @@ var body={};body[b.dataset.k==='armory-open'?'armoryOpen':'armoryRemind']=on;fet
 
 /** The world map's day from the Battle view's public state (cal-product-world-dynamic-v1): rows [@a, @d, weapon, f, t, lot,
  *  blocked, ...] become one row per pair of listed cities (a = the side that fired first; ha/hd = hits each side landed; shots
- *  as [0..1 of the 40-minute window, 1 = a fired, -1 = d fired], at most 24, no weapons or words); open hits become the damage
+ *  as [seconds after 20:00 PT, 1 = a fired, -1 = d fired], flown shots only, at most 24, no weapons or words); open hits become the damage
  *  still showing per lot (0..1). Raiders, frontier lands and anyone not on the map are left out. */
-export function worldDynOf(shots: any[], members: Record<string, any>, listed: Set<string>, t0: number, night: string | null): import("./growthhub").WorldDyn {
-  const span = 40 * 60_000, pairs = new Map<string, { a: string; d: string; ha: number; hd: number; shots: [number, 1 | -1][]; t: number }>();
+export function worldDynOf(shots: any[], members: Record<string, any>, listed: Set<string>, t0: number, night: string | null, whole = 0): import("./growthhub").WorldDyn {
+  const pairs = new Map<string, { a: string; d: string; ha: number; hd: number; shots: [number, 1 | -1][]; t: number }>();
   for (const r of shots) {
     const a = String(r[0]), d = String(r[1]); if (a === d || !listed.has(a) || !listed.has(d)) continue;
     const k = a < d ? a + "|" + d : d + "|" + a; let p = pairs.get(k);
     if (!p) { p = { a, d, ha: 0, hd: 0, shots: [], t: Number(r[4]) || 0 }; pairs.set(k, p); }
     const fwd = a === p.a; if (Number(r[3]) > 0 && !r[6]) { if (fwd) p.ha++; else p.hd++; }
-    p.shots.push([Math.round(Math.max(0, Math.min(1, ((Number(r[4]) || t0) - t0) / span)) * 1000) / 1000, fwd ? 1 : -1]);
+    const sec = Math.max(0, Math.round(((Number(r[4]) || t0) - t0) / 1000)), same = p.shots.filter(x => x[0] >= sec && x[0] < sec + 600).length;
+    p.shots.push([sec + same * 2, fwd ? 1 : -1]);   // a wave leaves one after the other, 2 s apart
   }
   const battles = [...pairs.values()].sort((x, y) => (y.ha + y.hd) - (x.ha + x.hd) || x.t - y.t).slice(0, 60).map(p => {
     p.shots.sort((x, y) => x[0] - y[0]); const st = p.shots.length > 24 ? p.shots.filter((_, i) => i % Math.ceil(p.shots.length / 24) === 0) : p.shots;
@@ -1098,5 +1167,5 @@ export function worldDynOf(shots: any[], members: Record<string, any>, listed: S
     for (const x of (m?.hits || []) as any[]) { const lot = Number(x[0]), r = Math.round(Math.min(1, Number(x[1]) || 0) * 100) / 100; if (Number.isInteger(lot) && lot >= 0 && r > 0) by.set(lot, Math.max(by.get(lot) || 0, r)); }
     if (by.size) dmg[h] = [...by.entries()].sort((a, b) => a[0] - b[0]).slice(0, 30);
   }
-  return { night: night ? { n: night, at: t0 } : null, battles, dmg, b: battles.length };
+  return { night: night ? { n: night, at: t0, whole: whole || t0 + 12 * 3600_000 } : null, battles, dmg, b: battles.length };
 }

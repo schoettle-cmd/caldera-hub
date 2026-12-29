@@ -133,7 +133,7 @@ test("deck words: none of the retired words in what people read; the morning ove
     "Your city is out of the battles", "No shots in or out. Rejoin and it fights by itself each night.", "Rejoin the battles", "Put your city in the fight. Your GitHub becomes a city, and today\\'s code becomes missiles. Damage shows only on this map.", "Add your city",
     "Your firepower", "from today\\'s code", "to spend on missiles", "blocked from each hit", "beginner shield, first 30 days", "auto, a fair rival", "Choose a target", "Aim up to ", "Aim a missile", "No rivals in reach yet. Your missiles find a fair match by themselves.",
     "Add a bomb with your word on it. Everyone sees the word in the replay.", "+ Add", "Your word", "Random rival", "Show my name.", "Up to ", " bombs a night. Credits have no cash value.", "Loaded for tonight", "Battle settings", "Battle report email", "Beginner shield", "Leave the battles", "Your city rebuilds at once. You can rejoin at any time.",
-    "No battle last night", "No city had missiles. Watch a demo to see how a battle looks.", "Watch a demo battle", "cities fought", "Your city", "Hits on you", "Your shield blocked", "You hit", "Rebuilt so far", "Reward", "Copy link", "Copied", "Show all ", "Cranes rebuild until <b>12:00</b>", "<b>Battle running</b>", "missile", " loaded", "Starts in <b>"])
+    "No battle last night", "No city had missiles. Watch a demo to see how a battle looks.", "Watch a demo battle", "cities fought", "Your city", "Hits on you", "Your shield blocked", "You hit", "Rebuilt so far", "Reward", "Copy link", "Copied", "Show all ", "Cranes rebuild until <b>08:00 PT</b>", "<b>Battle running</b>", "missile", " loaded", "Starts in <b>"])
     assert.ok(nj.includes(norm(t)), "copy: " + t);
   assert.ok(/try \{\s*var tv = localStorage\.getItem\(TKEY\)/.test(nj) && /if \(save\)\s*try \{\s*localStorage\.setItem\(TKEY, k\)/.test(nj) && nj.includes("'caldera.world.tab'"), "the tab choice is saved per viewer, inside try/catch");
   for (const l of ["damage", "attacks", "shields"]) assert.ok(nj.includes(`data-bl='${l}'`), "the Layers popover keeps the " + l + " toggle");
@@ -402,7 +402,7 @@ test("cal-growth-share-ref-fix-v1: both battle Copy link buttons add the member'
   const js = M.BATTLE_CLIENT_JS;
   const expr = [...js.matchAll(/location\.origin \+ (["'])\/world\?view=battle&replay=1\1([^;]*?), l[bl] = /g)].map(m => `location.origin + "/world?view=battle&replay=1"${m[2]}`);
   assert.equal(expr.length, 2);
-  const run = (e, me) => new Function("location", "me", "data", "b", "return " + e)({ origin: "https://caldera.social" }, me, { night: "2026-12-16" }, { getAttribute: () => "3" });
+  const run = (e, me) => new Function("location", "me", "fin", "b", "return " + e)({ origin: "https://caldera.social" }, me, () => ({ night: "2026-12-16" }), { getAttribute: () => "3" });
   const me = { h: "@ana", ref: "ref=0123456789ab" }, W = "https://caldera.social/world?view=battle&replay=1";
   assert.deepEqual(expr.map(e => run(e, me)), [W + "&ref=0123456789ab", W + "&night=2026-12-16&shot=3&ref=0123456789ab"]);
   assert.deepEqual(expr.map(e => run(e, null)), [W, W + "&night=2026-12-16&shot=3"]);

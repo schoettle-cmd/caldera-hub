@@ -89,10 +89,11 @@ test("armory: the battle report email names custom bombs (ASCII), and the subjec
 });
 
 // ---------------------------------------------------------------- the live hub
+let shift = 0;   // the hub's clock against the real one
 async function hubWith(handles) {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), "caldera-armory-")); dirs.push(d);
   const sent = [];
-  const h = createHub({ dataDir: d, publicUrl: "https://hub.test", githubFetch: async () => new Response("[]", { status: 200 }), growthPoll: false, email: { send: async m => { sent.push(m); } } });
+  const h = createHub({ dataDir: d, publicUrl: "https://hub.test", githubFetch: async () => new Response("[]", { status: 200 }), growthPoll: false, now: () => Date.now() + shift, email: { send: async m => { sent.push(m); } } });
   const base = "http://127.0.0.1:" + await h.listen(0), ids = {};
   for (const handle of handles) {
     const rr = (name, commits) => ({ name, project: "Work", public: true, language: "TypeScript", commits, weeks: [1, 2, 3], week: 3, today: 0, pushed: new Date().toISOString(), url: `https://github.com/${handle}/${name}` });
@@ -162,6 +163,8 @@ test("live armory: buy all-or-nothing, the bombs fly with their words, refunds, 
     assert.ok(h.db.prepare("SELECT COUNT(*) n FROM battle_shots").get().n > before);
     assert.equal(h.db.prepare("SELECT COUNT(*) n FROM armory_bombs WHERE state='fired'").get().n, 2);
     const reward = w => h.db.prepare("SELECT COALESCE(SUM(delta),0) s FROM ledger WHERE who=? AND reason='battle reward'").get(ids[w].id).s;
+    assert.equal(reward("rae"), 0, "no pay before the result is public");
+    shift = B.wholeAt(night) + 1000 - Date.now(); BT.release(); shift = 0;   // 08:00 PT the next morning
     assert.equal(reward("rae"), 10); assert.equal(reward("sam"), 10);
     BT.resolve(night, { force: true }); assert.equal(reward("rae"), 10, "the reward is once per night, even if the night runs again");
 

@@ -132,11 +132,11 @@ export function giftEmail1(o: Gift1) {
     + `<p style="margin:0 0 6px"><img src="${esc(o.gif)}" alt="${esc(started ? "The battle has started." : `The battle starts ${w.long}.`)}" width="560" height="156" style="display:block;width:100%;max-width:560px;height:auto;border:0;border-radius:12px;background:#14121F;color:#fff;font:600 15px/1.4 ${F}"></p>`
     + (started ? `<p style="margin:0 0 18px"><b>The battle has started.</b></p>` : `<p style="margin:0 0 18px"><b>The battle starts ${esc(w.long)}</b>. The timer counts to that real start time.</p>`)
     + btn(o.battle, "Watch the battle")
-    + `<p style="margin:0 0 22px;color:#5F5C6B;font-size:13.5px">The damage is for show. Your city heals by noon the next day.</p>`
+    + `<p style="margin:0 0 22px;color:#5F5C6B;font-size:13.5px">The damage is for show. Your city heals by 08:00 PT the next day.</p>`
     + foot(footLine, o.unsubArmory, o.unsubAll, o.postal));
   const text = ascii([`Hey ${o.to},`, "", p1, "", ...o.bombs.flatMap(x => [`${x.name}: ${x.line}`, `Word: ${x.word.toUpperCase()}`, ""]),
     started ? timeLine : `${timeLine} The timer counts to that real start time.`, "", `Watch the battle: ${o.battle}`, "",
-    "The damage is for show. Your city heals by noon the next day.", "", footText(footLine, o.unsubArmory, o.unsubAll, o.postal)].join("\n"));
+    "The damage is for show. Your city heals by 08:00 PT the next day.", "", footText(footLine, o.unsubArmory, o.unsubAll, o.postal)].join("\n"));
   return { subject, pre, html, text };
 }
 
@@ -161,13 +161,13 @@ export function giftEmail2(o: Gift2) {
     + `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 18px;border-collapse:collapse;font:15px/1.5 ${F};color:#24222B">`
     + shown.map((x, i) => td(i ? "" : "Aimed at you", `${esc(cap(art(x.name)))} ${esc(x.name)} from ${esc(x.from || "someone")}, with the word <b style="font-family:${MONO}">${esc(x.word.toUpperCase())}</b>`)).join("")
     + (more > 0 ? td("", `and ${more} more`) : "")
-    + td("Repairs", "Your city heals by noon today") + `</table>`
+    + td("Repairs", "Your city healed by 08:00 PT today") + `</table>`
     + btn(o.post, "Read the summary")
     + `<p style="margin:0 0 22px;color:#5F5C6B;font-size:13.5px">You can watch every hit in the replay on the battle view.</p>`
     + foot(footLine, o.unsubArmory, o.unsubAll, o.postal)
     + `<img src="${esc(o.pixel)}" width="1" height="1" alt="" style="display:block;border:0">`);
   const text = ascii([`Hey ${o.to},`, "", `Last night's battle is over. Your city was in the summary: ${part}.`, "",
-    ...rowsTxt.map((r, i) => (i ? "" : "Aimed at you: ") + r), ...(more > 0 ? [`and ${more} more`] : []), "Repairs: Your city heals by noon today", "",
+    ...rowsTxt.map((r, i) => (i ? "" : "Aimed at you: ") + r), ...(more > 0 ? [`and ${more} more`] : []), "Repairs: Your city healed by 08:00 PT today", "",
     `Read the summary: ${o.post}`, "", "You can watch every hit in the replay on the battle view.", "", footText(footLine, o.unsubArmory, o.unsubAll, o.postal)].join("\n"));
   return { subject, pre, html, text };
 }

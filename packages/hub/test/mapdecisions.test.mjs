@@ -41,7 +41,7 @@ function fakePage(url) {
   G.window.CALDERA_GROWTH = { totals: {}, window: "day", from: "2026-11-20", to: "2026-11-20" }; G.window.CALDERA_BATTLE = {};
   G.window.CALDERA_GROWTH_API = { view: (v) => calls.push("view:" + v), cursor() {}, drops() {} };
   G.window.CALDERA_BATTLE_UI = { show: () => calls.push("show"), hide: () => calls.push("hide") };
-  G.document = { documentElement: { classList: { toggle: (c, on) => (on ? cls.add(c) : cls.delete(c)) } }, getElementById: () => null, querySelector: () => null,
+  G.document = { addEventListener() {}, documentElement: { classList: { toggle: (c, on) => (on ? cls.add(c) : cls.delete(c)) } }, getElementById: () => null, querySelector: () => null,
     querySelectorAll: (s) => (s === "[data-gview]" ? views : s === "[data-gmode]" ? modes : []) };
   G.localStorage = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } };
   G.fetch = () => Promise.resolve({ ok: true, json: () => ({ totals: {}, window: "week", from: "2026-11-14", to: "2026-11-20" }) });

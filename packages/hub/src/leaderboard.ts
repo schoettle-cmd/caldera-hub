@@ -20,7 +20,7 @@ import { fleetBadge, FLEET_CSS, FLEET_LB_CSS, FLEET_LB_KEY } from "./fleet";
 import crypto from "node:crypto";
 import type http from "node:http";
 import { DAY, dayOf, dayKey, TIER_NAMES, tierOf, type GEvent, type SimOut } from "./growth";
-import { arsenal, battleStore, usdOf, fmtUsd } from "./battle";
+import { arsenal, battleStore, usdOf, fmtUsd, pubNight } from "./battle";
 import type { GrowthMember } from "./growthhub";
 
 export type LbWindow = "day" | "week" | "month" | "all";
@@ -226,15 +226,15 @@ export function leaderboard(c: LbCtx) {
     for (const e of events) { if (!evBy.has(e.p)) evBy.set(e.p, []); evBy.get(e.p)!.push(e); }
     const war = new Set(S.opts().filter(o => o.war).map(o => o.p));
     let shots: (import("./battle").Shot & { night: number })[] | null = null;
-    const hitsOf = (id: string) => (from: number, to: number) => { if (!shots) shots = S.shots(0, 1e9); let n = 0; for (const s of shots) if (s.a === id && s.f > 0 && s.night >= from && s.night <= to) n++; return n; };
-    const dmgOf = (id: string) => (from: number, to: number) => { if (!shots) shots = S.shots(0, 1e9); let n = 0; for (const s of shots) if (s.a === id && s.night >= from && s.night <= to) n += usdOf(s); return n; };
+    const hitsOf = (id: string) => (from: number, to: number) => { if (!shots) shots = S.shots(0, pubNight(now())); let n = 0; for (const s of shots) if (s.a === id && s.f > 0 && s.night >= from && s.night <= to) n++; return n; };
+    const dmgOf = (id: string) => (from: number, to: number) => { if (!shots) shots = S.shots(0, pubNight(now())); let n = 0; for (const s of shots) if (s.a === id && s.night >= from && s.night <= to) n += usdOf(s); return n; };
     return ms.map(m => { const sim = sims.get(m.id);
       return { id: m.id, handle: m.handle, name: m.name, avatar: c.avatar(m.id), url: m.city ? `${hub}/@${m.handle}/city.html` : `${hub}/@${m.handle}/`, events: evBy.get(m.id) || [], ai: ai.get(m.id),
         streak: (d: number) => (sim?.snaps.get(d) || sim?.snaps.get(d - 1))?.streak ?? sim?.streak ?? 0, lots: sim?.lots || "", war: war.has(m.id), hits: hitsOf(m.id), dmg: dmgOf(m.id) }; });
   }
   /** rows for the window ending on Pacific day `pDay` (default: today) */
   function rankFor(win: LbWindow, pDay = pacificDay(now())): LbRow[] {
-    const key = `${win}:${pDay}`; if (cache && cache.key === key && now() - cache.at < 60_000) return cache.rows;
+    const key = `${win}:${pDay}:${pubNight(now())}`; if (cache && cache.key === key && now() - cache.at < 60_000) return cache.rows;
     const rows = rankRows(inputs(), win, pDay); cache = { key, at: now(), rows }; return rows;
   }
   const rankMembers = (win: LbWindow, at = now()) => rankFor(win, pacificDay(at));
