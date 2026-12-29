@@ -11,7 +11,10 @@
  *   ... ref-stats [days]          member links: first visits and sign-ups by source per LA day, and the viral factor (counts only)
  *   ... agent-open-stats [days]   open practice with no account: counts per source and Pacific day | agent-invite-stats   agent invites made / opened / joins / first moves and K, team left out | battle-ai-stats [practice id | YYYY-MM-DD = Pacific date of the 8 PM battle] moves from agent events, counts only | agent-team <handle> on|off (our own agent, never counted) | agent-invite-ban <handle> on|off
  *   ... agent-battles-allow <handle> | agent-battles-deny <handle> | agent-battles-stats   agent-run battles allowlist and counts
- *   ... gh-remove | gh-restore <login>  take a non-member's caldera.social/gh/<login> preview down (removal request) or back
+ *   ... gh-remove <login> | gh-restore <login> [--force]  a removal request that came by mail: the city, /gh page, badge, picture and stored data go at once | undo
+ *   ... frontier [stats]          lands by state, removals a day, requests waiting (counts only)
+ *   ... frontier pending | confirm <login> | hide <login> | restore <login> [--force]   removal requests; --force also undoes one the owner made or a person confirmed
+ *   ... campaign-stats [days]     visits, claim starts, claims and joins per campaign and content, people only (counts only)
  *   ... stuck-claim [--send] [backup.sqlite ...]  unconfirmed sign-ups: counts, or email each a claim link once
  *   ... abuse-stats [weeks]          per 7 days: engaged members raw and without single-sender bursts, bursts, cap refusals (counts only)
  *   ... tie-stats [days]           Caldera x Orpheus tie: tie_show / tie_click per day and place
@@ -44,18 +47,6 @@ import path from "node:path";
 import { createHub } from "./server.js";
 
 const argv = process.argv.slice(2), cmd = argv[0] || "";
-// removal requests for caldera.social/gh/<login> previews of people who are not members (no hub needed)
-if (cmd === "gh-remove" || cmd === "gh-restore") {
-  const login = String(argv[1] || "").toLowerCase().replace(/^@/, "");
-  if (!/^[a-z0-9-]{1,39}$/.test(login)) { console.log("usage: admin.js gh-remove|gh-restore <github-login>"); process.exit(1); }
-  const dir = path.join(process.env.CALDERA_DATA || "./data", "gh-preview"), f = path.join(dir, "removed.txt");
-  fs.mkdirSync(dir, { recursive: true });
-  const set = new Set((fs.existsSync(f) ? fs.readFileSync(f, "utf8") : "").split(/\r?\n/).map(x => x.trim().toLowerCase()).filter(Boolean));
-  if (cmd === "gh-remove") { set.add(login); for (const ext of [".json", ".png"]) fs.rmSync(path.join(dir, login + ext), { force: true }); } else set.delete(login);
-  fs.writeFileSync(f, [...set].sort().join("\n") + "\n");
-  console.log(JSON.stringify({ ok: true, [cmd === "gh-remove" ? "removed" : "restored"]: login, total: set.size }));
-  process.exit(0);
-}
 const out = (v: unknown) => console.log(JSON.stringify(v, null, 2));
 const usage = () => { console.log("usage: admin.js list | merges | aliases | hide|unhide|remove|block <handle> [reason] | merge <from-handle> <into-handle> [reason]"); process.exit(1); };
 const clean = (h: string) => h.toLowerCase().replace(/^@/, "");
@@ -91,6 +82,18 @@ try {
     if (argv[2] !== "on" && argv[2] !== "off") { out({ error: cmd + " <handle> on|off" }); process.exit(1); }
     out(a.agentDoor.set(cmd === "agent-team" ? "team" : "ban", argv[1], argv[2] === "on")); process.exit(0); }
   if (cmd === "agent-battles-stats") { out(a.agentBattles.stats()); process.exit(0); }
+  if (cmd === "campaign-stats") { out(a.campaignStats(Number(argv[1]) || 28)); process.exit(0); }   // the post tag (campaign.ts)
+  if (cmd === "gh-remove" || cmd === "gh-restore" || cmd === "frontier") {   // removals (optout.ts): one check, three lists
+    const F = a.frontier, sub = cmd === "gh-remove" ? "file" : cmd === "gh-restore" ? "restore" : argv[1] || "stats", login = clean(String((cmd === "frontier" ? argv[2] : argv[1]) || ""));
+    if (!F) { out({ error: "the frontier is off (CALDERA_FRONTIER=0)" }); process.exit(1); }
+    if (sub === "stats") { out(F.stats()); process.exit(0); }
+    if (sub === "pending") { out(F.store.pending().map((r: any) => ({ login: r.lc, asked: new Date(r.ts).toISOString(), note: r.note }))); process.exit(0); }
+    if (!/^[a-z0-9-]{1,39}$/.test(login) || !["file", "hide", "confirm", "restore"].includes(sub)) { out({ error: "usage: admin.js gh-remove|gh-restore <github-login> | frontier stats|pending|confirm|hide|restore <github-login> [--force]" }); process.exit(1); }
+    if (sub === "file") { a.optout.takeByFile(login, F.store.get(login)?.gh_id); F.takeOff(login, "asked by mail"); F.store.confirm(login, Date.now()); out({ ok: true, removed: login }); process.exit(0); }
+    if (sub === "hide") { F.takeOff(login, "operator"); out({ ok: true, hidden: login }); process.exit(0); }
+    if (sub === "confirm") { const ok = F.store.confirm(login, Date.now()); a.optout.forget(login); out({ ok, confirmed: login }); process.exit(ok ? 0 : 1); }
+    const r = await F.restore(login, argv.includes("--force") || cmd === "gh-restore"); out({ ...r, login }); process.exit(r.ok ? 0 : 1);
+  }
   if (cmd === "world-watch") { out(a.worldWatch(Number(argv[1]) || 14)); process.exit(0); }   // cal-day-night-v1: /world views, 20 s and 60 s watched, per PT day and version; counts only
   if (cmd === "ref-stats") { out(a.refStats(Number(argv[1]) || 7)); process.exit(0); }   // member link counter: visits and sign-ups by source per LA day, viral factor (counts only)
   if (cmd === "count-exclude") {   // keep accounts out of the member and sign-up counts (countexclude.ts); by creation time, so no handle is typed

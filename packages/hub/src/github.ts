@@ -43,6 +43,9 @@ export interface GhCtx {
   freshenMs?: number;
   /** sign-up gate for new GitHub accounts (an open-core hook) */
   accountOk?: (me: { created_at?: string; public_repos?: number; followers?: number }) => boolean;
+  /** the post tag rides with the sign-in's one-time state (campaign.ts) */ campaign?: { started: (req: http.IncomingMessage, state: string) => void; returned: (req: http.IncomingMessage, state: string) => void };
+  /** GitHub confirmed this login: its own city may be built again (optout.ts) */ provenLogin?: (login: string, ghId: number, back: string) => void;
+  /** "Take me off" with a GitHub sign-in: where to go on without making an account (frontier.ts), or null */ removalProof?: (login: string, ghId: number, back: string) => string | null;
   /** sign-up funnel counting (click, back from GitHub, created / signed in, failures) */
   track?: (req: http.IncomingMessage, step: "click" | "back" | "created" | "signin" | "fail" | "auth_replay", detail?: string, owner?: string) => void;
   /** a page verified its GitHub: a new member's first value */ firstValue?: (owner: string) => void;
@@ -167,7 +170,7 @@ export function github(ctx: GhCtx) {
   // ------------------------------------------------------------------ cookies + sessions
   const cookies = (req: http.IncomingMessage) => Object.fromEntries(String(req.headers.cookie || "").split(/;\s*/).filter(Boolean).map(c => { const i = c.indexOf("="); return [c.slice(0, i), decodeURIComponent(c.slice(i + 1))]; }));
   // where to land after signing in: a page on this hub only (a profile, city, note, the world, people or a group)
-  const safeBack = (v: unknown): string => { const s0 = String(v || ""); return s0.length < 200 && /^\/(world\?view=battle(?:#tonight)?|link\/orpheus|@[a-z0-9-]+\/[A-Za-z0-9._\/-]*|world|people|feed|feed\/p\/[0-9a-f]{12}|g\/[a-z0-9-]+|messages|messages\/@[a-z0-9-]+|messages\/groups(?:\/[a-z0-9-]+(?:\/[0-9a-f]{16})?)?|me\/building|settings|alerts|settings\/agents|agents|agents\/i\/[A-Za-z0-9_-]{11}|agents\/claim\/[A-Za-z0-9_-]{22})$/.test(s0) && !s0.includes("..") ? s0 : ""; };
+  const safeBack = (v: unknown): string => { const s0 = String(v || ""); return s0.length < 200 && /^\/(world\?view=battle(?:#tonight)?|link\/orpheus|@[a-z0-9-]+\/[A-Za-z0-9._\/-]*|world|people|feed|feed\/p\/[0-9a-f]{12}|g\/[a-z0-9-]+|messages|messages\/@[a-z0-9-]+|messages\/groups(?:\/[a-z0-9-]+(?:\/[0-9a-f]{16})?)?|me\/building|settings|alerts|settings\/agents|agents|agents\/i\/[A-Za-z0-9_-]{11}|agents\/claim\/[A-Za-z0-9_-]{22}|claim\/[A-Za-z0-9-]{1,39}(?:\/remove)?(?:\?go=1)?|gh\/[A-Za-z0-9-]{1,39}|add)$/.test(s0) && !s0.includes("..") ? s0 : ""; };
   const setCookie = (res: http.ServerResponse, name: string, val: string, maxAge: number) => {
     const prev = res.getHeader("set-cookie"); const list = Array.isArray(prev) ? prev : prev ? [String(prev)] : [];
     res.setHeader("set-cookie", [...list, `${name}=${encodeURIComponent(val)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure ? "; Secure" : ""}`]);
@@ -759,7 +762,7 @@ ${sug.length ? `<p style="margin:.8em 0 .3em">People you might know:</p>${sug.ma
       if (inv) setCookie(res, "cal_inv", inv, 30 * 86400);
       if (grp) setCookie(res, "cal_grp", grp, 30 * 86400);
       // a double-click or a second tab reuses the pending state, so whichever GitHub tab finishes still matches
-      const prevState = String(cookies(req).cal_oauth || ""), state = /^[0-9a-f]{32}$/.test(prevState) ? prevState : crypto.randomBytes(16).toString("hex"); setCookie(res, "cal_oauth", state, 600);
+      const prevState = String(cookies(req).cal_oauth || ""), state = /^[0-9a-f]{32}$/.test(prevState) ? prevState : crypto.randomBytes(16).toString("hex"); setCookie(res, "cal_oauth", state, 600); ctx.campaign?.started(req, state);
       setCookie(res, "cal_h", forH, forH ? 600 : 0);   // signing in for a particular page: only that page's owner gets in
       setCookie(res, "cal_back", back, back ? 600 : 0);   // came from someone's page (e.g. to send kudos): go back there after
       // the daily email is opt-in (consent must be a positive act): only a ticked box on the sign-up form (digest=1) subscribes
@@ -798,10 +801,11 @@ ${sug.length ? `<p style="margin:.8em 0 .3em">People you might know:</p>${sug.ma
       const retry = () => { ctx.track?.(req, "fail", "stale or reused sign-in (auto-retried)"); if (cookies(req).cal_retry) return false; setCookie(res, "cal_retry", "1", 120); settle(null); redirect(res, "/auth/github"); return true; };
       if ((!url.searchParams.get("state") || url.searchParams.get("state") !== cookies(req).cal_oauth) && retry()) return true;
       if (!url.searchParams.get("state") || url.searchParams.get("state") !== cookies(req).cal_oauth) { page(res, 400, "One more click", `<h1>That sign-in took a little too long</h1><p>For your safety, a GitHub sign-in has to finish within 10 minutes in the same browser. Start again and it takes a few seconds.</p><p><a rel="nofollow" class="btn" href="/auth/github">Continue with GitHub</a></p>`); return true; }
-      setCookie(res, "cal_oauth", "", 0);
+      setCookie(res, "cal_oauth", "", 0); ctx.campaign?.returned(req, url.searchParams.get("state")!);
       try {
         const tok = await exchange({ code: url.searchParams.get("code") || "", redirect_uri: pub + "/auth/github/callback" }, signin() || a);
         const me = await gh(tok.access, "/user") as any;
+        ctx.provenLogin?.(String(me.login), Number(me.id), safeBack(cookies(req).cal_back) || "");
         let acct = q("SELECT * FROM gh_accounts WHERE gh_id=?").get(me.id) as any;
         const wantH = String(cookies(req).cal_h || "").toLowerCase(); setCookie(res, "cal_h", "", 0);
         const backTo = safeBack(cookies(req).cal_back); if (backTo) setCookie(res, "cal_back", "", 0);
@@ -850,6 +854,8 @@ ${sug.length ? `<p style="margin:.8em 0 .3em">People you might know:</p>${sug.ma
           q("UPDATE gh_accounts SET token_sealed=?, login=?, reconnect=NULL WHERE gh_id=?").run(ctx.seal(JSON.stringify(tok)), me.login, me.id);   // signing in again reconnects
           ctx.track?.(req, "signin", "", acct.profile_id); startSession(res, me.id); ctx.social?.circle?.signedIn(acct.profile_id); await captureEmail(acct.profile_id, tok.access, me); done(backTo || "/me"); return true;
         }
+        // they came to take their city off: the sign-in is the proof, and no account is made
+        { const go = backTo ? ctx.removalProof?.(String(me.login), Number(me.id), backTo) : null; if (go) { setCookie(res, "cal_dig", "", 0); done(go); return true; } }
         // new account: only a brand-new, completely empty GitHub account is held back (bots); new developers are welcome
         // a brand-new, completely empty GitHub account (how bots look) still gets its page, just not listed in People or
         // the world until it has a public repo, a follower or a few days behind it (the refresh lists it then)

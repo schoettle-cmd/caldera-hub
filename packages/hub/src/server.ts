@@ -107,6 +107,8 @@ import { orpheusTie } from "./orpheustie";
 import { postWait } from "./postwait";
 import { FLEET_TOKENS, FLEET_LINK_CSS, fleetAgents, fleetProfile, fleetSettingsRow, FLEET_SETTINGS_CSS, FLEET_SETTINGS_JS, orphLevel } from "./fleet";
 import { refCounter, refParam } from "./refcount";
+import { optOuts } from "./optout";
+import { campaigns } from "./campaign";
 export { profileMeta } from "./seometa";
 
 const hashToken = (t: string) => crypto.createHash("sha256").update(t).digest("hex");
@@ -2112,6 +2114,10 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
   }
   const WORLD_FILES = worldAssets({ current: () => { worldRender(true, null); worldRender(false, null); } });
   const WORLD_WATCH = worldWatch({ q, ipOf });   // how long people watch /world: counts only (cal-day-night-v1)
+  const OPT = optOuts({ q, dataDir: opts.dataDir, now: opts.now, alarm: t => opts.onAlarm?.(t, false) });   // the one "may we show or fetch this login?" check (cal-product-public-cities-v1)
+  const CAMP = campaigns({ q, now: opts.now, vid: (r, d) => FUNNEL.vidOn(r, d), pageVid: (r, d) => FUNNEL.pageVidOn(r, d),
+    team: (r, owner) => { const id = owner || memberOf(r); if (!id) return false; if (q("SELECT 1 FROM count_excluded WHERE profile_id=?").get(id)) return true; const e = memberEmail(id); return !!e && isTestAddress(e); } });
+  (admin as any).optout = OPT; (admin as any).campaignStats = (days?: number) => CAMP.stats(days);   // admin.js frontier | campaign-stats
   const REFS = refCounter({ q, ipOf, idOf: h => byHandle(h)?.id || null, memberOf: req => memberOf(req) });   // member link counter (cal-growth-ref-counter-v1)
   // named crawlers and the quote-prefixed Tor agent: refused on /auth/* (scripts with generic agents are only kept out of
   // the counts by looksAutomated, so test clients and health checks still work)
@@ -2194,10 +2200,12 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
   const AS = agencySuper({ q, emailOf: (id) => { try { const a = q("SELECT email_sealed FROM email_accounts WHERE profile_id=?").get(id) as any; return a?.email_sealed ? unseal(a.email_sealed) : null; } catch { return null; } } });
   { const okFn = FLOWS.ok.bind(FLOWS); FLOWS.ok = (r, m, o, cr) => { okFn(r, m, o, cr); AS.attach(r, o, cr); }; }
   AS.start();
+  // the post tag (campaign.ts): every door's start, and every account made through a request
+  { const st = FLOWS.start.bind(FLOWS); FLOWS.start = (r, m, d) => { st(r, m, d); CAMP.note(r, "claim_start"); }; const okFn = FLOWS.ok.bind(FLOWS); FLOWS.ok = (r, m, o, cr) => { okFn(r, m, o, cr); if (cr) CAMP.note(r, "join", o); }; }
   q("CREATE TABLE IF NOT EXISTS email_clicks (owner TEXT, day TEXT, src TEXT, PRIMARY KEY (owner, day, src))").run();
   // the sign-in standard's shared event names, next to the GitHub funnel steps they mirror
   const AUTH_OF: Record<string, "auth_start" | "auth_ok" | "auth_fail"> = { click: "auth_start", signin: "auth_ok", created: "auth_ok", fail: "auth_fail" };   // click-ext (scripts, crawlers, other sites) is not a start
-  const GH = github({ battleSettings: id => { try { return BATTLE?.settingsHtml(id) || ""; } catch { return ""; } }, emailPrefs: id => { try { return NOTIF?.panel(id) || ""; } catch { return ""; } }, 
+  const GH = github({ campaign: CAMP, provenLogin: (login, id, back) => { if (!/^\/claim\/[^/]+\/remove/.test(back)) OPT.prove(login, id); }, removalProof: (login, id, back) => FR?.removalProof(login, id, back) || null, battleSettings: id => { try { return BATTLE?.settingsHtml(id) || ""; } catch { return ""; } }, emailPrefs: id => { try { return NOTIF?.panel(id) || ""; } catch { return ""; } }, 
     // Settings > Activity (LOOP e): the season in progress (battle.ts season(); 42 days back when the battles are off)
     activity: GROWTH ? (id => GROWTH.store.activity(id, BATTLE ? BATTLE.seasonStart() : Date.now() - WAR.seasonDays * DAY)) : undefined, firstValue: (o) => FLOWS.firstValue(o), listings: () => LISTINGS, track: (req, step, detail, owner) => { if (step === "auth_replay") return AUTHO.note(req, { skip: true }); FUNNEL.track(req, step, detail); AUTHO.step(req, step, detail, owner); if (step === "created") { REFS.signup(req, owner); JOIN?.signup(req); heroCreated(req); ghBtnCreated(req); }
     if (step === "click") { let u: URL | undefined; try { u = new URL(req.url || "/", "http://x"); } catch { /* none */ } FLOWS.start(req, "github", doorOf(req, u)); } else if (step === "fail") FLOWS.fail(req, "github"); else if (step === "signin" || step === "created") { FLOWS.ok(req, "github", owner, step === "created"); if (step === "created") FLOWS.firstValue(owner); }
@@ -3024,11 +3032,12 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
     }
     return ghMembers.map.get(login.toLowerCase()) || null;
   };
+  OPT.onForget(lc => { CH?.store.forget(lc); WORLD_FILES.dropData(); worldPng = null; });
   const GHP = ghPreview({ googleFirst: (u) => !!EMP?.googleFirst(u), dataDir: opts.dataDir, hub: () => hubUrl(), fetch: opts.githubFetch || fetch, token: () => GH.anyToken(), header: HEADER_MARK, tooMany, ipOf,
     saveArm: (req) => { const v = FUNNEL.vid(req); return v ? saveArm(v) : null; }, track: (req, step) => FUNNEL.track(req, step, SAVE_TEST),
     careerArm: (req) => { const v = FUNNEL.vid(req); return v ? careerArm(v) : null; }, trackCareer: (req, step) => { FUNNEL.track(req, step, CAREER_TEST); if (humanClick(req)) FUNNEL.track(req, step === "cg-b" ? "cg-b-h" : "cg-a-h", CAREER_TEST); },
     memberOf: memberOfLogin, memberCity: (h: string) => { const pr = byHandle(h); return pr && !modOf(pr.handle, pr.id) ? publicCityOf(h) : null; }, pause: opts.githubFetch ? 0 : 150,
-    hidden: (login: string) => { const l = FR?.store.get(login); return !!l && (l.state === "hidden" || l.state === "removed") || !!FR?.store.blocked(login); },
+    hidden: (login: string, ghId?: number) => OPT.out(login, ghId),
     challengeButton: (login: string, req: http.IncomingMessage) => { const id = memberOf(req); return CH && CH.canCreate(id) && !memberOfLogin(login) ? challengeButton(login, CH.leftToday(id!)) : ""; } });
 
   // ---------------------------------------------------------------- the Frontier (frontier.ts): unclaimed GitHub lands on the world's edge
@@ -3039,6 +3048,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
     ghAccount: r => { const a = GH.account(r); return a ? { gh_id: Number(a.gh_id), login: String(a.login || ""), profile_id: a.profile_id || null, handle: a.handle || (a.profile_id ? profile(a.profile_id)?.handle || null : null) } : null; },
     ghUser: login => GHP.user(login),
     ghRepos: async login => { const g = await GHP.get(login, null); return g.ok ? g.p.city.districts.flatMap((d: any) => d.repos || []) : null; },
+    opt: OPT, claimed: (r, id) => CAMP.note(r, "claim", id),
     sameOrigin: r => sameOrigin(r), readBody: r => readBody(r), json: (r, s2, b) => json(r, s2, b), tooMany, ipOf,
     alertPost: o => { try { alerts.post(o); } catch (e: any) { console.error("[frontier] alert", e?.message); } },
     landGone: login => { try { BATTLE?.landGone(login); } catch (e: any) { console.error("[frontier] refunds", e?.message); } },
@@ -3057,7 +3067,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
       const l = q("SELECT MAX(ts) t FROM gh_links WHERE profile_id=? AND lower(login)=?").get(pr.id, login.toLowerCase()) as any, a = q("SELECT MAX(created) t FROM gh_accounts WHERE profile_id=? AND lower(login)=?").get(pr.id, login.toLowerCase()) as any;
       return { id: pr.id, created: Math.max(0, ...[pr.created, l?.t, a?.t].map(x => Date.parse(x || "") || 0)) }; },
     fights: id => !BATTLE?.store.opts().some(o => o.p === id && o.out),
-    hidden: login => { const l = FR?.store.get(login); return !!l && (l.state === "hidden" || l.state === "removed") || !!FR?.store.blocked(login); },
+    hidden: login => OPT.out(login), takeOff: (login, stop) => { if (memberOfLogin(login)) return stop(); OPT.take(login, stop, FR?.store.get(login)?.gh_id); FR?.takeOff(login, "Do not challenge me"); },
     ghRepos: async login => { const g = await GHP.get(login, null); return g.ok ? g.p.city.districts.flatMap((d: any) => d.repos || []) : null; },
     sameOrigin: r => sameOrigin(r), readBody: r => readBody(r), json: (r, s2, b) => json(r, s2, b), tooMany, ipOf,
     visitor: r => FUNNEL.pageVid(r), signal: r => FUNNEL.vid(r),
@@ -3095,7 +3105,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
       // ids arrive percent-encoded ("cal%3A...") when a proxy passes the raw URI through; API routes match the decoded form
       const p = url.pathname.startsWith("/v1/") ? url.pathname.replace(/%3A/gi, ":") : url.pathname;
       if (req.method === "OPTIONS") return json(res, 204, {});
-      REFS.hit(req, url); FLOWS.ran(req, p); AUTHO.view(req, res, p);   // page views in memory, so a sign-in start with none before it is "direct" (cal-product-robot-tag-v1)
+      REFS.hit(req, url); CAMP.hit(req, url); FLOWS.ran(req, p); AUTHO.view(req, res, p);   // page views in memory, so a sign-in start with none before it is "direct" (cal-product-robot-tag-v1)
       if (WORLD_FILES.route(req, res, p)) return;   // /world's cached script, style and data files (cal-product-world-weight-v1)
       if (url.search.includes("asc=")) AS.capture(req, res, url);   // Agency Super click id, 30-day first-party cookie
       // email click-through per member (2026-10-29): our emails tag every link ?src=email-<kind>; a signed-in member who

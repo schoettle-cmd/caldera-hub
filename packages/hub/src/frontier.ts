@@ -16,6 +16,7 @@
  */
 import crypto from "node:crypto";
 import type http from "node:http";
+import { frontierHash, type OptOuts } from "./optout";
 import type { CityRepo } from "../../../../caldera/packages/plugin/src/city";
 import { CLAIM_CSS, CLAIM_JS, GH_ICON, FLAG_ICON, WADD_CSS, ADD_CSS, ADD_JS } from "./frontierpage";
 
@@ -30,7 +31,7 @@ export type LandState = "live" | "hidden" | "claimed" | "removed";
 export interface Land { lc: string; login: string; gh_id: number; name: string; repos: number; adder: string; ts: number; state: LandState; slot: number; claimed_by: string | null; claimed_ts: number | null; city: CityRepo[]; friend: boolean }
 const landOf = (r: any): Land => ({ lc: r.lc, login: r.login, gh_id: Number(r.gh_id), name: r.name || r.login, repos: r.repos || 0, adder: r.adder, ts: r.ts, state: r.state, slot: r.slot, claimed_by: r.claimed_by || null, claimed_ts: r.claimed_ts || null, friend: !!r.friend, city: (() => { try { return JSON.parse(r.city || "[]"); } catch { return []; } })() });
 export const SYSTEM_ADDER = "caldera";
-const sha = (s: string) => crypto.createHash("sha256").update("caldera-frontier:" + s).digest("hex");
+const sha = frontierHash;
 
 /** midnight Pacific at or before `at` (the daily add limit resets then) */
 export function pacificDayStart(at: number): number {
@@ -40,7 +41,7 @@ export function pacificDayStart(at: number): number {
 }
 
 // ---------------------------------------------------------------- the store
-export function frontierStore(q: Q) {
+export function frontierStore(q: Q, opt?: OptOuts) {
   q(`CREATE TABLE IF NOT EXISTS frontier_lands (lc TEXT PRIMARY KEY, login TEXT, gh_id INTEGER, name TEXT, repos INTEGER, adder TEXT, ts INTEGER,
       state TEXT, slot INTEGER, claimed_by TEXT, claimed_ts INTEGER, city TEXT)`).run();
   try { q("ALTER TABLE frontier_lands ADD COLUMN friend INTEGER DEFAULT 0").run(); } catch { /* already there */ }   // added as the adder's friend: a claim makes them friends
@@ -52,7 +53,8 @@ export function frontierStore(q: Q) {
   q(`CREATE TABLE IF NOT EXISTS ledger (who TEXT, delta INTEGER, reason TEXT, ref TEXT, ts TEXT)`).run();
   const S = {
     get: (login: string): Land | null => { const r = q("SELECT * FROM frontier_lands WHERE lc=?").get(login.toLowerCase()); return r ? landOf(r) : null; },
-    live: (): Land[] => (q("SELECT * FROM frontier_lands WHERE state='live' ORDER BY slot").all() as any[]).map(landOf),
+    /** on the map now: a login on any opt-out list is never here, whichever way it got on that list (optout.ts) */
+    live: (): Land[] => { const rows = q("SELECT * FROM frontier_lands WHERE state='live' ORDER BY slot").all() as any[]; const out = opt?.checker(); return (out ? rows.filter(r => !out(r.lc, Number(r.gh_id))) : rows).map(landOf); },
     claimed: (): Land[] => (q("SELECT * FROM frontier_lands WHERE state='claimed' ORDER BY slot").all() as any[]).map(landOf),
     byAdder: (p: string): Land[] => (q("SELECT * FROM frontier_lands WHERE adder=? AND state IN ('live','claimed') ORDER BY ts DESC").all(p) as any[]).map(landOf),
     addsSince: (p: string, since: number): number => (q("SELECT COUNT(*) n FROM frontier_lands WHERE adder=? AND ts>=?").get(p, since) as any).n,
@@ -71,9 +73,9 @@ export function frontierStore(q: Q) {
     /** a GitHub-verified claim: true the first time (the caller pays the adder) */
     claim: (login: string, p: string, at: number): boolean => q("UPDATE frontier_lands SET state='claimed', claimed_by=?, claimed_ts=? WHERE lc=? AND state IN ('live','hidden')").run(p, at, login.toLowerCase()).changes > 0,
     /** removed by the owner (signed in): the land data goes, the block stays */
-    remove: (l: Land, at: number) => { q("UPDATE frontier_lands SET state='removed', city='[]', name=login, repos=0 WHERE lc=?").run(l.lc); S.block(l.lc, l.gh_id, "done", at, null); },
-    /** a request with no sign-in: hidden now, deleted when a person confirms it */
-    hide: (l: Land, at: number, note: string | null) => { q("UPDATE frontier_lands SET state='hidden' WHERE lc=? AND state='live'").run(l.lc); S.block(l.lc, l.gh_id, "pending", at, note); },
+    remove: (l: Land, at: number) => { q("UPDATE frontier_lands SET state='removed', city='[]', name=login, repos=0, friend=0, adder=? WHERE lc=?").run(SYSTEM_ADDER, l.lc); S.block(l.lc, l.gh_id, "done", at, null); },
+    /** a request with no sign-in: hidden and its city data deleted now; the row goes when a person confirms it. A restore fetches the city again. */
+    hide: (l: Land, at: number, note: string | null) => { q("UPDATE frontier_lands SET state='hidden', city='[]', name=login WHERE lc=? AND state='live'").run(l.lc); S.block(l.lc, l.gh_id, "pending", at, note); },
     block: (lc: string, ghId: number | null, state: "pending" | "done", at: number, note: string | null) => {
       q("INSERT OR REPLACE INTO frontier_block VALUES (?,?,?,?,?)").run(sha("lg:" + lc), state, at, note, state === "pending" ? lc : null);
       if (ghId) q("INSERT OR REPLACE INTO frontier_block VALUES (?,?,?,?,?)").run(sha("id:" + ghId), state, at, null, null);
@@ -85,12 +87,16 @@ export function frontierStore(q: Q) {
     /** operator: confirm a request: delete the land data, keep only the hashes, drop the note */
     confirm: (login: string, at: number): boolean => {
       const l = S.get(login); if (!l) return q("UPDATE frontier_block SET state='done', note=NULL, lc=NULL WHERE h=? AND state='pending'").run(sha("lg:" + login.toLowerCase())).changes > 0;   // a /gh city with no land
-      q("UPDATE frontier_lands SET state='removed', city='[]', name=login, repos=0 WHERE lc=?").run(l.lc);
+      q("UPDATE frontier_lands SET state='removed', city='[]', name=login, repos=0, friend=0, adder=? WHERE lc=?").run(SYSTEM_ADDER, l.lc);   // who added it is not kept
       q("UPDATE frontier_block SET state='done', note=NULL, lc=NULL WHERE h=? OR h=?").run(sha("lg:" + l.lc), sha("id:" + l.gh_id)); return true;
     },
     /** operator: a request that was not genuine: the land comes back */
     restore: (login: string): boolean => { const l = S.get(login); if (!l) return q("DELETE FROM frontier_block WHERE h=? AND state='pending'").run(sha("lg:" + login.toLowerCase())).changes > 0;
       if (l.state !== "hidden") return false; q("UPDATE frontier_lands SET state='live' WHERE lc=?").run(l.lc); S.unblock(l.lc, l.gh_id); return true; },
+    /** a removal request's state for this login: pending (nobody proved who asked), done (the owner, or a person confirmed it), or null */
+    blockState: (login: string): "pending" | "done" | null => (q("SELECT state FROM frontier_block WHERE h=?").get(sha("lg:" + login.toLowerCase())) as any)?.state || null,
+    /** back on the map with freshly fetched data */
+    revive: (l: Land, city: CityRepo[], repos: number) => q("UPDATE frontier_lands SET state='live', name=login, city=?, repos=? WHERE lc=? AND state IN ('hidden','removed','live')").run(JSON.stringify(city), repos, l.lc).changes > 0,
     skip: (lc: string) => q("INSERT OR IGNORE INTO frontier_skip VALUES (?)").run(lc.toLowerCase()),
     skipped: (lc: string): boolean => !!q("SELECT 1 FROM frontier_skip WHERE lc=?").get(lc.toLowerCase()),
     paid: (lc: string): boolean => !!q("SELECT 1 FROM ledger WHERE reason LIKE 'frontier:%' AND ref=?").get("land:" + lc),
@@ -128,6 +134,8 @@ export interface FrontierCtx {
   ghUser: (login: string) => Promise<GhUser>;
   /** the public preview city (ghpreview.ts), cached a day */
   ghRepos: (login: string) => Promise<CityRepo[] | null>;
+  /** the one opt-out check (optout.ts) */ opt: OptOuts;
+  /** a land was claimed by this request (campaign.ts counts it) */ claimed?: (req: http.IncomingMessage, profileId: string) => void;
   sameOrigin: (req: http.IncomingMessage) => boolean; readBody: (req: http.IncomingMessage) => Promise<any>;
   json: (res: http.ServerResponse, status: number, body: unknown) => void;
   tooMany: (key: string, max: number, windowMs?: number) => boolean; ipOf: (req: http.IncomingMessage) => string;
@@ -150,7 +158,7 @@ async function formBody(req: http.IncomingMessage): Promise<Record<string, strin
 const dateOf = (t: number) => new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "America/Los_Angeles" });
 
 export function frontier(c: FrontierCtx) {
-  const S = frontierStore(c.q), now = () => (c.now ? c.now() : Date.now());
+  const S = frontierStore(c.q, c.opt), isOut = c.opt.out, now = () => (c.now ? c.now() : Date.now());
   const adderName = (l: Land) => l.adder === SYSTEM_ADDER ? null : c.handleOf(l.adder);
 
   /** what adding this name would do: one of member | land | removed | blocked | org | missing | github | nocode | new (D3, E1).
@@ -160,15 +168,15 @@ export function frontier(c: FrontierCtx) {
     if (!GH_LOGIN.test(login)) return { st: "missing", login };
     const m = c.memberByName(login); if (m) return { st: "member", login, handle: m.handle };
     const l = S.get(login);
+    if (l?.state !== "claimed" && isOut(login, l?.gh_id)) return { st: "removed", login };   // before the first GitHub request
     if (l && l.state === "live") { const by = adderName(l); return { st: "land", login: l.login, by: by ? "@" + by : null, repos: l.repos, name: l.name }; }
     if (l && l.state === "claimed") { const h = l.claimed_by ? c.handleOf(l.claimed_by) : null; if (h) return { st: "member", login, handle: h }; }
-    if (S.blocked(login)) return { st: "removed", login };
     const u = await c.ghUser(login).catch(() => ({ status: 502 } as GhUser));
     if (u.status === 404) return { st: "missing", login };
     if (u.status !== 200 || !u.id || !u.login) return { st: "github", login };
     if (u.type === "Organization") return { st: "org", login: u.login };
     if (u.type !== "User") return { st: "missing", login };
-    if (S.blocked(u.login, u.id)) return { st: "removed", login: u.login };
+    if (isOut(u.login, u.id)) return { st: "removed", login: u.login };
     if (!(u.repos! > 0)) return { st: "nocode", login: u.login };
     return { st: "new", login: u.login, id: u.id, name: u.name || u.login, repos: u.repos || 0, famous: (u.followers || 0) >= FRONTIER.famous };
   }
@@ -251,10 +259,11 @@ ${o.art ? `<script>window.CL=${JSON.stringify(o.art).replace(/</g, "\\u003c")}</
 
   function claimPage(res: http.ServerResponse, req: http.IncomingMessage, url: URL, login: string) {
     const l = S.get(login), acct = c.ghAccount(req), go = url.searchParams.get("go") === "1", u = l ? l.login : login, at = "@" + esc(u);
-    if (!l || l.state === "removed" || l.state === "hidden") {
-      const gone = !!l || S.blocked(login);
+    const isGone = !!l && l.state !== "claimed" && isOut(login, l.gh_id);
+    if (!l || isGone || l.state === "removed" || l.state === "hidden" || (l.state as string) === "pruned") {
+      const gone = l ? isGone || l.state === "removed" || l.state === "hidden" : isOut(login);
       // the owner coming back after a removal (claim at any time): a matching sign-in makes them a member and lifts the block
-      if (acct && (l ? acct.gh_id === l.gh_id : gone && own(acct, login)) && go && acct.profile_id) { S.unblock(login.toLowerCase(), acct.gh_id); res.writeHead(302, { location: `/@${acct.handle}/city.html` }); res.end(); return; }
+      if (acct && (l ? acct.gh_id === l.gh_id : gone && own(acct, login)) && go && acct.profile_id) { c.opt.prove(login, acct.gh_id); res.writeHead(302, { location: `/@${acct.handle}/city.html` }); res.end(); return; }
       return send(res, 404, shell("No land here", one(`<h1>No land here.</h1><p class="cl-lede">${gone ? `${at} is not on Caldera.` : `Nobody added ${at} to the map.`}</p>
 <div class="cl-row">${gone ? `<a class="cl-go" href="/world">Go to the world map</a>` : `<a class="cl-go" href="/gh/${encodeURIComponent(u)}">See this GitHub as a city</a>`}</div>
 ${gone ? `<p class="cl-fine">Is this your GitHub? <a href="${signIn(`/claim/${u}?go=1`)}">Claim it with GitHub</a>.</p>` : ""}`), { nar: true }));
@@ -268,7 +277,7 @@ ${gone ? `<p class="cl-fine">Is this your GitHub? <a href="${signIn(`/claim/${u}
     const by = adderName(l), art = { seed: seedOf(l.lc), state: "before", col: "#8B6CF6" };
     if (acct && go) {
       if (acct.gh_id === l.gh_id && acct.profile_id) {
-        claimNow(l, acct);
+        if (claimNow(l, acct)) c.claimed?.(req, acct.profile_id);
         return donePage(res, l, acct.handle || u, acct.profile_id);
       }
       if (acct.gh_id !== l.gh_id) return send(res, 200, shell("This land belongs to @" + u, twoCol(`${eyebrow("Unclaimed land")}<h1>This land belongs to ${at}.</h1>
@@ -283,7 +292,7 @@ ${gone ? `<p class="cl-fine">Is this your GitHub? <a href="${signIn(`/claim/${u}
 <p class="cl-fine">GitHub confirms your username. Caldera does not ask for your email or your private repos. Claiming is free.</p>
 <dl class="cl-facts"><dt>Shown now</dt><dd>${l.repos} public repo${l.repos === 1 ? "" : "s"} as buildings: name, size and language</dd><dt>Never shown</dt><dd>Email, private repos, anything not public on GitHub</dd>
 <dt>Added by</dt><dd>${by ? `<a href="/@${esc(by)}/">@${esc(by)}</a>` : "Caldera"} on ${dateOf(l.ts)}</dd><dt>Battles</dt><dd>Nobody can hit this city before you claim it. After that, battles are your choice.</dd></dl>
-<p class="cl-alt">Do not want this? <a href="/claim/${esc(u)}/remove">Remove my land</a></p>`, true, "Unclaimed · fogged, lights off"), { art }));
+<p class="cl-alt">Do not want this? <a href="/claim/${esc(u)}/remove">Take me off</a></p>`, true, "Unclaimed · fogged, lights off"), { art }));
   }
   function donePage(res: http.ServerResponse, l: Land, handle: string, p: string) {
     const by = adderName(l), col = (c.accentOf?.(p) || "#8B6CF6").replace(/[^#0-9A-Fa-f]/g, "").slice(0, 7) || "#8B6CF6";
@@ -297,14 +306,23 @@ ${gone ? `<p class="cl-fine">Is this your GitHub? <a href="${signIn(`/claim/${u}
   // ---------------------------------------------------------------- remove
   /** the GitHub signed in on this browser is this login (a city with no land has no stored numeric id) */
   const own = (acct: { login: string }, login: string) => acct.login.toLowerCase() === login.toLowerCase();
+  /** a person who signed in with GitHub only to remove their city gets a one-time proof, never an account (10 minutes, memory only) */
+  const proofs = new Map<string, { gh_id: number; login: string; at: number }>();
+  function removalProof(login: string, ghId: number, back: string): string | null {
+    const m = /^\/claim\/([A-Za-z0-9-]{1,39})\/remove(\?|$)/.exec(back); if (!m) return null;
+    for (const [k, v] of proofs) if (now() - v.at > 600_000) proofs.delete(k);
+    const k = crypto.randomBytes(18).toString("base64url"); proofs.set(k, { gh_id: ghId, login, at: now() });
+    return `/claim/${m[1]}/remove?go=1&k=${k}`;
+  }
+  const proofOf = (k: string | null) => { const p = k ? proofs.get(k) : undefined; return p && now() - p.at <= 600_000 ? { gh_id: p.gh_id, login: p.login, profile_id: null, handle: null } : null; };
   async function removePage(res: http.ServerResponse, req: http.IncomingMessage, url: URL, login: string) {
-    const l = S.get(login), acct = c.ghAccount(req), u = l ? l.login : login, at = "@" + esc(u);
+    const l = S.get(login), k = url.searchParams.get("k"), acct = c.ghAccount(req) || proofOf(k), u = l ? l.login : login, at = "@" + esc(u);
     if (req.method === "POST") {
       if (!c.sameOrigin(req)) return send(res, 403, shell("Not allowed", one(`<h1>Open this page again and retry.</h1>`), { nar: true }));
       const f = await formBody(req), act = String(f.act || "");
       if (act === "remove") {
         if (!acct || !(l ? acct.gh_id === l.gh_id : own(acct, login)) || (l ? l.state === "claimed" : !!c.memberLogin?.(login))) return send(res, 403, shell("Nothing changed", one(`<h1>Nothing changed.</h1><p class="cl-lede">Sign in with GitHub as ${at} to remove this city.</p>`), { nar: true }));
-        if (l) { S.remove(l, now()); c.landGone?.(l.login); c.changed?.(); } else S.block(login.toLowerCase(), acct.gh_id, "done", now(), null);
+        c.opt.take(login, () => { if (l) S.remove(l, now()); else S.block(login.toLowerCase(), acct.gh_id, "done", now(), null); }, acct.gh_id); if (l) c.landGone?.(l.login); c.changed?.(); if (k) proofs.delete(k);
         console.log(`[frontier] ${l ? "a land" : "a preview city"} removed by its owner (signed in)`);
         return send(res, 200, shell("Your city is removed", one(`<span class="cl-eyebrow ok">Removed</span><h1 tabindex="-1">Your city is removed.</h1>
 <p class="cl-lede">${at} is off Caldera. Nobody can add this GitHub again. Caldera kept no account and no data about you, except a locked note that this username is not to be added.</p>
@@ -314,8 +332,8 @@ ${gone ? `<p class="cl-fine">Is this your GitHub? <a href="${signIn(`/claim/${u}
         const name = String(f.u || "").trim().replace(/^@/, ""), note = String(f.note || "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 200) || null, t = S.get(name);
         if (c.tooMany("frontier-hide:" + c.ipOf(req), FRONTIER.hidesPerHour, 3600_000)) return send(res, 429, shell("Too many requests", one(chooser(u, l, `<p class="cl-msg" role="alert">Too many requests from here. Try again in an hour.</p>`)), { nar: true }));
         // a live land, or a /gh city with no land: both are hidden at once. A member's city is theirs to change, not a request here.
-        if (!GH_LOGIN.test(name) || (t ? t.state !== "live" : !!c.memberLogin?.(name) || S.blocked(name))) return send(res, 404, shell("No city", one(chooser(u, l, `<p class="cl-msg" role="alert">No city to hide for that username. Check the spelling.</p>`)), { nar: true }));
-        if (t) { S.hide(t, now(), note); c.landGone?.(t.login); c.changed?.(); } else S.block(name.toLowerCase(), null, "pending", now(), note);
+        if (!GH_LOGIN.test(name) || (t ? t.state !== "live" && (t.state as string) !== "pruned" : !!c.memberLogin?.(name)) || isOut(name, t?.gh_id)) return send(res, 404, shell("No city", one(chooser(u, l, `<p class="cl-msg" role="alert">No city to hide for that username. Check the spelling.</p>`)), { nar: true }));
+        takeOff(name, note);
         const who = t ? t.login : name; console.log(`[frontier] ${t ? "a land" : "a preview city"} hidden by a removal request (pending a check)`);
         return send(res, 200, shell("The city is hidden", one(`${eyebrow("Hidden", "plain")}<h1 tabindex="-1">The city is hidden. Your request is sent.</h1>
 <p class="cl-lede">Nobody can see the city of @${esc(who)} on Caldera now. A person checks the request within 2 days and deletes it.</p>
@@ -323,7 +341,7 @@ ${gone ? `<p class="cl-fine">Is this your GitHub? <a href="${signIn(`/claim/${u}
       }
       return send(res, 400, shell("Nothing changed", one(`<h1>Nothing changed.</h1>`), { nar: true }));
     }
-    if (l ? l.state !== "live" : !GH_LOGIN.test(login) || S.blocked(login) || !!c.memberLogin?.(login)) return send(res, 404, shell("No land here", one(`<h1>No land here.</h1><p class="cl-lede">${at} is not on the map.</p><div class="cl-row"><a class="cl-go" href="/world">Go to the world map</a></div>`), { nar: true }));
+    if (l ? l.state !== "live" && (l.state as string) !== "pruned" || isOut(login, l.gh_id) : !GH_LOGIN.test(login) || isOut(login) || !!c.memberLogin?.(login)) return send(res, 404, shell("No land here", one(`<h1>No land here.</h1><p class="cl-lede">${at} is not on the map.</p><div class="cl-row"><a class="cl-go" href="/world">Go to the world map</a></div>`), { nar: true }));
     if (acct && url.searchParams.get("go") === "1") {
       if (l ? acct.gh_id === l.gh_id : own(acct, login)) return send(res, 200, shell("Remove your city now?", one(`<span class="cl-eyebrow plain">Signed in as @${esc(acct.login)}</span><h1>Remove your city now?</h1>
 <p class="cl-lede">${l ? `The land and its ${l.repos} building${l.repos === 1 ? "" : "s"} are deleted from the map.` : "The city and its page are taken off Caldera."} Nobody can add ${at} again. You can undo this later only by claiming with GitHub.</p>
@@ -332,6 +350,29 @@ ${l ? `<p class="cl-fine">Or <a href="${signIn(`/claim/${u}?go=1`)}">claim it</a
       return send(res, 200, shell("Remove @" + u, one(chooser(u, l, `<p class="cl-msg" role="alert">You signed in as @${esc(acct.login)}. Only ${at} can remove this city this way. Nothing changed. You can still send a request below.</p>`)), { nar: true }));
     }
     send(res, 200, shell("Remove @" + u + " from Caldera", one(chooser(u, l, "")), { nar: true }));
+  }
+  /** off every public page now, with its stored data; a person can still check the request (admin.js frontier pending) */
+  function takeOff(login: string, note: string | null) {
+    const t = S.get(login);
+    c.opt.take(login, () => { if (t && t.state !== "claimed") S.hide(t, now(), note); else S.block(login.toLowerCase(), null, "pending", now(), note); }, t?.gh_id);
+    if (t) c.landGone?.(t.login); c.changed?.();
+  }
+  /** operator: undo a removal. A removal by the owner, or one a person confirmed, needs `force`. The city is fetched again. */
+  async function restore(login: string, force = false): Promise<{ ok: boolean; error?: string; land?: boolean }> {
+    const l = S.get(login), gone = !!l && (l.state === "hidden" || l.state === "removed");
+    if (!gone && !isOut(login, l?.gh_id)) return { ok: false, error: "not removed" };
+    if (!force && (l?.state === "removed" || S.blockState(login) === "done")) return { ok: false, error: "the owner removed it, or a person confirmed it: add --force" };
+    c.opt.lift(login, l?.gh_id);
+    if (!l || l.state === "claimed" || (l.state as string) === "pruned") return { ok: true, land: false };
+    const repos = await c.ghRepos(l.login).catch(() => null), city = repos ? landRepos(repos, l.login) : [];
+    if (!repos || !city.length) { S.block(l.lc, l.gh_id, "pending", now(), null); return { ok: false, error: "GitHub gave no city, so it stays off. Try again later." }; }
+    S.revive(l, city, repos.length); c.changed?.(); return { ok: true, land: true };
+  }
+  /** operator: counts only */
+  function stats() {
+    const by = Object.fromEntries((c.q("SELECT state, COUNT(*) n FROM frontier_lands GROUP BY state").all() as any[]).map(r => [r.state, r.n]));
+    const w = Object.fromEntries((c.q("SELECT state, COUNT(*) n FROM frontier_block WHERE lc IS NOT NULL OR state='done' GROUP BY state").all() as any[]).map(r => [r.state, r.n]));
+    return { tag: "cal-day-night-v1", part: "public-cities", lands: by, live_now: S.live().length, removals: c.opt.stats(), requests_waiting: w.pending || 0 };
   }
   const chooser = (u: string, l: Land | null, msg: string) => `${eyebrow(l ? "Unclaimed land" : "GitHub city")}<h1>Remove @${esc(u)} from Caldera</h1>
 <p class="cl-lede">${l ? "The land was built from public GitHub data after a member added your username. You can take it off the map. Nobody can add it again." : "The city is built from public GitHub data. You can take it off Caldera. Nobody can add it to the map or challenge it after that."}</p>${msg}
@@ -379,7 +420,7 @@ ${l ? `<p class="cl-fine">Or <a href="${signIn(`/claim/${u}?go=1`)}">claim it</a
     try {
       for (const login of list) {
         if (added >= n) break;
-        if (S.get(login) || S.skipped(login) || S.blocked(login) || c.memberByName(login)) continue;
+        if (S.get(login) || S.skipped(login) || isOut(login) || c.memberByName(login)) continue;
         const r = await add(SYSTEM_ADDER, login);
         if (r.status === 502) break;   // GitHub is busy: try later
         if (r.status === 200) added++;
@@ -443,5 +484,5 @@ ${l ? `<p class="cl-fine">Or <a href="${signIn(`/claim/${u}?go=1`)}">claim it</a
     return /<\/main>/i.test(html) ? html.replace(/<\/main>/i, () => sec + "</main>") : html.replace(/<\/body>/i, () => sec + "</body>");
   }
 
-  return { route, look, add, districts, meta, claimedSlots, landData, recentLands, addPage, store: S, seedSome, pruneSeeds, reheight, claimNow, profileSection, erase: (p: string) => S.erase(p) };
+  return { route, look, add, districts, meta, claimedSlots, landData, recentLands, addPage, store: S, takeOff, restore, removalProof, stats, seedSome, pruneSeeds, reheight, claimNow, profileSection, erase: (p: string) => S.erase(p) };
 }

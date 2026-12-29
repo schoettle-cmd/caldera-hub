@@ -52,5 +52,7 @@ export function worldAssets(o: { current: () => void }) {
     }
     return false;
   }
-  return { put, route, size: () => files.size };
+  /** a city was taken off: no kept data file still shows it */
+  const dropData = () => { for (const k of data.splice(0)) files.delete(k); };
+  return { put, route, dropData, size: () => files.size };
 }

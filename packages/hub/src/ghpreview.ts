@@ -28,7 +28,7 @@ export interface GhPreviewCtx {
   track?: (req: http.IncomingMessage, step: "save-a" | "save-b") => void;
   pause?: number;
   /** a Frontier land hidden by a removal request (or on the do-not-add list): no preview, like removed.txt */
-  hidden?: (login: string) => boolean;
+  hidden?: (login: string, ghId?: number) => boolean;
   /** challenge-link button for a signed-in member (empty when CHALLENGE_LIVE is off) */
   challengeButton?: (login: string, req: http.IncomingMessage) => string;
 }
@@ -37,6 +37,8 @@ type Got = { ok: true; p: Preview } | { ok: false; status: 404 | 422 | 429 | 502
 
 export const LOGIN_RX = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 const DAY = 86_400_000;
+/** pictures of people who are not members: browsers keep them 10 minutes at most, so a removal is quick everywhere */
+const PREVIEW_CACHE = "public, max-age=600";
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 const fmt = (n: number) => n.toLocaleString("en-US");
 const CSP = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'self' 'unsafe-inline' https://mjonesone.com; connect-src 'self' https://mjonesone.com; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
@@ -93,15 +95,8 @@ ${logo(8, 5, 18)}<g font-family="${sans}" font-size="12" font-weight="600"><text
 export function ghPreview(c: GhPreviewCtx) {
   const dir = path.join(c.dataDir, "gh-preview");
   const file = (login: string, ext: string) => path.join(dir, login.toLowerCase() + ext);
-  // removal requests (Privacy Policy): logins listed one per line in <data>/gh-preview/removed.txt get no preview page,
-  // badge or card, and GitHub is never asked about them. Operator: admin.js gh-remove <login> | gh-restore <login>
-  let removedAt = -1, removedSet = new Set<string>();
-  const removed = (login: string) => {
-    try { const f = path.join(dir, "removed.txt"), m = fs.statSync(f).mtimeMs;
-      if (m !== removedAt) { removedAt = m; removedSet = new Set(fs.readFileSync(f, "utf8").split(/\r?\n/).map(x => x.trim().toLowerCase()).filter(Boolean)); } }
-    catch { removedAt = -1; removedSet = new Set(); }
-    return removedSet.has(login.toLowerCase());
-  };
+  // removals (Privacy Policy; optout.ts holds the lists): no page, badge or card, and GitHub is never asked about the login
+  const removed = (login: string, ghId?: number) => !c.memberOf(login.toLowerCase()) && !!c.hidden?.(login, ghId);
   const inflight = new Map<string, Promise<Got>>(); let running = 0; const waiters: (() => void)[] = [];
 
   async function gh(token: string | null, p: string): Promise<{ status: number; body: any; left: number }> {
@@ -113,10 +108,12 @@ export function ghPreview(c: GhPreviewCtx) {
     try { const j = JSON.parse(fs.readFileSync(file(login, ".json"), "utf8")); if (Date.now() - Date.parse(j.fetched) > (j.missing ? 6 * 3600_000 : maxAge)) return null; return j; } catch { return null; }
   }
   async function build(login: string): Promise<Got> {
+    if (removed(login)) return { ok: false, status: 404, why: "removed" };
     const token = await c.token().catch(() => null);
     const u = await gh(token, `/users/${encodeURIComponent(login)}`);
     if (u.status === 404) return { ok: false, status: 404, why: "missing" };
     if (u.status !== 200 || !u.body?.login) return { ok: false, status: 502, why: "github" };
+    if (removed(u.body.login, Number(u.body.id))) return { ok: false, status: 404, why: "removed" };   // the same account under a new name
     // people and organizations (company cities); bots and anything else are refused
     const org = u.body.type === "Organization";
     if (u.body.type !== "User" && !org) return { ok: false, status: 422, why: "org" };
@@ -141,11 +138,13 @@ export function ghPreview(c: GhPreviewCtx) {
     const st = cityStats(city);
     // only public profile fields we show; never the email
     const p: Preview = { ...(org ? { org: true } : {}), login: me.login, name: String(me.name || me.login).slice(0, 80), bio: String(me.bio || "").slice(0, 200), html_url: me.html_url, fetched: new Date().toISOString(), city, repos: st.repos, commits: st.commits };
+    if (removed(login)) return { ok: false, status: 404, why: "removed" };   // taken off while GitHub answered: store nothing
     fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(file(login, ".json"), JSON.stringify(p)); fs.rmSync(file(login, ".png"), { force: true });
     return { ok: true, p };
   }
   /** cached preview, or a fresh build (4 at a time; per-IP and global limits on fresh builds) */
   async function get(login: string, req: http.IncomingMessage | null): Promise<Got> {
+    if (removed(login)) return { ok: false, status: 404, why: "removed" };
     const hit = cached(login);
     if (hit && "missing" in hit) return { ok: false, status: hit.missing === "org" ? 422 : 404, why: hit.missing };
     if (hit) return { ok: true, p: hit };
@@ -198,7 +197,7 @@ ${e.roles.length ? sec("Jobs this work fits", `<div class="ce-roles">${e.roles.m
 ${e.proof.length ? sec("Your proof", `<ul>${e.proof.map(x => `<li>${esc(x)}</li>`).join("")}</ul>`) : ""}
 ${e.next.length ? sec("Do these next", `<ol>${e.next.map(x => `<li>${esc(x)}</li>`).join("")}</ol>`) : ""}
 ${tail}`}`;
-    return sitePage(`${first} builds like ${art} ${e.style.name} - Caldera`, `<div class="ce"><p class="ce-eye">@${esc(login)} / career read</p>${body}<p class="ce-fine">Free, from public GitHub data only. Commit counts cover the most recently pushed repos, and private or work repos aren't counted, so this is a partial picture. It comes from simple rules and isn't a rating of anyone.</p><div class="ce-next"><p>Read another GitHub</p>${seeForm()}</div></div>`, `<meta name="robots" content="noindex">${e.repos ? ogTags({ url: `${c.hub()}/gh/${login}/career`, image: `${c.hub()}/gh/${login}/card.png`, title: `${first} builds like ${art} ${e.style.name}`, description: e.style.line }) : ""}<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,600&display=swap"><style>${CAREER_CSS}</style>`);
+    return sitePage(`${first} builds like ${art} ${e.style.name} - Caldera`, `<div class="ce"><p class="ce-eye">@${esc(login)} / career read</p>${body}<p class="ce-fine">Free, from public GitHub data only. Commit counts cover the most recently pushed repos, and private or work repos aren't counted, so this is a partial picture. It comes from simple rules and isn't a rating of anyone.${member ? "" : ` Is this yours? <a href="/claim/${encodeURIComponent(login)}/remove">Take me off</a>.`}</p><div class="ce-next"><p>Read another GitHub</p>${seeForm()}</div></div>`, `<meta name="robots" content="noindex">${e.repos ? ogTags({ url: `${c.hub()}/gh/${login}/career`, image: `${c.hub()}/gh/${login}/card.png`, title: `${first} builds like ${art} ${e.style.name}`, description: e.style.line }) : ""}<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,600&display=swap"><style>${CAREER_CSS}</style>`);
   }
   function notFound(login: string, why: string): string {
     const msg = why === "org" ? `@${esc(login)} isn't a person or an organization, so there's no city to draw.`
@@ -231,7 +230,7 @@ ${tail}`}`;
 <div class="ghp-b-actions"><span class="ghp-share"><a class="ghp-btn ghost" href="https://twitter.com/intent/tweet?text=${encodeURIComponent(share)}&url=${encodeURIComponent(url)}" target="_blank" rel="noopener">Post on X</a><a class="ghp-btn ghost" href="https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(url)}" target="_blank" rel="noopener">LinkedIn</a><a class="ghp-btn ghost" href="https://bsky.app/intent/compose?text=${encodeURIComponent(share + " " + url)}" target="_blank" rel="noopener">Bluesky</a><button class="ghp-btn ghost" type="button" data-copy="${esc(url)}">Copy link</button></span></div>
 <div class="ghp-b-see"><p class="ghp-mut" style="margin:0 0 6px">See anyone's city:</p>${seeForm()}</div>
 <p class="ghp-small" style="margin:8px 0 0">&#128274; Claiming is read-only: your public profile and email. Caldera can't see your code or private repos; GitHub enforces it. <a href="/security">How we keep it safe</a></p>
-<p class="ghp-fine">Built from public GitHub data only (${fmt(p.repos)} public repos, ${fmt(p.commits)} commits in the last year across the 20 most recently pushed), refreshed daily. Is this yours? <a href="/claim/${encodeURIComponent(p.login)}/remove">Take it off Caldera</a> at any time. It is hidden at once.</p></section>`;
+<p class="ghp-fine">Built from public GitHub data only (${fmt(p.repos)} public repos, ${fmt(p.commits)} commits in the last year across the 20 most recently pushed), refreshed daily. Is this yours? <a href="/claim/${encodeURIComponent(p.login)}/remove">Take me off</a> at any time. It comes down at once.</p></section>`;
     html = html.replace('<meta name="robots" content="noindex, nofollow">', "")
       .replace(/<title>[^<]*<\/title>/, `<title>${esc(who)}'s GitHub city - Caldera</title><meta name="description" content="${esc(`${who}'s public GitHub as a living city on Caldera: ${fmt(p.repos)} public repos.${p.bio ? " " + p.bio : ""}`)}">` + ogTags({ url, image: `${url}/card.png?v=${Date.parse(p.fetched) % 1e8}`, title: `@${p.login}'s GitHub city`, description: `${p.bio ? p.bio + " " : ""}${fmt(p.repos)} public repos as a living city on Caldera.` }))
       .replace('<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">', '<link rel="icon" href="/favicon.svg" type="image/svg+xml">')
@@ -275,23 +274,23 @@ ${tail}`}`;
       res.writeHead(302, { location: `/@${member}/city.html` }); res.end(); return true;
     }
     if (m[2] === "/") { res.writeHead(301, { location: `/gh/${login}${url.searchParams.get("gf") === "1" ? "?gf=1" : ""}` }); res.end(); return true; }
-    if (removed(login) || c.hidden?.(login)) {
+    if (removed(login)) {
       if (m[2] === "/badge.svg") { send(res, 404, "image/svg+xml; charset=utf-8", badgeSvg({ who: "@" + login, repos: 0, commits: 0, style }), "no-cache"); return true; }
       if (m[2] === "/card.png") { res.writeHead(302, { location: "/world/preview.png" }); res.end(); return true; }
       send(res, m[2] === "/career" ? 404 : 410, "text/html; charset=utf-8", sitePage("GitHub city - Caldera", `<h1>Removed</h1><p class="lede">This preview was removed at its owner's request.</p>`, `<meta name="robots" content="noindex">`), "no-cache", { "content-security-policy": CSP }); return true;
     }
     const g = await get(login, req);
-    if (m[2] === "/skyline.svg") { send(res, g.ok ? 200 : 404, "image/svg+xml; charset=utf-8", skylineSvg(g.ok ? g.p.city : null), "public, max-age=3600", { "content-security-policy": "default-src 'none'" }); return true; }
+    if (m[2] === "/skyline.svg") { send(res, g.ok ? 200 : 404, "image/svg+xml; charset=utf-8", skylineSvg(g.ok ? g.p.city : null), PREVIEW_CACHE, { "content-security-policy": "default-src 'none'" }); return true; }
     if (m[2] === "/badge.svg") {
       if (!g.ok) { send(res, g.status === 429 || g.status === 502 ? 503 : 404, "image/svg+xml; charset=utf-8", badgeSvg({ who: "@" + login, repos: 0, commits: 0, style }), "public, max-age=300"); return true; }
-      send(res, 200, "image/svg+xml; charset=utf-8", badgeSvg({ who: "@" + g.p.login, repos: g.p.repos, commits: g.p.commits, city: g.p.city, style }), "public, max-age=3600", { "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'" });
+      send(res, 200, "image/svg+xml; charset=utf-8", badgeSvg({ who: "@" + g.p.login, repos: g.p.repos, commits: g.p.commits, city: g.p.city, style }), PREVIEW_CACHE, { "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'" });
       return true;
     }
     if (m[2] === "/card.png") {
       if (!g.ok) { res.writeHead(302, { location: "/world/preview.png" }); res.end(); return true; }
       const f = file(login, ".png");
-      try { if (!fs.existsSync(f)) { const png = await toPng(cardSvg({ handle: g.p.login, name: g.p.name, headline: `GitHub city: ${fmt(g.p.repos)} public repos, ${fmt(g.p.commits)} commits this year`, host: c.hub().replace(/^https?:\/\//, ""), path: `/gh/${g.p.login}`, city: cityArt(citySnapshot(g.p.city, { name: g.p.name })) })); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(f, png); }
-        send(res, 200, "image/png", fs.readFileSync(f), "public, max-age=86400"); }
+      try { if (!fs.existsSync(f)) { const png = await toPng(cardSvg({ handle: g.p.login, name: g.p.name, headline: `GitHub city: ${fmt(g.p.repos)} public repos, ${fmt(g.p.commits)} commits this year`, host: c.hub().replace(/^https?:\/\//, ""), path: `/gh/${g.p.login}`, city: cityArt(citySnapshot(g.p.city, { name: g.p.name })) })); if (removed(login)) { res.writeHead(302, { location: "/world/preview.png", "cache-control": "no-store" }); res.end(); return true; } fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(f, png); }
+        send(res, 200, "image/png", fs.readFileSync(f), PREVIEW_CACHE); }
       catch (e: any) { console.error("gh card", e?.message); res.writeHead(302, { location: "/world/preview.png" }); res.end(); }
       return true;
     }

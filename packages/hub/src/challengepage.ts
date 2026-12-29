@@ -221,7 +221,7 @@ function optOutBlock(v: VsView): string {
   const l = esc(v.login);
   return `<div class="vs-out">
     <div class="vs-out-ask" hidden>
-      <p>Stop challenges to @${l}? This page goes away, and no one can challenge this GitHub again.</p>
+      <p>Stop challenges to @${l}? This page goes away, and no one can challenge this GitHub again.${v.claimed ? "" : " The city also comes off Caldera."}</p>
       <form method="post" action="${esc(v.optoutUrl)}"><input type="hidden" name="login" value="${l}"><button type="submit">Stop challenges</button><button type="button" class="quiet" data-vs-out-cancel>Cancel</button></form>
     </div>
     <button type="button" class="vs-out-link" data-vs-out>Do not challenge me</button>

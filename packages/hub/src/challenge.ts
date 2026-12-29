@@ -12,6 +12,7 @@
  * The member sends the link; nothing here sends a message to the challenged person. All page text is handles and numbers only (no free text from anyone).
  */
 import crypto from "node:crypto";
+import { challengeHash } from "./optout";
 import type http from "node:http";
 import { battleAt, lockAt, lastNight, towersOf } from "./battle";
 import { refParam } from "./refcount";
@@ -55,6 +56,7 @@ export interface ChallengeCtx {
   /** member id by handle */ byHandle: (handle: string) => string | null;
   /** the member who holds this GitHub login (a claimed city), or null; created = when they joined, or added that GitHub if later */ memberByLogin: (login: string) => { id: string; created: number } | null;
   /** this member is in the battles (absent: yes) */ fights?: (id: string) => boolean;
+  /** "Do not challenge me" from a person who is not a member also takes their city off Caldera (optout.ts) */ takeOff?: (login: string, stop: () => void) => void;
   /** a login we must not show: removed.txt, a hidden or blocked Frontier land */ hidden: (login: string) => boolean;
   /** public GitHub repos for the preview city (cached a day by ghpreview), or null when GitHub has no such user */ ghRepos: (login: string) => Promise<{ commits?: number; week?: number; kind?: string }[] | null>;
   sameOrigin: (req: http.IncomingMessage) => boolean; readBody: (req: http.IncomingMessage) => Promise<any>;
@@ -74,7 +76,7 @@ export interface VsView {
   result: { hits: number; misses: number; blocked: number; fired: number; usd: number; replay: string } | null; url: string; card: string; claimUrl: string; optoutUrl: string;
 }
 
-const sha = (s: string) => crypto.createHash("sha256").update("caldera-challenge:" + s).digest("hex");
+const sha = challengeHash;
 
 export function challengeStore(q: Q, at0 = Date.now()) {
   q(`CREATE TABLE IF NOT EXISTS gh_challenges (id TEXT PRIMARY KEY, by TEXT NOT NULL, login TEXT NOT NULL, night INTEGER NOT NULL, at INTEGER NOT NULL,
@@ -107,6 +109,8 @@ export function challengeStore(q: Q, at0 = Date.now()) {
     claim: (id: string, member: string, at: number, night: number) => q("UPDATE gh_challenges SET claimed=?, claimed_at=?, night=? WHERE id=? AND claimed_at IS NULL AND night=0").run(member, at, night, id).changes > 0,
     optedOut: (login: string) => !!q("SELECT 1 FROM challenge_optout WHERE h=?").get(sha("lg:" + login.toLowerCase())),
     optOut: (login: string, at: number) => { q("INSERT OR IGNORE INTO challenge_optout VALUES (?,?)").run(sha("lg:" + login.toLowerCase()), at); q("UPDATE gh_challenges SET state='gone' WHERE login=?").run(login.toLowerCase()); },
+    /** a removal: the stored city sizes go too */
+    forget: (login: string) => { q("UPDATE gh_challenges SET state='gone', tw='[]' WHERE login=? AND claimed IS NULL").run(login.toLowerCase()); },
     event: (kind: ChEvent, ch: string, who: string, at: number, x?: Record<string, number>) => { q("INSERT OR IGNORE INTO challenge_events (day, kind, ch, who, x) VALUES (?,?,?,?,?)").run(funnelDay(at), kind, ch, who, x ? JSON.stringify(x) : null); },
     /** this visitor sent a counted /vs view today (the hash changes each day, so a match is always the same day) */
     viewed: (who: string) => !!q("SELECT 1 FROM challenge_events WHERE kind='challenge_view' AND who=? LIMIT 1").get(who),
@@ -241,12 +245,12 @@ export function challengeHub(c: ChallengeCtx) {
     const m = p.match(/^\/vs\/([a-z0-9-]{1,39})\/([A-Za-z0-9-]{1,39})(\/card\.png|\/claim|\/optout|\/seen)?$/);
     if (!m) { c.notFound(res); return true; }
     const [, handle, login, act] = m, r = find(handle!, login!);
-    if (!r || c.hidden(r.login)) { c.notFound(res); return true; }
+    if (!r || (c.hidden(r.login) && !S.optedOut(r.login))) { c.notFound(res); return true; }
     const h = c.handleOf(r.by) || handle!;
     if (act === "/optout") {
       if (req.method === "POST") {
         if (c.tooMany("chopt:" + c.ipOf(req), 10, 3600_000)) { c.json(res, 429, { error: "Too many tries." }); return true; }
-        S.optOut(r.login, now()); S.event("challenge_optout", r.id, c.visitor(req) || "unknown", now());
+        const stop = () => S.optOut(r.login, now()); if (c.takeOff) c.takeOff(r.login, stop); else stop(); S.event("challenge_optout", r.id, c.visitor(req) || "unknown", now());
         res.writeHead(303, { location: vsUrl(h, r.login), "cache-control": "no-store" }); res.end(); return true;
       }
       res.writeHead(303, { location: vsUrl(h, r.login) }); res.end(); return true;

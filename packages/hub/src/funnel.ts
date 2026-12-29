@@ -130,5 +130,7 @@ export function funnel(c: { q: (sql: string) => any; ipOf: (req: http.IncomingMe
   function pageVid(req: http.IncomingMessage): string | null {
     const ua = String(req.headers["user-agent"] || ""); return !ua || c.botUa.test(ua) ? null : vidOf(req, funnelDay());
   }
-  return { track, seen, report, prune, vid, pageVid };
+  /** the same two for a given Pacific day (campaign.ts: a sign-in that crosses midnight) */
+  const vidOn = (req: http.IncomingMessage, day: string) => vid(req) ? vidOf(req, day) : null, pageVidOn = (req: http.IncomingMessage, day: string) => pageVid(req) ? vidOf(req, day) : null;
+  return { track, seen, report, prune, vid, pageVid, vidOn, pageVidOn };
 }
