@@ -156,6 +156,9 @@ test("live frontier: lookup states, add (idempotent, daily limit), world map, bo
       assert.deepEqual([(await page("/gh/wren")).status, (await page("/gh/wren/badge.svg")).status, (await page("/gh/wren/career")).status, (await page("/gh/wren/card.png")).loc], [410, 404, 404, "/world/preview.png"]);
       assert.equal((await look("wren")).st, "removed"); assert.equal((await hide("wren")).status, 404, "already hidden");
       assert.equal(FR.store.restore("wren"), true, "not genuine: it comes back"); assert.equal((await page("/gh/wren")).status, 200);
+      // an organization: the link on its page works too
+      gp = await page("/gh/caldera-labs"); assert.equal(gp.status, 200); assert.match(gp.html, /href="\/claim\/caldera-labs\/remove"/);
+      rm = await hide("caldera-labs"); assert.equal(rm.status, 200); assert.equal((await page("/gh/caldera-labs")).status, 410); assert.equal((await page("/gh/caldera-labs/badge.svg")).status, 404); assert.equal(FR.store.restore("caldera-labs"), true);
       const wr = ghAs("wren", null, null); assert.match((await page("/claim/wren/remove?go=1", wr)).html, /Remove your city now\?/);
       rm = await page("/claim/wren/remove", wr, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", origin: "https://hub.test" }, body: "act=remove" });
       assert.match(rm.html, /Your city is removed\./); assert.equal((await page("/gh/wren")).status, 410); assert.equal(FR.store.pending().length, 0);

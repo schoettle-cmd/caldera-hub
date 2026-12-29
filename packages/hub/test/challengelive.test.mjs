@@ -71,6 +71,12 @@ test("challenge links live: button, /vs, clean counts with no cookie, claim door
     assert.match((await go(cl.headers.location, nav(3))).text, /13/, "the claim door keeps the age line");
     assert.equal((await go(vs + "/card.png", nav(3))).status, 200);
 
+    // the remove form takes /vs, its card and its claim door down at once; a restore brings them back
+    const hid = await go("/claim/octo/remove", api(4, { "content-type": "application/x-www-form-urlencoded" }), "POST", "act=hide&u=octo"); assert.equal(hid.status, 200, hid.text.slice(0, 300));
+    for (const x of ["", "/card.png", "/claim"]) assert.equal((await go(vs + x, nav(4))).status, 404, "hidden: " + x);
+    assert.match(JSON.parse((await go("/v1/challenges", api(0, { cookie }), "POST", '{"login":"octo"}')).text).error, /asked not to be challenged/);
+    assert.equal(hub.admin.frontier.store.restore("octo"), true); assert.equal((await go(vs, nav(4))).status, 200);
+
     // opt-out: 303 back to a page that shows nothing more
     const out = await go(vs + "/optout", api(3, { "content-type": "application/x-www-form-urlencoded" }), "POST", "login=octo"); assert.equal(out.status, 303); assert.equal(out.headers.location, vs);
     const gone = await go(vs, nav(3)); assert.equal(gone.status, 200); assert.match(gone.text, /This page is not available/); assert.doesNotMatch(gone.text, /octo/);
