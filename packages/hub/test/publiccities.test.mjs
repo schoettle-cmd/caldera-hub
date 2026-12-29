@@ -175,7 +175,7 @@ test("the budget stop, 403 and Retry-After; no log before the Privacy Policy is 
   t += 1801_000; g.status = 403; g.head = {}; await LOG.tick(3); assert.ok(LOG.holdUntil() - t >= 120_000);
   const site = fs.mkdtempSync(path.join(os.tmpdir(), "caldera-oldsite-")); dirs.push(site); fs.writeFileSync(path.join(site, "privacy.html"), "<p>old text</p>");
   const o = await hub({ now: () => T0, siteDir: site }); await o.FR.seedSome(["quy"], 5); o.g.events.quy = [evt("quy", "PushEvent", {}, H)];
-  assert.deepEqual(await o.h.admin.landlog.tick(), { polled: 0, added: 0 }); assert.equal(o.g.calls.length, 0); assert.equal(o.h.admin.landlog.stats().on, false);
+  assert.deepEqual(await o.h.admin.landlog.tick(), { polled: 0, added: 0 }); assert.equal(o.g.calls.length, 0); assert.equal(o.h.admin.landlog.stats().last_poll_minutes_ago, null);
 });
 
 // ---------------------------------------------------------------- part C: who gets in, organizations, Post my city
@@ -214,6 +214,8 @@ test("Post my city: the owner only, a real public number or none, the post tag a
   g.me = "poe"; idOf.poe = nextId++; await FR.seedSome(["poe"], 5);
   const a = await go("/auth/github?back=" + encodeURIComponent("/claim/poe?go=1"), nav), st = new URL(a.loc).searchParams.get("state"), b = await go(`/auth/github/callback?code=c&state=${st}`, { ...nav, cookie: jar(a) }), ck = [jar(a), jar(b)].filter(Boolean).join("; "), me = { ...nav, cookie: ck };
   const done = (await go("/claim/poe?go=1", me)).html; assert.match(done, /Your city is lit/); assert.match(done, /data-pmc="claim"[^>]*>Post my city<\/a>/); assert.match(done, /Opens X with your text\. You can change it first\./);
+  let own = ""; for (let i = 0; i < 40 && !/data-pmc="own"/.test(own); i++) { await new Promise(r => setTimeout(r, 50)); own = (await go("/@" + /data-h="([^"]+)"/.exec(done)[1] + "/city.html", me)).html; } assert.match(own, /data-pmc="own"[^>]*>Post my city<\/a>/);
+  assert.doesNotMatch((await go("/@" + /data-h="([^"]+)"/.exec(done)[1] + "/city.html", nav)).html, /Post my city/, "a visitor never sees it");
   const tap = async () => { const r = await go("/go/post-my-city?place=claim&l=poe", me); assert.equal(r.status, 302); const u = new URL(r.loc); assert.equal(u.origin + u.pathname, "https://twitter.com/intent/tweet"); return u.searchParams.get("text"); };
   g.status = 502; assert.match(await tap(), /^My GitHub, drawn as a city: https:\/\/hub\.test\/gh\/poe\?utm_source=x&utm_medium=member&utm_campaign=post-my-city&utm_content=3&ref=[a-z0-9]+ @caldera_social$/); g.status = 0;
   g.events.poe = [evt("poe", "ReleaseEvent", { action: "published" }, H), evt("poe", "ReleaseEvent", { action: "published" }, 8 * D), evt("poe", "ReleaseEvent", { action: "published" }, 2 * H, { public: false })];

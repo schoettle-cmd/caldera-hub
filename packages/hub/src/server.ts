@@ -3595,7 +3595,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
             html = html.replace(/<title>Untitled/g, `<title>${nm}`).replace(/>Untitled</g, `>${nm}<`).replace(/Untitled\.md/g, `${nm}.md`).replace(/Untitled's/g, `${nm}'s`).replace(/(<h1 class="title">)Untitled/g, `$1${nm}`)
               .replace(/Notes connected to Untitled/g, `Notes connected to ${nm}`).replace(/%0A%0AUntitled"/g, `%0A%0A${encodeURIComponent(String(prS.name))}"`); }
           const soc: BarSocial | undefined = prS ? { ...barSocial(prS, !!own), viewer } : undefined;
-          if (soc && ownCity) { const lg = linkedGh(prS); if (lg) soc.pmc = String(lg); }
+          if (soc && ownCity) { const lg = linkedGh(prS) || loginsOf(prS)[0]; if (lg) soc.pmc = String(lg); }
           if (prS && rel === "city.html") try {   // daily upgrades: claimed pieces stand in the city; the owner gets the claim row
             const sc = upScript(UPS.claimed(prS.id)); if (sc) html = html.replace(/<\/head>/i, () => sc + "</head>");
             if (own && soc && q("SELECT 1 FROM gh_accounts WHERE profile_id=? LIMIT 1").get(prS.id)) { const pend = UPS.pending(prS.id);
@@ -3702,9 +3702,9 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
         const place = url.searchParams.get("place") === "claim" ? "claim" : "own", hd = { "cache-control": "no-store", "x-robots-tag": "noindex" };
         if (req.method === "POST") { const h = String(url.searchParams.get("h") || "").toLowerCase(), pr = /^[a-z0-9][a-z0-9-]{0,39}$/.test(h) ? byHandle(h) : null; if (pr) CAMP.post(req, "post_my_city_seen", place, "", pr.id); res.writeHead(204, hd); res.end(); return; }
         const me = memberOf(req), pr = me ? profile(me) : null; if (!pr?.handle) { res.writeHead(302, { location: "/signin", ...hd }); res.end(); return; }
-        const want = String(url.searchParams.get("l") || "").toLowerCase(), lg = [...loginsOf(pr)].map(String).find(l => l.toLowerCase() === want) || linkedGh(pr);   // the member's own GitHub only
+        const want = String(url.searchParams.get("l") || "").toLowerCase(), lg = [...loginsOf(pr)].map(String).find(l => l.toLowerCase() === want) || linkedGh(pr) || loginsOf(pr)[0];   // the member's own GitHub only
         if (!lg) { res.writeHead(302, { location: `/@${pr.handle}/city.html`, ...hd }); res.end(); return; }
-        const acc = q("SELECT gh_id, login FROM gh_accounts WHERE profile_id=? AND lower(login)=?").get(pr.id, String(lg).toLowerCase()) as any;
+        const acc = ["gh_accounts", "gh_links"].map(tb => q(`SELECT gh_id, login FROM ${tb} WHERE profile_id=? AND lower(login)=?`).get(pr.id, String(lg).toLowerCase()) as any).find(Boolean);
         const t = postText(acc ? await LANDS.week(acc.login, Number(acc.gh_id)) : null), link = `${PUB()}/gh/${acc?.login || lg}?utm_source=x&utm_medium=member&utm_campaign=post-my-city&utm_content=${t.n}${refParam(pr.handle, "&")}`;
         CAMP.post(req, "post_my_city_tap", place, String(t.n), pr.id);
         res.writeHead(302, { location: `https://twitter.com/intent/tweet?text=${encodeURIComponent(t.text(link))}`, ...hd }); res.end(); return;

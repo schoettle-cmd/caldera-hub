@@ -527,4 +527,4 @@ export function postText(week: { releases: number; prs: number } | null): { n: 1
   if (p >= 3) return { n: 2, text: k => `${p} pull requests merged this week. This is the city they built: ${k} @caldera_social` };
   return { n: 3, text: k => `My GitHub, drawn as a city: ${k} @caldera_social` };
 }
-const postMyCity = (place: "claim", handle: string, login: string): string => `<div class="cl-row"><a class="cl-go sec" data-pmc="${place}" data-h="${esc(handle)}" href="${esc(postHref(place, login))}" target="_blank" rel="noopener nofollow">Post my city</a></div><p class="cl-fine">${POST_LINE}</p><script>${postSeenJs()}</script>`;
+const postMyCity = (place: "claim", handle: string, login: string): string => `<div class="cl-row cl-pmc"><a class="cl-go sec" data-pmc="${place}" data-h="${esc(handle)}" href="${esc(postHref(place, login))}" target="_blank" rel="noopener nofollow">Post my city</a></div><p class="cl-fine">${POST_LINE}</p><script>${postSeenJs()}</script>`;

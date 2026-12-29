@@ -151,7 +151,7 @@ export function landLog(c: { q: Q; now?: () => number; fetch: (url: string, init
   /** counts only */
   function stats() {
     const at = now(), one = (sql: string, ...a: any[]) => Number((q(sql).get(...a) as any)?.n || 0), d = q("SELECT * FROM land_poll_days WHERE day=?").get(funnelDay(at)) as any;
-    return { on: c.ready() && !!c.auth(), followed: c.lands().length, polled_24h: one("SELECT COUNT(*) n FROM land_polls WHERE at>=?", at - DAY), events: one("SELECT COUNT(*) n FROM land_events"), events_24h: one("SELECT COUNT(*) n FROM land_events WHERE ts>=?", at - DAY),
+    return { last_poll_minutes_ago: ((t: number) => t ? Math.round((at - t) / 60_000) : null)(one("SELECT MAX(at) n FROM land_polls")), followed: c.lands().length, polled_24h: one("SELECT COUNT(*) n FROM land_polls WHERE at>=?", at - DAY), events: one("SELECT COUNT(*) n FROM land_events"), events_24h: one("SELECT COUNT(*) n FROM land_events WHERE ts>=?", at - DAY),
       organizations: c.lands().filter(l => l.org).length, lands_with_an_event_24h: one("SELECT COUNT(DISTINCT lc) n FROM land_events WHERE ts>=?", at - DAY), oldest_event: (q("SELECT MIN(ts) t FROM land_events").get() as any)?.t ? new Date((q("SELECT MIN(ts) t FROM land_events").get() as any).t).toISOString() : null,
       calls_today: d?.calls || 0, lowest_budget_today: d?.min_left ?? null, stops_today: d?.stops || 0 };
   }
