@@ -142,6 +142,11 @@ try {
   }
   if (cmd === "growth-drops") { const g = a.growth; out(g ? g.drops() : { error: "growth is off" }); process.exit(0); }
   if (cmd === "land-run") { out(await a.land({ dry: argv.includes("--dry"), only: argv.find((x, i) => i > 0 && !x.startsWith("--"))?.replace(/^@/, "") })); process.exit(0); }   // the World's Expansion view: fetch tonight's public-GitHub numbers now
+  if (["post-list", "post-hide", "post-show", "post-delete", "post-wait"].includes(cmd)) {
+    if (["post-hide", "post-show", "post-delete"].includes(cmd) && !/^[0-9a-f]{12}$/.test(argv[1] || "")) usage();
+    if (cmd === "post-wait" && argv[1] && !["on", "off"].includes(argv[1])) usage();
+    out(a[cmd](argv[1])); process.exit(0);
+  }
   if (cmd.startsWith("agent-")) {
     const fn = a[cmd]; if (!fn) usage();
     out(fn(...(cmd === "agent-token-add" ? [clean(argv[1] || ""), argv[2] || "", argv[3] || ""] : argv.slice(1))));
