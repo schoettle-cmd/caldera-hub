@@ -154,10 +154,10 @@ export function streetHub(c: StreetCtx) {
     const base = "/street/" + (w.land ? w.login : "@" + w.handle), sameDay = (t: number) => dayStr(t) === dayStr(at);
     const useNight = !!nt && (want === "battle" || (want === "" && !today.length)), useP = !useNight && hasPrev;
     const from = useNight ? wholeAt(nt!.N - 1) : useP ? prevFrom : b.from, end = useNight ? battleAt(nt!.N) : useP ? prevTo : b.end;
-    const crew = crewFor(w, useNight ? nt : null), live = !useNight && !useP && end < b.to, shown = useNight || !useP ? b.from : from;
+    const crew = crewFor(w, useNight ? nt : null), live = !useNight && !useP && end < b.to, shown = hasPrev ? prevFrom : b.from;   // the build the button opens (?v=build)
     return { v: useNight ? "battle" : "build", handle: w.land ? w.login : w.handle, land: w.land, live, hEnd: live ? Math.round((end - from) / 36) / 100000 : 12,
       d: [dayStr(from), dayStr(from + 24 * HOUR)], ev: evOf(useNight ? rawOf(w, from, wholeAt(nt!.N)) : useP ? rawOf(w, from, end) : today, from), shots: useNight ? nt!.shots : [], omit: useNight ? nt!.omit : 0,
-      links: { build: base + "?v=build", ...(nt ? { battle: base + "?v=battle" } : {}) }, buildLabel: sameDay(shown) ? "Today's build" : "Yesterday's build",
+      links: { build: base + "?v=build", ...(nt ? { battle: base + "?v=battle" } : {}) }, buildLabel: sameDay(shown) ? "Today's build" : dayStr(shown) === dayStr(at - 24 * HOUR) ? "Yesterday's build" : "Build of " + dayStr(shown).slice(4),
       battleLabel: !nt || sameDay(wholeAt(nt.N)) ? "Last night's battle" : "Battle of " + dayStr(battleAt(nt.N)).slice(4), ...(crew ? { crew } : {}) };
   }
   /** the film of one city, or null: unknown, not allowed or no event in 48 hours. The gates run on each request; only the drawing data is kept. */
