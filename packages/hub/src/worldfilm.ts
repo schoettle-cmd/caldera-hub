@@ -97,7 +97,9 @@ export function worldFilm(filmCaptions, filmHalf, filmStills) {
   if (!stage || !window.CALDERA_GROWTH) return;
   var C = null, F = null, caps = [], t = 0, raf = 0, last = 0, paused = false, auto = false, capAt = 0, capIx = -1, stills = null, six = 0, stT = 0, busy = false, edgeT = 0;
   var rm = false; try { rm = matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) {}
-  var weak = (navigator.deviceMemory || 8) <= 4 || (navigator.hardwareConcurrency || 8) <= 4;
+  // under 4 cores or under 4 GB. Exactly 4 is no sign of a weak device: Safari says 4 cores for each device with fewer than 8,
+  // and many good Android phones say 4 GB. A device that is too slow after all leaves the film in step().
+  var weak = (navigator.deviceMemory || 8) < 4 || (navigator.hardwareConcurrency || 8) < 4;
   function A() { return window.CALDERA_FILM; }
   function ev(e, many) { if (window.CALDERA_WEV) window.CALDERA_WEV(e, many); }
   function hubNow() { return Date.now() + (window.CALDERA_SKEW || 0); }
@@ -143,7 +145,7 @@ export function worldFilm(filmCaptions, filmHalf, filmStills) {
   function step() {
     raf = 0; if (!F) return; if (!A().on() || !A().can()) return end('');
     var now = performance.now(), dt = last ? Math.min(100, now - last) : 0; last = now;
-    if (auto && A().slow()) return end('');   // too slow for a film: the live map
+    if (auto && A().slow()) { ev('filmslow'); return end(''); }   // too slow for a film: the live map
     if (!paused) { t = Math.min(F.to, t + dt * (F.to - F.from) / F.ms); show(false); if (t >= F.to) return end('filmdone'); }
     raf = requestAnimationFrame(step);
   }
@@ -161,19 +163,20 @@ export function worldFilm(filmCaptions, filmHalf, filmStills) {
   function play(k, self, key) {
     if (busy) return; busy = true;
     fetch('/v1/world/film?k=' + k, { credentials: 'same-origin' }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); }).then(function (f) {
-      busy = false; if (!(f.end > f.from) || !A() || (self && (F || !A().can() || document.hidden))) return;
+      busy = false; if (self && !(f.end > f.from)) ev('filmnodata');
+      if (!(f.end > f.from) || !A() || (self && (F || !A().can() || document.hidden))) return;
       if (F) end('');
       f.full = f.to; f.to = f.end; f.ms = Math.max(10000, Math.round(DUR * (f.to - f.from) / (f.full - f.from)));
       if (!A().start(f)) return;
       F = f; auto = !!self; paused = false; last = 0; t = f.from; caps = filmCaptions(f, hm); capIx = -1; capAt = 0;
-      if (self) { try { localStorage.setItem(KEY, key); } catch (e) {} ev('filmstart'); }
+      if (self) { try { localStorage.setItem(KEY, key); } catch (e) {} ev('filmstart'); if (rm) ev('filmreduced'); }
       html.classList.add('w-film'); html.classList.toggle('f-rm', rm); stage.classList.toggle('f-battle', k === 'battle'); bB.setAttribute('aria-pressed', String(k === 'build')); bN.setAttribute('aria-pressed', String(k === 'battle'));
       txt(ck.querySelector('.f-ph b'), k === 'build' ? 'Build day' : 'Battle night'); txt(ck.querySelector('.f-nx'), k === 'build' ? 'Next: battle starts 20:00 PT' : 'Next: build starts 08:00 PT');
       bar.querySelector('.f-ticks').innerHTML = (k === 'build' ? [f.from, f.from + 144e5, f.from + 288e5, f.full] : [0, 2, 4, 6, 8, 10].map(function (h) { return h === 10 ? f.night.dawn : f.from + h * 36e5; }).concat([f.full])).map(function (x) { return '<span style="left:' + (100 * (x - f.from) / (f.full - f.from)).toFixed(2) + '%">' + hm(x).slice(0, 2) + '</span>'; }).join('');
       icon(); txt(feed.querySelector('.f-c0'), ''); txt(feed.querySelector('.f-c1'), '');
       skip = document.createElement('button'); skip.type = 'button'; skip.className = 'f-skip'; skip.setAttribute('aria-label', 'Skip to the live map'); skip.onclick = function () { end('filmskip'); }; stage.appendChild(skip);
       if (rm) { stills = filmStills(f); six = 0; still(0); stillNext(); } else { show(true); raf = requestAnimationFrame(step); }
-    }).catch(function () { busy = false; });
+    }).catch(function () { busy = false; if (self && !F) ev('filmnodata'); });
   }
   function pause(v) { paused = v; last = 0; icon(); }
   function seek(x) { t = Math.max(F.from, Math.min(F.to - 1, x)); show(true); }
@@ -187,12 +190,15 @@ export function worldFilm(filmCaptions, filmHalf, filmStills) {
   sc.addEventListener('keydown', function (e) { if (!F) return; var d = { ArrowRight: 9e5, ArrowUp: 9e5, ArrowLeft: -9e5, ArrowDown: -9e5, PageUp: 72e5, PageDown: -72e5 }[e.key], x = e.key === 'Home' ? F.from : e.key === 'End' ? F.to : d ? t + d : null; if (x == null) return; e.preventDefault(); e.stopPropagation(); pause(true); seek(x); });
 
   // ---------------------------------------------------------------- arrival: once per half per browser, on the Now view
+  // Why it did not play by itself is counted once per page view, only for a tab that was seen (as "view" is).
   function arrive(tries) {
-    if (weak || !C) return; var h = filmHalf(C, hubNow()), seen = null; try { seen = localStorage.getItem(KEY); } catch (e) {}
-    if (seen === h.key) return;
-    if (document.hidden || !A()) { if (tries < 600) setTimeout(function () { arrive(tries + 1); }, 1000); return; }
+    if (!C) return; if (document.hidden) return later(tries);
+    if (weak) return ev('filmweak'); var h = filmHalf(C, hubNow()), seen = null; try { seen = localStorage.getItem(KEY); } catch (e) {}
+    if (seen === h.key) return ev('filmseen');
+    if (!A()) return later(tries);
     if (A().can()) play(h.k, true, h.key);
   }
-  clock().then(function () { arrive(0); }).catch(function () { edgeT = setTimeout(edge, 60000); });
+  function later(tries) { if (tries < 600) setTimeout(function () { arrive(tries + 1); }, 1000); }
+  clock().then(function () { arrive(0); }).catch(function () { if (!C && !document.hidden) ev('filmnodata'); edgeT = setTimeout(edge, 60000); });
 }
 export const WORLD_FILM_JS = `(${worldFilm.toString()})(${filmCaptions.toString()},${filmHalf.toString()},${filmStills.toString()});`;

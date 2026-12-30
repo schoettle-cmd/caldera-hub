@@ -5,6 +5,9 @@
  * a tab that never showed (background tab, prerender) is no view.
  * The time-lapse (from version 2): filmstart (it started by itself), filmskip, filmdone (it played by itself to the end),
  * replaybuild and replaynight (a tap on a button; each tap counts). The page sends them through window.CALDERA_WEV.
+ * Why the time-lapse did not play by itself (cal-product-film-start-v1), at most one of these per page view: filmweak (under 4
+ * cores or 4 GB), filmseen (it already played in this half of the day), filmnodata (no clock or no film to play), filmreduced
+ * (reduced motion: still frames instead, so filmstart counts too), filmslow (it started, then stopped on slow frames).
  * Stored: a number per Pacific day, version and event. No cookie, no visitor id, no address.
  */
 import http from "node:http";
@@ -12,7 +15,8 @@ import { BOT_UA, funnelDay } from "./funnel";
 
 /** 1 = before the new show (12-29), 2 = the Pacific clock and its time-lapse */
 export const WATCH_V = 2;
-const VERSIONS = [1, 2], EVS = ["view", "watch20", "watch60", "filmstart", "filmskip", "filmdone", "replaybuild", "replaynight"] as const;
+const VERSIONS = [1, 2], EVS = ["view", "watch20", "watch60", "filmstart", "filmskip", "filmdone", "replaybuild", "replaynight",
+  "filmweak", "filmseen", "filmnodata", "filmreduced", "filmslow"] as const;
 /** one address and browser can add at most this many of one event a day, so a loop can't fill the counts (kept in memory only) */
 const CAP = 100;
 
@@ -35,7 +39,7 @@ export function worldWatch(c: { q: (sql: string) => any; ipOf: (req: http.Incomi
   function report(days = 14) {
     const by = new Map<string, any>();
     for (const r of c.q("SELECT day, v, ev, n FROM world_watch WHERE day>=? ORDER BY day DESC, v DESC").all(funnelDay(now() - (days - 1) * 86_400_000)) as any[]) {
-      const k = r.day + "|" + r.v, o = by.get(k) || { day: r.day, v: r.v, view: 0, watch20: 0, watch60: 0, filmstart: 0, filmskip: 0, filmdone: 0, replaybuild: 0, replaynight: 0 }; o[r.ev] = r.n; by.set(k, o); }
+      const k = r.day + "|" + r.v, o = by.get(k) || { day: r.day, v: r.v, ...Object.fromEntries(EVS.map(e => [e, 0])) }; o[r.ev] = r.n; by.set(k, o); }
     const pct = (a: number, b: number) => b ? Math.round(1000 * a / b) / 10 : null;
     return [...by.values()].map(o => ({ ...o, watch20Pct: pct(o.watch20, o.view), watch60Pct: pct(o.watch60, o.view) }));
   }
