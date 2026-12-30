@@ -40,7 +40,7 @@ export async function streetHubAt(t, { who = ["rae", "sam", "pat", "kim"], port 
     recount(); for (const w of who) h.admin.battle.optIn(ids[w].id, { since: 0 });
     const night = (n = N) => { clock.t = B.battleAt(n) + 1000; recount(); h.admin.battle.resolve(n); };
     const get = (p, hd = {}) => fetch(base + p, { redirect: "manual", headers: hd }).then(async r => ({ status: r.status, text: await r.text(), loc: r.headers.get("location"), hd: r.headers })), api = async (w, v = "") => { const r = await get(`/v1/street/${w}${v ? "?v=" + v : ""}`); return r.status === 200 ? JSON.parse(r.text) : null; };
-    clock.t = t; return { h, db: h.db, base, clock, ids, cookies, ev, land, recount, night, get, api, close, log };
+    clock.t = t; return { h, dir, db: h.db, base, clock, ids, cookies, ev, land, recount, night, get, api, close, log };
   } catch (e) { await close(); throw e; }
 }
 

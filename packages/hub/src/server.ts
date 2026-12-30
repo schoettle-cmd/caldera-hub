@@ -1168,6 +1168,14 @@ p{color:var(--muted)}ul{padding-left:18px}li{margin:6px 0}.card{border:1px solid
       if (!d || !Array.isArray(d.districts) || d.private !== false) return null;
       return applyPrivateMode(d as CityData, PM.modeFor(byHandle(handle))); } catch { return null; }
   }
+  /** publicCityOf, kept until the file or the member's private mode changes: reading and parsing every city took 0.3 s a call, and one street
+   *  list asks for the member list once per member. Shared between callers: read it, never change it. */
+  const cityKept = new Map<string, { k: string; c: any }>();
+  function cityKeptOf(handle: string): any {
+    let k: string; try { const s = fs.statSync(path.join(opts.dataDir, "profiles", handle, "city.html"), { bigint: true }); k = [s.ino, s.size, s.mtimeNs, s.ctimeNs, PM.modeFor(byHandle(handle))].join("|"); } catch { cityKept.delete(handle); return null; }
+    const hit = cityKept.get(handle); if (hit?.k === k) return hit.c;
+    const c = publicCityOf(handle); if (cityKept.size > 5000) cityKept.clear(); cityKept.set(handle, { k, c }); return c;
+  }
   /** a hosted index.html's city preview, redrawn from the projected city when private repos are anonymous or hidden */
   function privatePage(pr: any, rel: string, html: string): string {
     const mode = PM.modeFor(pr); if (mode === "show") return html;
@@ -1253,7 +1261,7 @@ p{color:var(--muted)}ul{padding-left:18px}li{margin:6px 0}.card{border:1px solid
       let login: string | null = loginsOf(pr)[0] || null;
       if (!login) {   // an Obsidian member: the owner of most of the public GitHub repos on their public city
         const n = new Map<string, number>();
-        for (const r of (publicCityOf(pr.handle)?.districts || []).flatMap((d: any) => d.repos || [])) { const m = typeof r.url === "string" && r.public === true ? r.url.match(/^https:\/\/github\.com\/([A-Za-z0-9-]{1,39})\//) : null; if (m) n.set(m[1].toLowerCase(), (n.get(m[1].toLowerCase()) || 0) + 1); }
+        for (const r of (cityKeptOf(pr.handle)?.districts || []).flatMap((d: any) => d.repos || [])) { const m = typeof r.url === "string" && r.public === true ? r.url.match(/^https:\/\/github\.com\/([A-Za-z0-9-]{1,39})\//) : null; if (m) n.set(m[1].toLowerCase(), (n.get(m[1].toLowerCase()) || 0) + 1); }
         login = [...n.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || null;
       }
       return { id: pr.id as string, handle: pr.handle as string, login };
@@ -1267,7 +1275,7 @@ p{color:var(--muted)}ul{padding-left:18px}li{margin:6px 0}.card{border:1px solid
     const w = worldNow(), byH = new Map((q("SELECT * FROM profiles WHERE handle IS NOT NULL").all() as any[]).map(pr => [pr.handle, pr] as [string, any]));
     const lm = new Map(LANDJOB_MEMBERS().map(m => [m.id, m.login] as [string, string | null]));
     return w.members.map(m => byH.get(m.handle)).filter(Boolean).map((pr: any) => ({ id: pr.id, handle: pr.handle, name: pr.name || "@" + pr.handle,
-      created: Date.parse(pr.created || pr.updated || "") || Date.now(), login: lm.get(pr.id) ?? null, city: publicCityOf(pr.handle) }));
+      created: Date.parse(pr.created || pr.updated || "") || Date.now(), login: lm.get(pr.id) ?? null, city: cityKeptOf(pr.handle) }));
   }
   const GROWTH = opts.growth === false || process.env.CALDERA_GROWTH === "0" ? null : growthHub({ q, now: opts.now, fetch: opts.githubFetch || fetch, pause: opts.githubFetch ? 0 : undefined, dataDir: opts.dataDir,
     poll: opts.growthPoll ?? process.env.CALDERA_GROWTH_POLL !== "0", members: growthMembers, token: async id => (await GH.tokenOf(id)) || (await GH.anyToken()),

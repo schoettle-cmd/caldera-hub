@@ -159,3 +159,19 @@ test("a start draws /world and the street list once, before any visitor", async 
     const r = await s.get("/world"); assert.equal(r.status, 200);
   } finally { await s.close(); }
 });
+
+test("the street list reads each member's city at most once a minute, not once per member, and a changed file or mode is read again", async () => {
+  const fs = (await import("node:fs")).default, real = fs.readFileSync; let reads = 0;
+  await withHub(AFTERNOON, async s => {
+    assert.equal((await s.get("/v1/streets")).status, 200);
+    fs.readFileSync = (f, ...a) => { if (String(f).endsWith("city.html")) reads++; return real(f, ...a); };
+    try {
+      const streets = JSON.parse((await s.get("/v1/streets")).text).m; assert.ok(streets.length > 3);
+      s.h.privateModes.set(s.ids.rae.id, "hidden"); later(s); reads = 0; await s.get("/v1/streets"); const first = reads; assert.ok(first >= 1, "a new mode is read");
+      later(s); reads = 0; await s.get("/v1/streets"); assert.ok(reads <= 10, `city files read: ${reads}`);
+      const f = `${s.dir}/profiles/rae/city.html`; assert.ok((await s.api("@rae", "build")).ev.some(e => e.s === "rae/app"));
+      fs.writeFileSync(f, real(f, "utf8").replaceAll(/("name":"app"[^}]*?)"public":true/g, '$1"public":false')); later(s);
+      assert.ok(!(await s.api("@rae", "build")).ev.some(e => e.s === "rae/app"), "a repo that turned private is out with the next file");
+    } finally { fs.readFileSync = real; }
+  });
+});

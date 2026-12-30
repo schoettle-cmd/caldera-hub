@@ -72,10 +72,14 @@ export function streetHub(c: StreetCtx) {
 
   // ---- real events
   /** repo names that the member's own city marks private: an old public event must not name a repo that is private now */
+  const shutKept = new Map<string, { k: string; s: Set<string> }>();   // kept until the city file changes
   function closedRepos(handle: string): Set<string> {
-    const s = new Set<string>();
-    try { const m = fs.readFileSync(path.join(c.dataDir, "profiles", handle, "city.html"), "utf8").match(/<script type="application\/json" id="city-data">([\s\S]{1,3000000}?)<\/script>/);
+    const f = path.join(c.dataDir, "profiles", handle, "city.html"), s = new Set<string>();
+    try {
+      const st = fs.statSync(f, { bigint: true }), k = [st.ino, st.size, st.mtimeNs, st.ctimeNs].join("|"), hit = shutKept.get(handle); if (hit?.k === k) return hit.s;
+      const m = fs.readFileSync(f, "utf8").match(/<script type="application\/json" id="city-data">([\s\S]{1,3000000}?)<\/script>/);
       for (const d of (m ? JSON.parse(m[1]!) : {}).districts || []) for (const r of d.repos || []) if (r?.name && (r.locked || r.priv || r.public === false)) s.add(String(r.name).toLowerCase().split("/").pop()!);
+      if (shutKept.size > 5000) shutKept.clear(); shutKept.set(handle, { k, s });
     } catch { /* no city file */ }
     return s;
   }
