@@ -146,8 +146,8 @@ const HUD = String.raw`  <section id="clock" aria-label="City clock">
   </nav>`;
 
 /** The crew's panel (crew.ts, design/crews): for a member's city when the crews are on. Every other page keeps HUD and CSS as they are. */
-const CREW_CSS = String.raw`:root{--btn:rgba(244,239,230,.08);--btnh:rgba(244,239,230,.16);--panel2:rgba(10,14,24,.94)}
-html[data-theme=light]{--ink:#1b1a17;--dim:#4f5665;--panel:rgba(250,247,240,.93);--line:rgba(27,26,23,.18);--acc:#8a4a00;--btn:rgba(27,26,23,.06);--btnh:rgba(27,26,23,.12);--panel2:rgba(250,247,240,.97)}
+const CREW_CSS = String.raw`:root{--btn:rgba(244,239,230,.08);--btnh:rgba(244,239,230,.16);--panel2:#0a0e18}
+html[data-theme=light]{--ink:#1b1a17;--dim:#4f5665;--panel:rgba(250,247,240,.93);--line:rgba(27,26,23,.18);--acc:#8a4a00;--btn:rgba(27,26,23,.06);--btnh:rgba(27,26,23,.12);--panel2:#faf7f0}
 html[data-theme=light] body[data-ph=battle]{--acc:#0b5c8f}
 html[data-theme=light] #knob{box-shadow:0 0 0 3px rgba(250,247,240,.9)}
 html[data-theme=light] #trk{background:rgba(138,74,0,.4)}html[data-theme=light] #band{background:rgba(11,92,143,.45)}
@@ -191,6 +191,11 @@ button{background:var(--btn)}button:hover{background:var(--btnh)}
  #crewT svg{grid-column:2;grid-row:1/3;width:12px;height:12px;stroke:var(--dim);stroke-width:1.5;fill:none;stroke-linecap:round;stroke-linejoin:round}
  #crew.open #crewT svg{transform:rotate(180deg)}
  #crew:not(.open) #crewB{display:none}
+ #crew #cast{grid-template-columns:repeat(3,1fr);gap:6px}
+ #crew #cast li{grid-template:auto 1fr/21px 1fr;gap:0 6px;font-size:12px;align-items:start;min-height:30px}
+ #cast canvas{width:21px;height:30px}
+ #cast b{align-self:start;gap:4px;white-space:nowrap}
+ #cast li>span{grid-column:2;grid-row:2;font-size:11.5px;line-height:1.25}
  #plan{margin:2px 0 8px;padding-left:8px}#plK{font-size:11px}#plL{font-size:16px}
  #crewF small{flex-basis:auto}
 }

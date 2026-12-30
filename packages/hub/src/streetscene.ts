@@ -598,14 +598,20 @@ function mayorAt(t){const seg=segs();let s=null;for(const e of seg)if(e.t<=t)s=e
 function mayTarget(t){const c=camAt(t,Wb/Hb);let best=null,bd=1e9;for(const L of LOTS)if(L.site){const d=Math.abs(cx(L)-5-c.x);if(d<bd){bd=d;best=L}}return best&&bd<c.w*.36?{x:cx(best)-5,L:best}:{x:c.x-c.w*.2,L:null}}
 function mayDayX(t){let t0=t-.9;for(const k of CAM)if(k.cut&&k.t<=t&&k.t>t0)t0=k.t;let x=0;for(let i=0;i<7;i++)x+=mayTarget(lerp(t0,t,i/6)).x;return x/7}
 function mayorDay(t){const x=mayDayX(t),v=(x-mayDayX(Math.max(0,t-.12)))/.12,L=mayTarget(t).L,cut=CAM.some(k=>k.cut&&k.t<=t&&k.t>t-.13);return{x,mv:!cut&&Math.abs(v)>12,dir:v<0?-1:1,plan:!!L&&L.site.evs.some(e=>t>=e.t&&t<e.t+1.7)}}
+// the general's post at night: the hub's roof, or, when the camera of this film does not show that roof (a very tall hub), the nearest roof it does show
+let postC=null,postA=0;function post(){const asp=Wb/Hb;if(postC&&postA===asp)return postC;postA=asp;const ts=BT?[36,40,44,48,52,56]:[0],top=asp<1?.27:.06;
+ const seen=L=>ts.filter(t=>{const c=camAt(t,asp),z=Wb/c.w,x=Wb/2+(postX(L)-c.x)*z,y=AN*Hb+(roofY(L,t)-c.y)*z;return x>Wb*.04&&x<Wb*.96&&y>Hb*top&&y<Hb*.8}).length;
+ let best=hubL,n=seen(hubL);if(n<ts.length/2)for(const L of LOTS.filter(l=>l.kind&&l!==hubL&&l!==scoutL).sort((a,b)=>Math.abs(a.i-hubL.i)-Math.abs(b.i-hubL.i))){const k=seen(L);if(k>n){n=k;best=L}}
+ return postC=best}
+const postX=L=>Wb<Hb?L.x+L.w-12:L.x+12,roofY=(L,t)=>L?Math.min(6,-facF(L,t)*L.b.fh):6;
 let UW=1,WTF=0,POS=[null,null,null],POSE=['stand','stand','scan'];   // world px per sprite px; wall time for idle motion
-function figs(t){const v=view(t),st=v.st,flip=(Math.floor(WTF/2.6)&1)?-1:1,f2=Math.floor(WTF*3)&1,f4=Math.floor(WTF*6)&1,roofY=L=>L?Math.min(6,-facF(L,t)*L.b.fh):6,seat=i=>DOOR+10+i*11*UW;
- const M={x:DOOR-16,y:6,pose:'stand',dir:1,fr:0,a:1},G={x:DOOR+2,y:6,pose:'stand',dir:1,fr:0,a:1},Sc={x:scoutL?cx(scoutL):BC+60,y:roofY(scoutL),pose:'scan',dir:1,fr:f2,a:1};
+function figs(t){const v=view(t),st=v.st,flip=(Math.floor(WTF/2.6)&1)?-1:1,f2=Math.floor(WTF*3)&1,f4=Math.floor(WTF*6)&1,seat=i=>DOOR+10+i*11*UW;
+ const M={x:DOOR-16,y:6,pose:'stand',dir:1,fr:0,a:1},G={x:DOOR+4+12*UW,y:6,pose:'stand',dir:1,fr:0,a:1},Sc={x:scoutL?cx(scoutL):BC+60,y:roofY(scoutL,t),pose:'scan',dir:1,fr:f2,a:1};
  if(t<31.2||LIVE){const d=mayorDay(t);M.x=d.x;if(d.mv){M.pose='walk';M.dir=d.dir;M.fr=f4}else if(d.plan)M.pose='plan'}
  else{const m=mayorAt(t);M.x=m.x;M.dir=m.dir;if(m.mv){M.pose='walk';M.fr=f4}else if(BT&&t>=33.8&&t<64.2)M.pose='sit'}
  if(st==='plan'||st==='lock')G.pose='watch';
  // the general leads from the hub roof while the battle runs
- if(st==='battle'){const a=BT?clamp((t-32.5)/.4,0,1)*clamp((60.5-t)/.4,0,1):1;if(hubL&&a>0){G.x=Wb<Hb?hubL.x+hubL.w-12:hubL.x+12;G.y=roofY(hubL);G.a=a;G.pose=BT&&INC.some(s=>t>=s.t-.3&&t<s.t+.75)?'brace':'watch'}}
+ if(st==='battle'){const a=BT?clamp((t-32.5)/.4,0,1)*clamp((60.5-t)/.4,0,1):1;if(hubL&&a>0){const L=post();G.x=postX(L);G.y=roofY(L,t);G.a=a;G.pose=BT&&INC.some(s=>t>=s.t-.3&&t<s.t+.75)?'brace':'watch'}}
  if((st==='plan'&&T_FOUND!=null&&t>=T_FOUND&&t<T_FOUND+1.8)||st==='good')Sc.pose='found';
  if(st==='norival'||st==='off'||st==='quiet'||st==='own')Sc.dir=flip;
  if(st==='off'){G.pose='sit';G.x=seat(1)}
