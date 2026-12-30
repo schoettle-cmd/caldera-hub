@@ -154,7 +154,7 @@ export function streetHub(c: StreetCtx) {
     const base = "/street/" + (w.land ? w.login : "@" + w.handle), sameDay = (t: number) => dayStr(t) === dayStr(at);
     const useNight = !!nt && (want === "battle" || (want === "" && !today.length)), useP = !useNight && hasPrev;
     const from = useNight ? wholeAt(nt!.N - 1) : useP ? prevFrom : b.from, end = useNight ? battleAt(nt!.N) : useP ? prevTo : b.end;
-    const crew = crewFor(w, useNight ? nt : null), live = !useNight && !useP && end < b.to, shown = useNight || !useP ? b.from : from;
+    const crew = crewFor(w, useNight ? nt : null), live = !useNight && !useP && end < b.to, shown = hasPrev ? prevFrom : b.from;   // the film the build button opens, also from the battle view
     return { v: useNight ? "battle" : "build", handle: w.land ? w.login : w.handle, land: w.land, live, hEnd: live ? Math.round((end - from) / 36) / 100000 : 12,
       d: [dayStr(from), dayStr(from + 24 * HOUR)], ev: evOf(useNight ? rawOf(w, from, wholeAt(nt!.N)) : useP ? rawOf(w, from, end) : today, from), shots: useNight ? nt!.shots : [], omit: useNight ? nt!.omit : 0,
       links: { build: base + "?v=build", ...(nt ? { battle: base + "?v=battle" } : {}) }, buildLabel: sameDay(shown) ? "Today's build" : "Yesterday's build",

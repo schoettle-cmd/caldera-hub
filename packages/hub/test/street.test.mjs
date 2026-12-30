@@ -83,6 +83,8 @@ test("street: no hit and no result before 08:00 PT; the night before stays up un
     }
     s.clock.t = B.wholeAt(N) + 1000; const d = await s.api("@rae", "battle"); assert.equal(d.v, "battle"); assert.ok(d.shots.length > 0, "public at 08:00");
     assert.ok(d.shots.every(x => x.h >= 12 && x.h < 24), "hits lie in the night");
+    assert.equal(d.buildLabel, "Yesterday's build", "no work yet today: the button of the battle view names the film it opens"); assert.equal((await s.api("@rae", "build")).buildLabel, d.buildLabel);
+    s.clock.t = B.wholeAt(N) + 2 * H; assert.equal((await s.api("@rae", "battle")).buildLabel, "Today's build");
   } finally { await s.close(); }
 });
 
