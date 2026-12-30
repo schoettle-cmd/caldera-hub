@@ -150,3 +150,12 @@ test("street: the World card gets the link for a member's card and for a public 
   assert.deepEqual(await card("https://h/@rae/city.html"), ["/street/@rae"]); assert.deepEqual(await card("https://h/claim/orla"), ["/street/orla"]); assert.deepEqual(await card("https://h/gh/orla"), ["/street/orla"]);
   assert.deepEqual(await card("https://h/claim/nobody"), []); assert.deepEqual(await card("https://h/@orla/city.html"), []);
 });
+
+test("a start draws /world and the street list once, before any visitor", async () => {
+  const s = await streetHubAt(AFTERNOON);
+  try {
+    fillDays(s); s.night(); s.clock.t = AFTERNOON; const m = await s.h.warm();
+    for (const k of ["cities", "growth", "battle", "world", "streets"]) assert.match(m, new RegExp(k + " \\d+"), "step " + k + " ran");
+    const r = await s.get("/world"); assert.equal(r.status, 200);
+  } finally { await s.close(); }
+});

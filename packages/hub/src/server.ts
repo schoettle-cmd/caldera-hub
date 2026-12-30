@@ -4571,6 +4571,11 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
     return { flagged: rows.length, reachable: rows.filter(r => mail.reconnectTo(r.profile_id)).length }; };
 
   return { upgradesRun: upRun, teamRun: () => TEAM ? TEAM.run() : 0, teamId: () => TEAM ? TEAM.id() : "", orpheus: ORPH, connectReport: (from?: string, weeks?: number) => EMP!.connectReport(from, weeks), stuckClaim: (o: any) => EMP.stuckClaim(o), emailPagesDaily: () => EMP.daily(), reconnect: { sweep: (max?: number) => reconnectOn ? reconnectSweep(max) : Promise.resolve(0), stats: reconnectStats, compose: mail.reconnectCompose }, ext, server, privateServer, db, admin, mail, featureMail: FEATURE, notif: () => NOTIF, feed: FEED!, messages: MSG!, guide: GUIDE, offerNamed: () => offerNamed(), digestFor, networkFor, feedReady, headerItems, privateModes: PM, promptPrivateChoice, act: { token: (v: string, h: string, ttl?: number) => actToken(v, h, ttl), read: readAct },
+    /** right after a start: read the members' cities, count the growth log and draw /world once, so the first visitor does not wait for
+     *  it (2 to 4 s). In steps, with room for requests between them. A step that fails is left to the first request, as before. */
+    warm: async () => { const t = Date.now(), steps: [string, () => unknown][] = [["cities", () => worldNow()], ["growth", () => GROWTH?.worldState("day")], ["battle", () => BATTLE?.state()], ["world", () => worldRender(false, null)], ["streets", () => { STREET.asset(); STREET.active(); }]], took: string[] = [];
+      for (const [name, f] of steps) { const s = Date.now(); try { f(); took.push(`${name} ${Date.now() - s}`); } catch (e: any) { console.error("warm", name, e?.message); } await new Promise(r => setTimeout(r, 25)); }
+      return `warm in ${Date.now() - t} ms (${took.join(", ")})`; },
     listen: (port = opts.port || 8787, host = process.env.CALDERA_HOST || "127.0.0.1") => new Promise<number>(r => server.listen(port, host, () => {
       // the live AGENT_BATTLES state, for admin agent-battles-stats (the admin tool runs without the hub's env file)
       try { q("INSERT INTO hub_meta VALUES ('agent_invites_flag', ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v").run(JSON.stringify({ on: invitesLive(), ts: Date.now() })); } catch { /* best effort */ }
@@ -4640,7 +4645,7 @@ if (import.meta.url === `file://${process.argv[1]}` && /server\.js$/.test(proces
     privatePort: Number(process.env.CALDERA_PRIVATE_PORT) || undefined, privateUrl: process.env.CALDERA_PRIVATE_URL || undefined,
     tailnetOwners: Object.fromEntries((process.env.CALDERA_TAILNET_OWNERS || "").split(",").map(s => s.trim().split(":")).filter(x => x.length === 2 && x[0] && x[1]).map(([l, h]) => [l.toLowerCase(), h.toLowerCase()])) });
   console.log(`private extensions loaded: ${hub.ext.loaded.length ? hub.ext.loaded.join(", ") : "none (public fallbacks)"}`);
-  hub.listen().then(p => console.log(`Caldera Hub listening on :${p}`));
+  hub.listen().then(p => { console.log(`Caldera Hub listening on :${p}`); return hub.warm(); }).then(m => console.log(m));
   if (process.env.CALDERA_PRIVATE_PORT) hub.listenPrivate().then(p => console.log(`Caldera private owner address on 127.0.0.1:${p}`));
 }
 export { guideSteps, welcomeText } from "./setupguide";
