@@ -111,9 +111,13 @@ test("homeNight: winners by damage dealt, hit hardest by damage taken, raiders a
 });
 
 // ---------------------------------------------------------------- the live hub
+// From night 2026-12-30 on, a night's result stays hidden until 08:00 PT (pubNight), so with the real clock these tests failed from 20:00
+// to 08:00 PT. The hub runs at a fixed noon PT of today's PT date (an offset clock, so time still moves), as in battle.test.mjs.
+const NOON_PT_OFFSET = (() => { const d = new Date().toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" }); return Date.parse(d + "T20:00:00Z") - Date.now(); })();
+const noonClock = () => Date.now() + NOON_PT_OFFSET;
 async function hubWith(handles) {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), "caldera-homebattle-")); dirs.push(d);
-  const h = createHub({ dataDir: d, siteDir: site, publicUrl: "https://hub.test", githubFetch: async () => new Response("[]", { status: 200 }), growthPoll: false, email: { send: async () => {} }, limits: { newProfilesPerDay: 100 } });
+  const h = createHub({ dataDir: d, now: noonClock, siteDir: site, publicUrl: "https://hub.test", githubFetch: async () => new Response("[]", { status: 200 }), growthPoll: false, email: { send: async () => {} }, limits: { newProfilesPerDay: 100 } });
   const base = "http://127.0.0.1:" + await h.listen(0), ids = {};
   for (const handle of handles) {
     const rr = (name, commits) => ({ name, project: "Work", public: true, language: "TypeScript", commits, weeks: [1, 2, 3], week: 3, today: 0, pushed: new Date().toISOString(), url: `https://github.com/${handle}/${name}` });
@@ -133,7 +137,7 @@ test("live: 0 and 1 real battles on /, the four tags, the map's embed mode", asy
   try {
     let page = await (await get("/")).text();
     assert.match(page, /data-state="b" data-viewer="out"/, "0 battles: State B"); assert.equal(live(page), null); assert.ok(noMarkers(page));
-    const S = h.admin.battle.store, n = B.lastNight(Date.now()), t = B.battleAt(n);
+    const S = h.admin.battle.store, n = B.lastNight(noonClock()), t = B.battleAt(n);
     const shot = (k, a, d, f, u, held = 0) => ({ k, a: ids[a]?.id || a, d: ids[d].id, w: "rocket", ammo: 1, roll: 0, f, lot: 0, t: t + k * 1000, aim: 0, blocked: 0, x: { u, fu: 0, fi: 0, sp: 0, held } });
     S.saveNight(n, { night: "x", fighters: [{ id: ids.rae.id }, { id: ids.sam.id }] }, [shot(1, "rae", "sam", .3, 7e6, 1e6), shot(2, "rae", "sam", 0, 0, 2e6), shot(3, "sam", "rae", .2, 2e6), shot(4, B.RAIDERS, "rae", .2, 3e6)], t);
     page = await (await get("/", UA + " one")).text();
@@ -166,7 +170,7 @@ test("live: 0 and 1 real battles on /, the four tags, the map's embed mode", asy
 test("live: 5+ real battles on a fresh hub show the live strip", async () => {
   const { h, base, ids, close } = await hubWith(["rae", "sam"]);
   try {
-    const S = h.admin.battle.store, n = B.lastNight(Date.now()), t = B.battleAt(n);
+    const S = h.admin.battle.store, n = B.lastNight(noonClock()), t = B.battleAt(n);
     const shot = (k, a, d) => ({ k, a: ids[a].id, d: ids[d].id, w: "rocket", ammo: 1, roll: 0, f: .1, lot: 0, t: t + k * 1000, aim: 0, blocked: 0, x: { u: 1e6, fu: 0, fi: 0, sp: 0, held: 0 } });
     for (let k = 0; k < 6; k++) S.saveNight(n - k, { night: "x", fighters: [{ id: ids.rae.id }, { id: ids.sam.id }] }, [shot(1, k % 2 ? "sam" : "rae", k % 2 ? "rae" : "sam")], t - k * DAY);
     const page = await (await fetch(base + "/", { headers: { "user-agent": UA } })).text(), l = live(page);
