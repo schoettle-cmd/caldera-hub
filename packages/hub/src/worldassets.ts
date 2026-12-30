@@ -12,7 +12,7 @@ import type http from "node:http";
 type Kind = "js" | "css" | "json";
 type File = { kind: Kind; body: Buffer; br: Buffer | null; gz: Buffer | null };
 const TYPE: Record<Kind, string> = { js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", json: "application/json; charset=utf-8" };
-const KEEP_DATA = 6;
+const KEEP_DATA = 12;   // two files a render: the map, and the far lands
 
 export function worldAssets(o: { current: () => void }) {
   const files = new Map<string, File>(), data: string[] = [];

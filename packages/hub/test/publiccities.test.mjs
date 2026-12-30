@@ -208,7 +208,7 @@ test("the seeder grows to the target and stops, asks GitHub's search for more, r
   SEED.setTarget(2); t = T0 + 9 * H; assert.equal(await SEED.tick(), 0, "midnight"); t = T0; assert.equal(await SEED.tick(), 2); assert.deepEqual(live(), ["gaearon", "torvalds"]); assert.equal(await SEED.tick(), 0);
   SEED.setTarget(5); for (let i = 0; i < 60 && live().length < 5; i++) await SEED.tick(); assert.deepEqual(live(), ["fam1", "fam2", "gaearon", "orgx", "torvalds"]); assert.equal(SEED.setTarget(9999), 500);
   g.events = {}; assert.deepEqual((await FR.pruneSeeds()).pruned, [], "quiet cities stay"); g.stars = {}; assert.deepEqual((await FR.pruneSeeds()).pruned, ["orgx"]);
-  const d = FR.districts()[0].repos[0]; assert.deepEqual(Object.keys(d).sort(), ["commits", "language", "name", "pushed", "today", "week"], "the map gets only what it draws");
+  const d = FR.districts()[0].repos[0]; assert.deepEqual(Object.keys(d).sort(), ["commits", "language", "name", "today", "week"], "the map gets only what it draws");
 });
 
 test("Post my city: the owner only, a real public number or none, the post tag and ref on the link and through /gh, counted as people", async () => {
@@ -233,4 +233,14 @@ test("the post text: never 0, one and many", async () => {
   const T = new Function(f + ";return w => { const t = postText(w); return t.n + ' ' + t.text('L'); }")();
   assert.equal(T({ releases: 2, prs: 9 }), "1 I shipped 2 releases this week. This is the city they built: L @caldera_social"); assert.equal(T({ releases: 0, prs: 3 }), "2 3 pull requests merged this week. This is the city they built: L @caldera_social");
   for (const w of [{ releases: 0, prs: 2 }, { releases: 0, prs: 0 }, null]) assert.equal(T(w), "3 My GitHub, drawn as a city: L @caldera_social");
+});
+
+test("the map page: the nearest 130 lands and each land a member added in the first file, the rest in a second file; a removal is gone from both", async () => {
+  const { h, go, FR } = await hub(), city = [{ name: "alpha", language: "Go", commits: 9, week: 0, today: 0, weeks: [], pushed: "2020-05-05T00:00:00Z" }], me = C.newIdentity().id;
+  for (let i = 0; i < 140; i++) FR.store.add({ login: "land" + i, gh_id: 90000 + i, name: "x", repos: 1, adder: i === 139 ? me : "caldera", city }, Date.now());
+  h.db.prepare("INSERT INTO profiles (id, handle, updated) VALUES (?,?,?)").run(me, "adder", new Date().toISOString());
+  const at = async () => JSON.parse((await go(/href="(\/world\/d\/[0-9a-f]+\.json)"/.exec((await go("/world")).html)[1])).html).c, keys = c => c.districts.filter(d => d.uc).map(d => d.nb);
+  let c = await at(); const a = keys(c); assert.equal(a.length, 131); assert.ok(a.includes("@land0") && a.includes("@land139") && !a.includes("@land135")); assert.equal(c.world.fn, 9); assert.deepEqual(Object.keys(c.world.uc).sort(), [...a].sort());
+  const far = JSON.parse((await go(c.world.fu)).html).l; assert.deepEqual(far.map(x => x[0].nb), Array.from({ length: 9 }, (_, i) => "@land" + (130 + i))); assert.equal(far[0][1].name, "land130"); assert.equal(far[0][0].repos[0].pushed, "2020-01-01");
+  const old = c.world.fu; FR.takeOff("land133", null); assert.doesNotMatch((await go(old)).html, /land133/); c = await at(); assert.doesNotMatch((await go(c.world.fu)).html, /land133/); assert.equal(c.world.fn, 8);
 });

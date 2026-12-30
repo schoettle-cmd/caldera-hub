@@ -164,7 +164,7 @@ async function formBody(req: http.IncomingMessage): Promise<Record<string, strin
 const dateOf = (t: number) => new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "America/Los_Angeles" });
 
 export function frontier(c: FrontierCtx) {
-  const S = frontierStore(c.q, c.opt), slim = (r: CityRepo): any => ({ name: r.name, language: r.language, commits: r.commits, week: r.week, today: r.today, ...(r.pushed ? { pushed: String(r.pushed).slice(0, 10) } : {}), ...(r.weeks?.some(Boolean) ? { weeks: r.weeks } : {}) }), isOut = c.opt.out, now = () => (c.now ? c.now() : Date.now());
+  const S = frontierStore(c.q, c.opt), slim = (r: CityRepo): any => ({ name: r.name, language: r.language, commits: r.commits, week: r.week, today: r.today, ...(r.pushed && now() - Date.parse(r.pushed) > 60 * 86_400_000 ? { pushed: "2020-01-01" } : {}), ...(r.weeks?.some(Boolean) ? { weeks: r.weeks } : {}) }), isOut = c.opt.out, now = () => (c.now ? c.now() : Date.now());
   const adderName = (l: Land) => l.adder === SYSTEM_ADDER ? null : c.handleOf(l.adder);
 
   /** what adding this name would do: one of member | land | removed | blocked | org | missing | github | nocode | new (D3, E1).

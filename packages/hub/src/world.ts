@@ -329,6 +329,8 @@ html.w-embed main.w-main>:not(.w-maps){display:none!important}
 html.w-embed .w-maps>:not(.c-stage){display:none!important}
 html.w-embed .w-maps .c-stage{position:fixed!important;inset:0!important;width:100%!important;height:100%!important;min-height:0!important;margin:0!important;border:0!important;border-radius:0!important}
 html.w-embed .c-stage>:not(canvas){display:none!important}`;
+/** lands in the page's first data file */
+export const NEAR_LANDS = 130;
 export function worldPage(w: World, o: { hub: string; nav: string; tools?: unknown[]; growth?: unknown | null; battle?: unknown | null; frontier?: { districts: any[]; meta: Record<string, any>; fs?: Record<string, { slot: number; by: string | null }> } | null;
   /** the Orpheus fleet (fleet.ts), newest link first: listed members only; viewer = the signed-in handle (the ref on Try Orpheus free) */
   fleet?: FleetChip[]; viewer?: string | null;
@@ -340,7 +342,10 @@ export function worldPage(w: World, o: { hub: string; nav: string; tools?: unkno
   // the fleet: members on this map only; orph on the member data draws the pin (1, 2 = Founding Fleet)
   const FL = (o.fleet || []).filter(f => w.members.some(m => m.handle.toLowerCase() === f.handle.toLowerCase()));
   const OL = new Map(FL.map(f => [f.handle.toLowerCase(), f.founding ? 2 : 1]));
-  const data = { ...w.city, districts: [...w.city.districts, ...FD], openBase: "", world: { m: Object.fromEntries(w.members.map(m => ["@" + m.handle, OL.has(m.handle.toLowerCase()) ? { ...m, orph: OL.get(m.handle.toLowerCase()) } : m])), links: w.links, start: w.start, topics: w.topics || [], uc: o.frontier?.meta || {}, fr: o.frontier ? 1 : 0, fs: Object.fromEntries(Object.entries(o.frontier?.fs || {}).filter(([k]) => w.members.some(m => "@" + m.handle === k))) } };
+  // the page carries the lands nearest the middle (and each one a member added); the rest follow in their own file after the first picture
+  const far = o.split && FD.length > NEAR_LANDS ? new Set([...FD].filter(d => !d.by).sort((a, b) => a.slot - b.slot).slice(NEAR_LANDS)) : new Set<any>(), meta = o.frontier?.meta || {}, near = far.size ? FD.filter(d => !far.has(d)) : FD;
+  const farUrl = far.size ? o.split!("json", JSON.stringify({ l: [...far].map(d => [d, meta[d.nb]]) })) : "", farKeys = new Set([...far].map(d => d.nb));
+  const data = { ...w.city, districts: [...w.city.districts, ...near], openBase: "", world: { m: Object.fromEntries(w.members.map(m => ["@" + m.handle, OL.has(m.handle.toLowerCase()) ? { ...m, orph: OL.get(m.handle.toLowerCase()) } : m])), links: w.links, start: w.start, topics: w.topics || [], uc: far.size ? Object.fromEntries(Object.entries(meta).filter(([k]) => !farKeys.has(k))) : meta, fr: o.frontier ? 1 : 0, ...(far.size ? { fu: farUrl, fn: far.size } : {}), fs: Object.fromEntries(Object.entries(o.frontier?.fs || {}).filter(([k]) => w.members.some(m => "@" + m.handle === k))) } };
   const EMB = !!o.embed && !!BT;
   // cal-product-world-weight-v1: with o.split the big parts go to cached files (hash names) and the data to one JSON file;
   // without it (tests, old callers) the page is the same single document as before
