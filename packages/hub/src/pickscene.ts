@@ -118,7 +118,7 @@ for(const s of SH){s.tI=s.st+s.dur;if(!s.hit)continue;s.X.hitT=Math.min(s.X.hitT
 for(const k of['a','b']){
  for(const d of CITY[k].b){const b=d.g=genB(d.seed,d.st,d.w,d.fl,{fh:FHT,noShop:!!d.back}),dk=d.back?.18:0;d.h=d.fl*FHT;
   d.n0=variant(b,.6+dk,.95);d.d0=variant(b,.2+dk,.22);
-  if(d.f){const dm={brk:d.f>=.04?Math.max(1,Math.round(Math.min(.6,d.f)*d.fl)):0,scorch:d.f>=.04?[[.9,5],[.78,4],[.6,3]]:[[.9,1.2]]};d.n1=variant(b,.6,.95,dm);d.d1=variant(b,.2,.22,dm);d.brk=dm.brk}}}
+  if(d.f){const dm={brk:d.f>=.15?Math.max(1,Math.round(Math.min(.6,d.f)*d.fl)):0,scorch:d.f>=.04?[[.9,5],[.78,4],[.6,3]]:[[.9,1.2]]};d.n1=variant(b,.6,.95,dm);d.d1=variant(b,.2,.22,dm);d.brk=dm.brk}}}
 const FAR=(()=>{const o=[];for(const[dark,la]of[[.74,.55],[.34,.1]]){const[c,x]=mk(512,96);x.drawImage(SPR.ridge,200,0,512,150,0,26,512,70);x.drawImage(SPR.far.c,0,0,512,96,0,50,512,46);
   x.globalCompositeOperation='source-atop';x.fillStyle=`rgba(6,8,26,${dark})`;x.fillRect(0,0,512,96);x.globalCompositeOperation='source-over';x.globalAlpha=la;x.drawImage(SPR.far.l,0,0,512,96,0,50,512,46);x.globalAlpha=1;o.push(c)}return o})();
 const GLOW={};function G(c,x,y,r,col,a){if(r<=0||a<=0)return;let g=GLOW[col];if(!g){const[gc,gx]=mk(32,32),rg=gx.createRadialGradient(16,16,0,16,16,16);rg.addColorStop(0,col);rg.addColorStop(1,'rgba(0,0,0,0)');gx.fillStyle=rg;gx.fillRect(0,0,32,32);g=GLOW[col]=gc}

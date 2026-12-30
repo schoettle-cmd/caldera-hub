@@ -117,3 +117,10 @@ test("one quiet link on /world and on a street; CALDERA_PICK=0 closes the page a
   try { for (const p of ["/pick", `/pick/${N}-rae-sam`, `/pick/${N}-rae-sam.png`]) assert.equal((await s.get(p, UA)).status, 404, p); s.clock.t += 600_000; for (const p of ["/world", "/street/@rae"]) assert.ok(!(await s.get(p, UA)).text.includes('href="/pick'), p); }
   finally { delete process.env.CALDERA_PICK; }
 }));
+test("a tower's top breaks off only at a loss of 15% or more, as on the street; a smaller loss leaves marks", () => {
+  const m = /const dm\s*=\s*(\{\s*brk:[\s\S]*?\})\s*;\s*d\.n1\s*=/.exec(G.pickScript()); assert.ok(m, "the scene sets the damage picture");
+  const look = f => vm.runInNewContext(`(d=>(${m[1]}))({f:${f},fl:40})`);
+  for (const f of [.018, .034, .1074, .149]) assert.equal(look(f).brk, 0, `${f}`);
+  for (const f of [.15, .4]) assert.equal(look(f).brk, Math.round(f * 40), `${f}`);
+  assert.equal(look(.1074).scorch.length, 3); assert.equal(look(.034).scorch.length, 1);
+});
