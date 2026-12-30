@@ -124,3 +124,124 @@ test("a tower's top breaks off only at a loss of 15% or more, as on the street; 
   for (const f of [.15, .4]) assert.equal(look(f).brk, Math.round(f * 40), `${f}`);
   assert.equal(look(.1074).scorch.length, 3); assert.equal(look(.034).scorch.length, 1);
 });
+
+// ---- cal-product-pick-fix-v1 ----
+const O = await load("oldcity.ts"), ST = await load("streetpage.ts"), SC = await load("pickscene.ts");
+const row = (from, w, f, o = {}) => ({ from, w, f, hit: f > 0 && !o.stop, stop: false, ...o });
+/** the data of a duel for the scene and the page, without a hub */
+function duel(shots, o = {}) {
+  const list = shots.map(s => ({ tw: 0, clock: "22:00", ...s })), a = P.skyline("rae", [], o.fa ?? 23), b = P.skyline("sam", [], o.fb ?? 31); P.toScale(a, b);
+  const total = o.total ?? list.length, res = o.res || { win: "a", near: false, a: .27, b: .53 };
+  return { key: "1-rae-sam", dateShort: "Wed Dec 30", dateLong: "Wed Dec 30, 2026", clock: true, older: false, total, teaser: false, film: P.filmLen(list.length), res, why: o.why ?? null, url: "http://x/pick/1-rae-sam", friend: o.friend ?? null, alt: false,
+    a: { h: "rae", col: "#e9a820", shield: o.sa ?? null, floors: 23, b: a }, b: { h: "sam", col: "#2e86de", shield: o.sb ?? null, floors: 31, b }, shots: list };
+}
+/** a canvas that keeps what is drawn: fills by colour, lines with their alpha, and the colours of the glows made */
+function canvas(log) {
+  const g = { addColorStop: (_, c) => log.push(["stop", c]) }, st = { globalAlpha: 1 }, cv = { width: 0, height: 0, style: {}, getContext: () => ctx };
+  const ctx = new Proxy(st, { set: (o, k, v) => { o[k] = v; return true; }, get: (o, k) => k === "canvas" ? cv : k in o ? o[k] : /Gradient$|Pattern$/.test(k) ? () => g
+    : k === "fillRect" ? (x, y, w, h) => log.push(["rect", o.fillStyle, x, y, w, h]) : k === "stroke" ? () => log.push(["line", o.strokeStyle, o.globalAlpha])
+    : /ImageData$/.test(k) ? (...a) => ({ data: new Uint8ClampedArray(4 * (a[2] || a[0]) * (a[3] || a[1])) }) : k === "measureText" ? () => ({ width: 10 }) : () => {} });
+  return cv;
+}
+/** one picture of the scene at `t` seconds: what was drawn, and the colours of the glows made for it */
+function frame(d, t, mode = "film", now = 0) {
+  const log = [], made = [], S = SC.pickScene(d, (w, h) => { const c = canvas(made); c.width = w; c.height = h; return [c, c.getContext()]; }), cv = canvas(log); made.length = 0;
+  S.drawScene({ c: cv.getContext(), cv, W: 500, H: 330, GY: 262, CA: 110, CB: 390, RX: 58 }, t, mode, now);
+  return { S, log, made, has: c => log.some(l => l[0] === "rect" && l[1] === c), glow: c => made.some(m => m[1] === c), domes: log.filter(l => l[0] === "line" && l[1] === "#9fe8ff") };
+}
+/** the page's own script in a small fake page, one call of tick() for each picture */
+function page(d, o = {}) {
+  const els = new Map(), events = [], node = id => { const kids = new Map(), c = canvas([]); return Object.assign(c, { id, dataset: {}, hidden: false, textContent: "", innerHTML: "", className: "", offsetHeight: o.high?.[id] ?? 80, appendChild() {}, setAttribute() {},
+    querySelector: q => kids.get(q) || kids.set(q, node(id + q)).get(q), getBoundingClientRect: () => ({ top: 500, bottom: 200 }) }); };
+  const get = id => els.get(id) || els.set(id, node(id)).get(id), body = node("body"); let raf, ms = 0; body.dataset = {};
+  const document = { documentElement: node("html"), body, title: "t", getElementById: get, createElement: () => node("new"), querySelector: q => q === "body" ? body : get(q), addEventListener() {} };
+  const ctx = { document, innerWidth: 390, innerHeight: 844, addEventListener() {}, matchMedia: q => ({ matches: /reduce/.test(q) && !!o.rm, addEventListener() {} }), navigator: {}, requestAnimationFrame: f => { raf = f; }, fetch: (_, r) => { events.push(r.body); return Promise.resolve(); }, performance: { now: () => ms }, console };
+  ctx.window = ctx; ctx.PICK = d; vm.createContext(ctx); vm.runInContext(G.pickScript(), ctx);
+  return { get, body, events, tick: (step = 50) => { ms += step; raf(ms); } };
+}
+
+test("1: the old buildings: the handle decides them, two cities differ, and /street and /pick use the same ones", () => {
+  const names = ["rae", "sam", "pat", "kim", "jvh", "orion", "ada", "lin"], look = names.map(h => O.oldBuildings(h).map(b => b.slice(0, 3).join()).join("|"));
+  names.forEach((h, i) => { const l = O.oldBuildings(h); assert.equal(l.map(b => b.slice(0, 3).join()).join("|"), look[i], "the same each time"); assert.equal(l.length, 5); for (const b of l) assert.ok(b[2] >= 6 && b[2] <= 17 && b[1] >= 38 && b[1] <= 50); });
+  assert.equal(new Set(look).size, names.length);
+  assert.ok(new Set(names.map(h => O.oldBuildings(h).map(b => b[0]).join())).size > 4, "the order of the styles changes"); assert.ok(new Set(names.map(h => O.oldBuildings(h).map(b => b[2]).join())).size > 4, "the heights change");
+  const js = ST.streetScript(); assert.ok(js.includes(O.oldBuildings.toString())); assert.doesNotThrow(() => new vm.Script(js));
+  for (const h of names) { const own = O.oldBuildings(h).sort((x, y) => y[2] - x[2]); assert.deepEqual(P.skyline(h, []).map(b => [b.st, b.fl, b.seed]), own.map(b => [b[0], b[2], b[3]])); }
+});
+test("1: the tallest tower has its stored floors, on one scale for both cities, and a shot still names its tower by size", () => {
+  const ev = Array.from({ length: 8 }, (_, h) => ({ h, k: "c", s: "big", n: 9 }));
+  for (const [fa, fb] of [[23, 31], [4, 9], [31, 62], [12, 100]]) { const a = P.skyline("rae", ev, fa), b = P.skyline("sam", [], fb); P.toScale(a, b);
+    const hi = Math.max(1, fb / 31); assert.equal(a[0].fl, Math.max(2, Math.round(fa / hi))); assert.equal(b[0].fl, Math.round(fb / hi)); assert.ok(b[0].fl <= 31);
+    for (const l of [a, b]) l.forEach((o, i) => assert.ok(!i || o.fl <= l[i - 1].fl, "in the order of size")); }
+  const S = frame(duel([row("a", "shell", .1, { tw: 1 }), row("b", "rocket", .1, { tw: 0 })]), 10).S;
+  assert.equal(S.SH[0].X.fl, P.skyline("sam", [], 31)[1].fl); assert.equal(S.SH[1].X.fl, 23);
+});
+test("1: the page of a real duel carries the stored floors as heights", () => with_([["rae", "sam", .1, { lot: 0, x: '{"fl":19}' }], ["sam", "rae", .2, { lot: 0, x: '{"fl":22}' }]], async s => {
+  const d = dataIn((await s.get(`/pick/${N}-rae-sam`, UA)).text); assert.deepEqual([d.a.b[0].fl, d.b.b[0].fl], [22, 19]); assert.deepEqual([d.a.floors, d.b.floors], [22, 19]);
+}));
+test("2: a shield at 0 or with no value has no dome and no flash; above 0 the dome is stronger with the value", () => {
+  const shots = [row("a", "rocket", 0), row("b", "shell", .1)], all = d => { let hit = false, dome = 0; for (let t = 0; t < d.film; t += .25) { const f = frame(d, t); hit ||= f.has("#bff2ff"); dome += f.domes.length; } return { hit, dome }; };
+  assert.deepEqual(all(duel(shots, { sa: 0, sb: 0 })), { hit: false, dome: 0 }); assert.deepEqual(all(duel(shots)), { hit: false, dome: 0 });
+  const one = duel(shots, { sa: 0, sb: 40 }); assert.equal(frame(one, 7).domes.length, 1); assert.ok(all(one).hit);
+  const first = { ...duel(shots, { sa: 0, sb: 0 }), teaser: true }; for (let n = 0; n < 9; n += .25) { const f = frame(first, 0, "first", n); assert.ok(!f.has("#bff2ff") && !f.domes.length); }
+  const lines = [5, 30, 60, 100].map(v => frame(duel(shots, { sa: v, sb: v }), 7).domes[0][2]); lines.forEach((v, i) => assert.ok(!i || v > lines[i - 1], lines.join()));
+});
+test("3 and 5: the friend's label and the result bars use neutral colours, the same for both cities", () => {
+  const h = G.pickPage(duel([row("a", "shell", .1)]), { js: "x", hub: "http://x", friend: "b", alt: false });
+  assert.match(h, /\.pick \.tag\{[^}]*background:#f4efe6;color:#0a0e18/); assert.match(h, /html\[data-theme=light\] \.pick \.tag\{background:#1b1a17;color:#f4efe6\}/);
+  assert.ok(!/\.dm\.less/.test(h)); assert.ok(!G.pickScript().includes("' less'"));
+});
+test("4: a shell is a round ball with no flame and no smoke; the other weapons keep theirs in their own colour", () => {
+  const at = w => { const d = duel([row("a", w, .1)]), S = frame(d, 0).S; return frame(d, S.SH[0].st + S.SH[0].dur * .6); };
+  const s = at("shell"); assert.ok(s.has("#FFD24A")); for (const c of ["#b9bfce", "#ffd9a0", "#7c869a", "#e8ecf4"]) assert.ok(!s.has(c), c); assert.ok(!s.glow("#ffb060"));
+  for (const [w, c] of [["rocket", "#9FD8FF"], ["tactical", "#FF7A1F"], ["cruise", "#B9A6FF"]]) { const f = at(w); assert.ok(f.has(c) && f.has("#b9bfce") && f.glow("#ffb060"), w); assert.ok(!f.has("#FFD24A"), w); }
+});
+test("6: 11 seconds for each shot, one length for the film, its text and its last event", () => {
+  assert.deepEqual([1, 2, 3, 4, 9].map(P.filmLen), [27, 38, 49, 60, 60]);
+  for (const n of [1, 2, 3, 4]) { const d = duel(Array.from({ length: n }, (_, i) => row(i % 2 ? "b" : "a", "rocket", .1))), S = frame(d, 0).S; assert.equal(S.FILM, d.film); assert.equal(S.SLOT, 11); assert.ok(S.SH.every((s, i) => s.st === 8 + 11 * i));
+    assert.ok(G.pickDesc(d).endsWith(`then watch ${d.film} seconds`)); }
+  assert.ok(!/60 seconds/.test(G.pickScript()));
+  const p = page(duel([row("a", "shell", .1), row("b", "rocket", .2)], { why: "One hit each. The rocket did more damage than the shell." })); p.tick(); p.get("pa").onclick(); let t = 0;
+  while (p.body.dataset.state === "film" && t < 90) { assert.ok(!p.events.includes("pick_watched")); assert.equal(p.get("why").textContent, "", "no reason before the result"); p.tick(20); t += .02; }
+  assert.ok(Math.abs(t - 38) < .3, `ended at ${t}`); assert.equal(p.events.filter(e => e === "pick_watched").length, 1); assert.equal(p.get("why").textContent, "One hit each. The rocket did more damage than the shell."); assert.equal(p.get("why").hidden, false);
+});
+test("6: the day comes before the end of every film, and a hit that breaks a tower burns at the break", () => {
+  // the first three colours of a picture are its sky: at the end of the film it is the sky of the result
+  for (const n of [1, 2, 4]) { const d = duel(Array.from({ length: n }, () => row("a", "rocket", .01))), sky = (t, m) => frame(d, t, m).log.filter(l => l[0] === "stop").slice(0, 3).join();
+    assert.equal(sky(d.film - .5, "film"), sky(d.film, "res")); assert.notEqual(sky(d.film - 9, "film"), sky(d.film, "res")); }
+  const R = f => { const d = duel([row("a", "rocket", f)]), log = [], S = SC.pickScene(d, (w, h) => { const c = canvas(log); c.width = w; c.height = h; return [c, c.getContext()]; }), g = { c: canvas(log).getContext(), W: 500, H: 330, GY: 262, CA: 110, CB: 390, RX: 58 }; S.drawScene(g, 1, "film", 0); return { y: g.path(S.SH[0]).b.y, X: S.SH[0].X, top: g.pos("b", S.SH[0].X).top }; };
+  const small = R(.01), big = R(.5); assert.equal(small.X.brk, 0); assert.ok(big.X.brk > 10); assert.ok(big.y > big.top + big.X.brk * big.X.h / big.X.fl, "at the new top, not in the air"); assert.ok(small.y < big.y);
+});
+test("6: the reason line is true for each kind of battle, or there is none", () => {
+  const h = { a: "rae", b: "sam" }, why = (win, ...s) => P.whyOf(s, win, h), stop = { stop: true };
+  assert.equal(why("a", row("a", "rocket", .5), row("b", "shell", .2)), "One hit each. The rocket did more damage than the shell.");
+  assert.equal(why("b", row("a", "tactical", .1), row("b", "cruise", .2)), "One hit each. The cruise missile did more damage than the tactical missile.");
+  assert.equal(why("a", row("a", "shell", .5), row("b", "shell", .2)), "One hit each. The hit on @sam did more damage.");
+  assert.equal(why("a", row("a", "shell", .5), row("a", "shell", .5), row("b", "shell", .2)), "@sam took 2 hits. @rae took 1.");
+  assert.equal(why("a", row("a", "cruise", .9), row("b", "shell", .1), row("b", "shell", .1)), "@sam took fewer hits, but they did more damage.");
+  assert.equal(why("a", ...[1, 2, 3].flatMap(() => [row("a", "rocket", .3), row("b", "rocket", .1)])), "3 hits each. The hits on @sam did more damage.", "all six shots count, not only the four of the film");
+  assert.equal(why("a", row("a", "rocket", .3), row("b", "rocket", 0, stop)), "The shield of @rae stopped every shot.");
+  assert.equal(why("a", row("a", "rocket", .3), row("b", "rocket", 0, stop), row("b", "shell", 0)), "No shot at @rae did damage.");
+  assert.equal(why(null, row("a", "rocket", 0, stop), row("b", "rocket", 0, stop)), "The shields stopped every shot.");
+  assert.equal(why(null, row("a", "rocket", 0), row("b", "rocket", 0, stop)), "No shot did damage.");
+  assert.equal(why(null, row("a", "rocket", .2), row("b", "shell", .2)), null, "a tie with hits"); assert.equal(why("a"), null);
+  assert.equal(why("a", row("a", "rocket", .2), row("b", "shell", .1, stop)), null, "a stopped shot with damage");
+});
+test("6: the reason comes from the settled rows and is not on the page outside its data", () => with_([["rae", "sam", .5, { w: "rocket" }], ["sam", "rae", .2, { w: "shell" }]], async s => {
+  const h = (await s.get(`/pick/${N}-rae-sam`, UA)).text, d = dataIn(h); assert.equal(d.why, "One hit each. The rocket did more damage than the shell."); assert.equal(d.film, 38);
+  assert.ok(!h.replace(/<script>window\.PICK=.*?<\/script>/s, "").includes("One hit each")); assert.match(h, /content="A real battle from [^"]*then watch 38 seconds"/);
+}));
+test("8, 9 and 10: cards of one height; the last still has only Show result; a slow device says Showing stills", () => {
+  const two = () => duel([row("a", "shell", .1), row("b", "rocket", .2)]), p = page(two(), { rm: true, high: { pa: 96, pb: 78 } });
+  assert.deepEqual([p.get("pa").style.minHeight, p.get("pb").style.minHeight], ["96px", "96px"]);
+  p.tick(); p.get("pa").onclick(); p.tick(); assert.equal(p.get("fnote").textContent, "Motion is off. Stills only"); assert.equal(p.get("skip").hidden, false); assert.equal(p.get("next").textContent, "Next shot");
+  p.get("next").onclick(); p.tick(); assert.equal(p.get("skip").hidden, true); assert.equal(p.get("next").hidden, false); assert.equal(p.get("next").textContent, "Show result");
+  p.get("next").onclick(); assert.equal(p.body.dataset.mode, "res"); assert.ok(p.events.includes("pick_watched"));
+  const q = page(two()); q.tick(); q.get("pb").onclick(); for (let i = 0; i < 20 && q.body.dataset.state === "film"; i++) q.tick(200);
+  assert.equal(q.body.dataset.state, "stills"); assert.equal(q.get("fnote").textContent, "Showing stills");
+  const one = page(duel([row("a", "shell", .1)]), { rm: true }); one.tick(); one.get("pa").onclick(); one.tick(); assert.equal(one.get("skip").hidden, true);
+});
+test("7: the link on /world is 44 px high and directly below the map", () => with_([["rae", "sam", .1], ["sam", "rae", .2]], async s => {
+  const h = (await s.get("/world", UA)).text, i = h.indexOf('href="/pick?ref=world"'); assert.ok(i > 0); assert.match(h.slice(i, i + 120), /min-height:44px/);
+  const map = h.indexOf('id="stage"'), next = ['id="g-bar"', 'id="b-bar"', 'class="w-extras"'].map(q => h.indexOf(q)).filter(n => n > 0); assert.ok(map > 0 && map < i && next.every(n => n > i));
+}));

@@ -3,6 +3,7 @@
  * the scene script (streetscene.ts) as its own cached file, which only this page loads.
  */
 import { streetScene } from "./streetscene";
+import { oldBuildings } from "./oldcity";
 import type { StreetData } from "./street";
 
 const esc = (s: string) => s.replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]!));
@@ -241,7 +242,7 @@ function step(){var n=performance.now();if(last)sum+=Math.min(n-last,3000);last=
 iv=setInterval(step,1000);d.addEventListener('visibilitychange',step);step()})();`;
 
 let js = "";
-export const streetScript = () => js ||= `(${streetScene.toString()})(window.STREET);`;
+export const streetScript = () => js ||= `(${streetScene.toString()})(window.STREET,${oldBuildings.toString()});`;
 
 export function streetPage(d: StreetData, o: { city: string; js: string; hub: string; pick?: boolean }): string {
   const t = `@${d.handle}: ${d.v === "battle" ? d.battleLabel.replace(/^L/, "l") : "the build day"} on Caldera`;

@@ -10,7 +10,7 @@ import type { PickData, Side } from "./pick";
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 /** the title and the description of the link: the question, both cities and the day. Never the result */
 export const pickTitle = (d: PickData) => `Which city took less damage? @${d.a.h} vs @${d.b.h}`;
-export const pickDesc = (d: PickData) => `A real battle from ${d.dateShort}. Pick one, then watch 60 seconds`;
+export const pickDesc = (d: PickData) => `A real battle from ${d.dateShort}. Pick one, then watch ${d.film} seconds`;
 
 const CSS = `:root{--ink:#f4efe6;--dim:#c3c8d4;--panel:rgba(10,14,24,.8);--line:rgba(244,239,230,.14);--acc:#8fd3ff;--onacc:#0a0e18;--btn:rgba(244,239,230,.08);--btnh:rgba(244,239,230,.16);
  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--ca:#e9a820;--cb:#2e86de}
@@ -47,7 +47,8 @@ button:focus-visible,a:focus-visible,select:focus-visible{outline:2px solid var(
 .pick b{display:flex;align-items:center;font:600 15px var(--mono);margin-bottom:4px;max-width:100%}
 .pick .pl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pick .fact{color:var(--dim);font:13px var(--mono);font-variant-numeric:tabular-nums}
-.pick .tag{position:absolute;left:10px;top:-24px;font:11px var(--mono);background:var(--cb);color:#fff;border-radius:6px;padding:2px 6px}
+.pick .tag{position:absolute;left:10px;top:-24px;font:11px var(--mono);background:#f4efe6;color:#0a0e18;border-radius:6px;padding:2px 6px}
+html[data-theme=light] .pick .tag{background:#1b1a17;color:#f4efe6}
 #truth{position:absolute;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 32px);bottom:max(16px,env(safe-area-inset-bottom));text-align:center;font:12px var(--mono);color:#dfe4ee;background:rgba(10,14,24,.78);border-radius:6px;padding:3px 8px}
 /* alternative first screen: the cities are the buttons */
 body[data-state=alt] #ask{padding:12px 16px}
@@ -78,9 +79,9 @@ body[data-state=alt] .pick:hover{background:rgba(244,239,230,.06)}
 .dm .h{display:flex;align-items:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dm .tr{height:6px;background:var(--btnh);border-radius:3px;position:relative}
 .dm .tr i{position:absolute;left:0;top:0;bottom:0;border-radius:3px;background:var(--dim);min-width:2px}
-.dm.less .tr i{background:var(--acc)}
 .dm .v{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
 .meta{font:12px/1.5 var(--mono);color:var(--dim)}
+#why{margin:-6px 0 12px;font-size:14px;overflow-wrap:anywhere}
 #rmeta{margin:8px 0 12px}
 .hint{text-align:center;margin-top:8px}
 .nextstep{display:flex;align-items:center;justify-content:center;min-height:44px;margin:4px -8px -8px;color:var(--ink);font:14px var(--sans);text-decoration:underline;text-decoration-color:var(--dim);text-underline-offset:3px;border-radius:8px}
@@ -139,6 +140,7 @@ const BODY = `<canvas id="c" role="img" aria-label="Two pixel cities at night ac
  <section id="res" class="panel" aria-live="polite">
   <p class="yp">Your pick <b id="yp2"></b></p>
   <h2 id="rh"></h2>
+  <p id="why" hidden></p>
   <div class="dm" id="dma"><span class="h"></span><span class="tr"><i></i></span><span class="v"></span></div>
   <div class="dm" id="dmb"><span class="h"></span><span class="tr"><i></i></span><span class="v"></span></div>
   <p class="meta" id="rmeta"></p>
@@ -173,11 +175,12 @@ function fill(){
  const yp=pick?sw(pick)+at(pick):'';$('yp1').innerHTML=yp;$('yp2').innerHTML=yp;
  // film
  const bar=$('bar');if(!bar.dataset.t){bar.dataset.t=1;for(const s of SH){const i=document.createElement('s');i.style.left=s.st/FILM*100+'%';bar.appendChild(i)}}
- $('next').hidden=st!=='stills';$('fnote').textContent=st==='stills'?'Motion is off. Stills only':'';
+ $('next').hidden=st!=='stills';$('fnote').textContent=st!=='stills'?'':RM?'Motion is off. Stills only':'Showing stills';
  // result
  if(mode==='res'){const d=DATA.res,win=d.win,near=d.near,mx=Math.max(d.a,d.b)*1.15||1;
   $('rh').textContent=!win?'A tie. Both cities lost the same share':near?'Very close. '+at(win)+' took a little less damage':pick===win?'Good call. '+at(win)+' took less damage':at(win)+' took less damage';
-  for(const k of['a','b']){const r=$('dm'+k);r.className='dm'+(k===win?' less':'');r.querySelector('.h').innerHTML=sw(k)+at(k);r.querySelector('.tr i').style.width=d[k]/mx*100+'%';r.querySelector('.v').textContent=pct(d[k])}
+  for(const k of['a','b']){const r=$('dm'+k);r.querySelector('.h').innerHTML=sw(k)+at(k);r.querySelector('.tr i').style.width=d[k]/mx*100+'%';r.querySelector('.v').textContent=pct(d[k])}
+  $('why').textContent=DATA.why||'';$('why').hidden=!DATA.why;
   $('rmeta').textContent='Share of a tower each city lost to the other city\u2019s hits. Real battle, night of '+DATA.dateLong;
   $('share').textContent=copied?'Link copied':'Send this battle to a friend';$('hint').textContent=copied?'Paste it in a chat. Your friend sees your pick, not the result':'Your friend sees your pick, not the result'}
 }
@@ -189,6 +192,7 @@ function layout(snap){const vw=innerWidth,vh=innerHeight,phone=vw<=700;S=clamp(M
  const W=Math.ceil(vw/S),H=Math.ceil(vh/S);if(cv.width!==W||cv.height!==H){cv.width=W;cv.height=H;cv.style.width=W*S+'px';cv.style.height=H*S+'px';R.c.imageSmoothingEnabled=false}
  const sep=phone?W/2:Math.min(W*.42,300);Object.assign(R,{W,H,CA:Math.round(W/2-sep/2),CB:Math.round(W/2+sep/2),RX:Math.min(58,Math.floor(sep/2)-2)});
  const pw=phone?(vw-36)/2:220;for(const[k,C]of[['a',R.CA],['b',R.CB]]){const b=$('p'+k);b.style.cssText='';b.style.width=pw+'px';b.style.left=clamp(C*S,pw/2+12,vw-pw/2-12)+'px'}
+ if(st!=='alt'){const h=Math.max($('pa').offsetHeight,$('pb').offsetHeight);for(const k of['a','b'])$('p'+k).style.minHeight=h+'px'}
  const el=st==='alt'?$('truth'):mode==='first'?$('pa'):mode==='film'?$('film'):$('res'),top=el.getBoundingClientRect().top||vh*.8,tb=$('ask').getBoundingClientRect();
  const minTop=(mode==='first'?tb.bottom+8:44)/S;gyT=Math.round(Math.min(H-14,Math.max(top/S-(st==='alt'?12:18),minTop+TOWER)));if(snap||RM||!R.GY)R.GY=gyT;
  if(st==='alt')for(const k of['a','b']){const b=$('p'+k),w=R.RX*2*S-8;b.style.width=w+'px';b.style.left=(k==='a'?R.CA:R.CB)*S+'px';b.style.height=(TOWER+6)*S+'px';b.style.bottom=(vh-gyT*S-$('picks').getBoundingClientRect().top+0)*-1+'px';b.style.bottom=($('picks').getBoundingClientRect().top-gyT*S)+'px'}}
@@ -197,7 +201,7 @@ function hud(){if(mode!=='film')return;let i=SH.findIndex(s=>T<s.st+SLOT);if(i<0
  $('cnt').textContent=T<T_FIRST?all:T>=T_DAWN?'':'Shot '+(i+1)+' of '+NS+(DATA.total>NS?' ('+all+')':'');
  const cap=T<T_FIRST?'20:00 PT. Night falls'+(up?'. The shields go up':''):T>=T_DAWN?(DATA.clock?'08:00 PT. ':'')+'The smoke clears':D.clock+' PT. '+(T<s.tI?at(D.from)+' fires '+(WNAME[D.w]||'a shot'):D.hit?'A hit on '+at(s.tk):D.stop?'The shield of '+at(s.tk)+' stops it':'No damage to '+at(s.tk));
  if($('cap').textContent!==cap)$('cap').textContent=cap;
- $('fill').style.width=T/FILM*100+'%';if(st==='stills')$('next').textContent=still>=NS-1?'Show result':'Next shot'}
+ $('fill').style.width=T/FILM*100+'%';const end=st==='stills'&&still>=NS-1;$('skip').hidden=end;if(st==='stills')$('next').textContent=end?'Show result':'Next shot'}
 function finish(full){playing=false;if(full)ev('pick_watched');setState('res')}
 for(const k of['a','b'])$('p'+k).onclick=()=>{pick=k;ev('pick_made');setState(RM?'stills':'film')};
 $('skip').onclick=()=>finish(false);

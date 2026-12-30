@@ -97,7 +97,7 @@ function genFar(seed,pal){const r=rng(seed),W=512,H=96,[c,x]=mk(W,H),[l,lx]=mk(W
 function genRidge(){const W=1024,H=150,[c,x]=mk(W,H);for(let i=0;i<W;i++){const a=i/W*TAU,h=46+22*Math.sin(a*2+1)+14*Math.sin(a*5+2)+7*Math.sin(a*13)+4*Math.sin(a*29+1);x.fillStyle='#6f86a6';x.fillRect(i,H-h,1,h);x.fillStyle='#8aa0bd';x.fillRect(i,H-h,1,3+4*Math.abs(Math.sin(a*9)))}
  return c}
 const SPR={far:genFar(5,['#5f7391','#6c809c','#566a88','#7386a2']),ridge:genRidge()};
-const FHT=6,TOWER=31*FHT+27,FILM=60,T_FIRST=8,T_DAWN=52;
+const FHT=6,TOWER=31*FHT+27,FILM=DATA.film,T_FIRST=8,T_DAWN=FILM-8;
 const WCOL={shell:'#FFD24A',rocket:'#9FD8FF',tactical:'#FF7A1F',cruise:'#B9A6FF'};
 const SKN=[[8,10,28],[16,22,52],[38,44,84]],SKD=[[46,60,108],[132,120,160],[246,182,140]];
 const CITY={a:{col:DATA.a.col,b:DATA.a.b.map(d=>({...d}))},b:{col:DATA.b.col,b:DATA.b.b.map(d=>({...d}))}};
@@ -128,15 +128,17 @@ const bez=(a,k,b,u)=>{const v=1-u;return{x:v*v*a.x+2*v*u*k.x+u*u*b.x,y:v*v*a.y+2
 function rocket(c,p,col,big){c.save();c.translate(Math.round(p.x),Math.round(p.y));c.rotate(p.ang);const n=big?2:0;
  c.fillStyle='#7c869a';c.fillRect(-5-n,-2,2,5);c.fillStyle='#e8ecf4';c.fillRect(-4-n,-1,7+n,3);c.fillStyle=col;c.fillRect(3,-1,2,3);c.restore();
  G(c,p.x-Math.cos(p.ang)*(7+n),p.y-Math.sin(p.ang)*(7+n),6+n,'#ffb060',.95)}
+// a shell is a small round ball: no flame, no smoke
+function shell(c,p){P(c,p.x,p.y,2,WCOL.shell,1)}
 function trail(c,a,k,b,u,now){for(let j=1;j<26;j++){const uj=u-j*.016;if(uj<0)break;const q=bez(a,k,b,uj);P(c,q.x+Math.sin(j*1.7+now*3)*.8,q.y+j*.12,j>10?2:1,j<4?'#ffd9a0':'#b9bfce',.55*(1-j/26))}}
 function domeHit(c,x,y,age,col){if(age<0||age>.9)return;const k=1-age/.9;G(c,x,y,22*k+6,col||'#bff2ff',.9*k);G(c,x,y,8,'#ffffff',k);for(let j=0;j<8;j++){const a=j/8*TAU+1;P(c,x+Math.cos(a)*age*26,y+Math.sin(a)*age*18,1,'#bff2ff',k)}}
 function geom(R){const pos=(k,d)=>({x:(k==='a'?R.CA:R.CB)+d.x+(d.w>>1),top:R.GY-d.h});R.ry=TOWER+12;
  R.dome=(k,deg,dir)=>{const C=k==='a'?R.CA:R.CB,a=deg*Math.PI/180;return{x:C+dir*R.RX*Math.cos(a),y:R.GY-R.ry*Math.sin(a)}};
- R.path=s=>{const l=pos(s.from,s.L),x=pos(s.tk,s.X),a={x:l.x,y:l.top-3},b={x:x.x,y:x.top+s.X.h*.12},arc=s.w==='cruise'?46:96;
+ R.path=s=>{const l=pos(s.from,s.L),x=pos(s.tk,s.X),a={x:l.x,y:l.top-3},b={x:x.x,y:x.top+Math.max(s.X.h*.12,s.X.brk?s.X.brk*FHT+3:0)},arc=s.w==='cruise'?46:96;
   return{a,b,k:{x:(a.x+b.x)/2,y:Math.max(18,Math.min(a.y,b.y)-arc)}}};
  R.pos=pos}
 function drawScene(R,t,mode,now){const c=R.c,{W,H,GY,CA,CB,RX}=R;geom(R);
- const dn=mode==='res'?1:mode==='film'?sm(T_DAWN,58.5,t):0,up=mode==='film'?sm(1,5,t):1;
+ const dn=mode==='res'?1:mode==='film'?sm(T_DAWN,FILM-1.5,t):0,up=mode==='film'?sm(1,5,t):1;
  // sky
  const g=c.createLinearGradient(0,0,0,GY);for(let i=0;i<3;i++)g.addColorStop(i/2,css(mix3(SKN[i],SKD[i],dn)));c.fillStyle=g;c.fillRect(0,0,W,GY+6);
  for(let i=0;i<Math.min(140,W*.3);i++){const a=(.35+.65*hash(i*3.1))*(.65+.35*Math.sin(now*1.3+i*2.1))*(1-dn);if(a>.02){c.globalAlpha=a;c.fillStyle=i%7?'#ffffff':'#bfd8ff';c.fillRect(hash(i+.3)*W|0,hash(i*1.7+.9)*GY*.86|0,1,1)}}c.globalAlpha=1;
@@ -151,18 +153,21 @@ function drawScene(R,t,mode,now){const c=R.c,{W,H,GY,CA,CB,RX}=R;geom(R);
   c.fillStyle=ct.col;c.fillRect(C-RX+1,GY+2,RX*2-2,2);
   for(let i=-RX+6;i<RX-4;i+=13){c.fillStyle='#161b28';c.fillRect(C+i,GY+6,2,5)}}
  // shields
- const sa=(1-dn)*up;if(sa>.01)for(const k of['a','b']){const C=k==='a'?CA:CB,s=(DATA[k].shield??60)/100;c.save();c.beginPath();c.ellipse(C+.5,GY,RX,R.ry,0,Math.PI,TAU);
-  const rg=c.createLinearGradient(0,GY-R.ry,0,GY);rg.addColorStop(0,`rgba(159,232,255,${.10*sa})`);rg.addColorStop(1,'rgba(159,232,255,0)');c.fillStyle=rg;c.fill();
-  c.setLineDash(s>=.9?[]:[Math.max(2,Math.round(s*10)),Math.max(1,Math.round((1-s)*10))]);c.lineDashOffset=-now*3;c.strokeStyle='#9fe8ff';c.globalAlpha=sa*(.34+.3*s+.06*Math.sin(now*1.7+C));c.lineWidth=1;c.stroke();c.restore()}
+ const sa=(1-dn)*up;if(sa>.01)for(const k of['a','b']){const C=k==='a'?CA:CB,s=(DATA[k].shield||0)/100;if(s<=0)continue;c.save();c.beginPath();c.ellipse(C+.5,GY,RX,R.ry,0,Math.PI,TAU);
+  const rg=c.createLinearGradient(0,GY-R.ry,0,GY);rg.addColorStop(0,`rgba(159,232,255,${.16*s*sa})`);rg.addColorStop(1,'rgba(159,232,255,0)');c.fillStyle=rg;c.fill();
+  c.setLineDash(s>=.9?[]:[Math.max(2,Math.round(s*10)),Math.max(1,Math.round((1-s)*10))]);c.lineDashOffset=-now*3;c.strokeStyle='#9fe8ff';c.globalAlpha=sa*(.14+(.5+.06*Math.sin(now*1.7+C))*s);c.lineWidth=1;c.stroke();c.restore()}
  // first screen: one rocket each way, only when both cities fired a rocket that night
  if(mode==='first'&&DATA.teaser){const ph=now%9;for(const k of['a','b']){const o=k==='a'?'b':'a',dir=k==='a'?1:-1,l=R.pos(k,CITY[k].b.find(d=>d.launch)),a={x:l.x,y:l.top-3},b=R.dome(o,58,-dir),kk={x:(a.x+b.x)/2,y:Math.min(a.y,b.y)-60},u=(ph-1)/4.2;
    if(u>0&&u<1){const e=u*u*(3-2*u)*.4+u*.6,p=bez(a,kk,b,e);trail(c,a,kk,b,e,now);rocket(c,p,WCOL.rocket);if(u<.14)G(c,a.x,a.y,14*(1-u/.14),'#ffb060',.8)}
-   domeHit(c,b.x,b.y,ph-5.2)}}
+   if(DATA[o].shield>0)domeHit(c,b.x,b.y,ph-5.2)}}
  // the film: real shots in real order
  if(mode==='film'||mode==='res')for(const s of SH){const p=R.path(s),u=(t-s.st)/s.dur,col=WCOL[s.w]||WCOL.rocket,age=t-s.tI,big=s.w==='cruise'||s.w==='tactical';
   if(u>=0&&u<1&&mode==='film'){let us=.5;for(;us<1;us+=.02){const z=bez(p.a,p.k,p.b,us),C=s.tk==='a'?CA:CB;if(((z.x-C)/RX)**2+((GY-z.y)/R.ry)**2<1)break}
-   const e=u*u*.5+u*.5,q=bez(p.a,p.k,p.b,e);if(s.hit||e<us){trail(c,p.a,p.k,p.b,e,now);rocket(c,q,col,big)}if(u<.12)G(c,p.a.x,p.a.y,16*(1-u/.12),'#ffb060',.85);
-   const es=(-.5+Math.sqrt(.25+2*us))/1,z=bez(p.a,p.k,p.b,us);domeHit(c,z.x,z.y,(u-es)*s.dur)}
+   const e=u*u*.5+u*.5,q=bez(p.a,p.k,p.b,e);
+   // a shield is hit when the city has one, or when the row says that it stopped the shot and no value is stored; else the shot flies on
+   const sh=DATA[s.tk].shield,dome=sh>0||(sh===null&&s.stop),ball=s.w==='shell';
+   if(s.hit||e<(dome||s.stop?us:1)){if(ball)shell(c,q);else{trail(c,p.a,p.k,p.b,e,now);rocket(c,q,col,big)}}if(u<.12)G(c,p.a.x,p.a.y,(ball?8:16)*(1-u/.12),ball?col:'#ffb060',.85);
+   const es=(-.5+Math.sqrt(.25+2*us))/1,z=bez(p.a,p.k,p.b,us);if(dome)domeHit(c,z.x,z.y,(u-es)*s.dur)}
   if(age>=0&&s.hit){const hx=p.b.x,hy=p.b.y;
    if(age<1.7&&mode==='film'){const k=1-age/1.7,r=(big?20:13)*(.4+.6*eout(Math.min(1,age/.35)));G(c,hx,hy,r*2.4,'#ff7a1f',.9*k);G(c,hx,hy,r*1.4,'#ffd24a',k);G(c,hx,hy,r*.7,'#ffffff',k);P(c,hx,hy,r*.5*k,'#ffd24a',k);
     for(let j=0;j<12;j++){const a=j/12*TAU+s.i,d=age*(18+hash(j+s.i)*22);P(c,hx+Math.cos(a)*d,hy+Math.sin(a)*d*.7+age*age*9,1,j%2?'#ffb060':'#fff1c0',k)}}

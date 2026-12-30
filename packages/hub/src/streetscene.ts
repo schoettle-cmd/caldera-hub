@@ -6,7 +6,7 @@
  * DATA is what street.ts sends: real events with their PT hour, no secret and no private name. The picture is a pure function of the film time t.
  */
 /* eslint-disable */
-export function streetScene(DATA: any) {
+export function streetScene(DATA: any, oldBuildings: (handle: string) => [string, number, number, number][]) {
 'use strict';
 const TAU=Math.PI*2;
 const clamp=(v,a,b)=>v<a?a:v>b?b:v, lerp=(a,b,t)=>a+(b-a)*t;
@@ -165,14 +165,14 @@ const WL=40;                       // waterline (world y). Street strip is y 0..
 const LOTS=[],repo=n=>n?String(n).split('/').pop():'a repository';
 { // left to right. 'o' = building that stood before today (decoration). Numbers = private sites by size rank.
  const order=['o',7,4,'H2','o',1,8,3,'H0','o','R0',0,5,9,'R1','o',2,'H1',6,10,'R2','o'];
- const oldDef=[['brick',40,7],['deco',46,13],['brutal',50,9],['glass',44,15],['brick',38,6]];let oi=0,x=0;
+ const oldDef=oldBuildings(DATA.handle);let oi=0,x=0;
  for(const k of order){let L;
-  if(k==='o'){const d=oldDef[oi++];L={kind:'old',style:d[0],w:d[1],floors:d[2],base:d[2]}}
+  if(k==='o'){const d=oldDef[oi++];L={kind:'old',style:d[0],w:d[1],floors:d[2],base:d[2],seed:d[3]}}
   else if(k[0]==='H'){const s=pubSites[+k[1]];if(!s)continue;L={kind:'hub',style:'hub',w:58,base:16,floors:16+Math.round(s.evs.reduce((a,e)=>a+e.add,0)),site:s}}
   else if(k[0]==='R'){const s=prSites[+k[1]];if(!s)continue;L={kind:'pr',style:'civic',w:62,base:0,floors:5,site:s,sign:repo(s.name||'').slice(0,13)}}
   else{const s=privSites[k];if(!s)continue;const fl=Math.round(s.evs.reduce((a,e)=>a+e.add,0)),house=fl<=1;
    L={kind:'priv',rank:k,style:house?'house':['glass','deco','glass','brick','brutal','brick','deco'][k%7],w:house?26:fl>=14?58:fl>=7?48:40,base:0,floors:fl,site:s,house}}
-  L.x=x;L.i=LOTS.length;L.seed=L.site?strSeed(DATA.handle+L.site.key):LOTS.length*17+5;x+=L.w+SD+(k==='o'?4:5);
+  L.x=x;L.i=LOTS.length;if(L.site)L.seed=strSeed(DATA.handle+L.site.key);x+=L.w+SD+(k==='o'?4:5);
   L.b=genB(L.seed,L.style,L.w,L.floors,{sign:L.sign,fh:L.house?11:FH,noShop:L.house});
   if(L.house){const g=L.b.c.getContext('2d');g.fillStyle=L.b.P[5];g.fillRect((L.w>>1)-2,L.b.H-7,4,7);g.fillStyle='#f3e3c8';g.fillRect((L.w>>1)+1,L.b.H-4,1,1)}
   L.h=L.floors*L.b.fh;LOTS.push(L)}

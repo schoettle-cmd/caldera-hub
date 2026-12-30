@@ -19,6 +19,7 @@ import { battleAt, dmgAll, launchTimes, openAt, pubNight, ptOff, SWITCH_NIGHT, C
 import { BOT_UA, funnelDay } from "./funnel";
 import { pickPage, pickScript } from "./pickpage";
 import { pickCard } from "./pickcard";
+import { oldBuildings } from "./oldcity";
 import type { StreetEv } from "./street";
 
 const LOOK_BACK = 14, SHOW = 4, CAP = 100, KEEP = 60_000;
@@ -27,7 +28,7 @@ export type Building = { x: number; st: string; w: number; fl: number; seed: num
 export type PickCity = { h: string; col: string; /** percent at 20:00 PT */ shield: number | null; /** floors of the tallest tower, when a shot of that night recorded it */ floors: number | null; b: Building[] };
 export type PickShot = { from: Side; w: string; clock: string; hit: boolean; /** the shield stopped it (else it did no damage) */ stop: boolean; tw: number; f: number };
 export type PickRes = { win: Side | null; near: boolean; a: number; b: number };
-export type PickData = { key: string; dateShort: string; dateLong: string; /** the night ran on the day and night clock, so the morning is 08:00 PT */ clock: boolean; older: boolean; total: number; teaser: boolean; a: PickCity; b: PickCity; shots: PickShot[]; res: PickRes };
+export type PickData = { key: string; dateShort: string; dateLong: string; /** the night ran on the day and night clock, so the morning is 08:00 PT */ clock: boolean; older: boolean; total: number; teaser: boolean; a: PickCity; b: PickCity; shots: PickShot[]; /** seconds, filmLen */ film: number; res: PickRes; /** shown only with the result */ why: string | null };
 
 export type PickCtx = {
   q: (sql: string) => any; now: () => number; hub: string; on: () => boolean;
@@ -64,20 +65,47 @@ export function duelsOf(shots: Shot[]): { a: string; b: string; diff: number }[]
 }
 
 const strSeed = (s: string) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return (h >>> 0) % 9973 + 5; };
-const OLD: [string, number, number][] = [["brick", 40, 7], ["deco", 46, 13], ["brutal", 50, 9], ["glass", 44, 15], ["brick", 38, 6]];
 /** The buildings of a city that day, by the street view's own rules (streetscene.ts SITES and LOTS): a place grows with its commits,
- *  and old buildings fill the free lots. Sizes and styles only, no name of a place. The five tallest stand on the small stage. */
-export function skyline(handle: string, ev: StreetEv[]): Building[] {
+ *  and old buildings fill the free lots. Sizes and styles only, no name of a place. The five tallest stand on the small stage.
+ *  `floors` is the stored height of the tallest tower: the first building gets it, and the others stay below it. Heights are in floors,
+ *  not yet on the scale of the stage (toScale). */
+export function skyline(handle: string, ev: StreetEv[], floors: number | null = null): Building[] {
   const by = new Map<string, { k: string; key: string; n: number; adds: [number, number][] }>();
   for (const e of ev) { if (e.h < 0 || e.h >= 12 || !["p", "c", "r"].includes(e.k)) continue; const key = e.k + ":" + e.s, o = by.get(key) || { k: e.k, key, n: 0, adds: [] }; o.n += e.n; o.adds.push([e.h, e.k === "r" ? 5 : Math.max(1, Math.round(e.n / 2))]); by.set(key, o); }
   const sites = [...by.values()].map(s => ({ ...s, fl: Math.min(26, s.adds.reduce((n, a) => n + a[1], 0)) })).sort((x, y) => y.n - x.n), all: { st: string; w: number; fl: number; seed: number }[] = [];
   sites.filter(s => s.k === "p").slice(0, 12).forEach((s, i) => all.push({ st: s.fl <= 1 ? "house" : ["glass", "deco", "glass", "brick", "brutal", "brick", "deco"][i % 7]!, w: s.fl >= 14 ? 58 : s.fl >= 7 ? 48 : 40, fl: s.fl, seed: strSeed(handle + s.key) }));
   sites.filter(s => s.k === "c").slice(0, 3).forEach(s => all.push({ st: "hub", w: 58, fl: 16 + s.fl, seed: strSeed(handle + s.key) }));
   sites.filter(s => s.k === "r").slice(0, 3).forEach(s => all.push({ st: "civic", w: 62, fl: 5, seed: strSeed(handle + s.key) }));
-  OLD.forEach(([st, w, fl], i) => all.push({ st, w, fl, seed: strSeed(handle) + i * 17 }));
-  const top = all.sort((x, y) => y.fl - x.fl).slice(0, 5), hi = Math.max(1, top[0]!.fl / 31), at = [[-8, 26], [19, 24], [-34, 20], [38, 14], [6, 22]] as const;
+  oldBuildings(handle).forEach(([st, w, fl, seed]) => all.push({ st, w, fl, seed }));
+  const top = all.sort((x, y) => y.fl - x.fl).slice(0, 5);
+  if (floors) { const low = Math.min(1, (floors - 1) / top[1]!.fl); top.forEach((b, i) => { b.fl = i ? Math.max(1, Math.round(b.fl * low)) : floors; }); }
+  // the places on the stage: the tallest near the middle, the last one behind it; the handle decides which side the others take
+  const h = strSeed(handle), side = [[19, 24], [-34, 20], [38, 14]] as const, m = h & 1 ? -1 : 1, turn = (h >> 1) % 3;
+  const at = [[-8, 26], side[turn]!, side[(turn + 1) % 3]!, side[(turn + 2) % 3]!, [6, 22]] as const;
   // the order in the list is the order of size (a shot names its tower that way); the back one is drawn first by the scene
-  return top.map((b, i) => { const [cx, wMax] = at[i]!, w = Math.max(14, Math.min(wMax, Math.round(b.w * .46))) & ~1; return { x: cx - (w >> 1), st: b.st, w, fl: Math.max(2, Math.round(b.fl / hi)), seed: b.seed, ...(i === 4 ? { back: 1 as const } : {}), ...(i === 2 ? { launch: 1 as const } : {}) }; });
+  return top.map((b, i) => { const [cx, wMax] = at[i]!, w = Math.max(14, Math.min(wMax, Math.round(b.w * .46))) & ~1; return { x: cx * m - (w >> 1), st: b.st, w, fl: b.fl, seed: b.seed, ...(i === 4 ? { back: 1 as const } : {}), ...(i === 2 ? { launch: 1 as const } : {}) }; });
+}
+/** One scale for both cities: a floor has the same height in each, and the tallest tower of the two fits the stage (31 floors). */
+export function toScale(a: Building[], b: Building[]) {
+  const hi = Math.max(1, ...[...a, ...b].map(o => o.fl / 31)); for (const o of [...a, ...b]) o.fl = Math.max(2, Math.round(o.fl / hi));
+}
+/** The length of the film in seconds, for its scene, its bar and every text that names it: 8 s of night, 11 s for each shot, 8 s of morning.
+ *  At most four shots, so at most 60. */
+export const filmLen = (shots: number) => 16 + 11 * Math.min(SHOW, shots);
+/** One true line on why the result is what it is, from all settled shots between the two cities, or null when no simple line is true.
+ *  `hit` = the shot did damage, `stop` = the shield stopped it. */
+export function whyOf(shots: { from: Side; w: string; hit: boolean; stop: boolean; f: number }[], win: Side | null, h: Record<Side, string>): string | null {
+  if (!shots.length || shots.some(s => s.stop && s.f > 0)) return null;   // a stopped shot with damage: no simple line
+  const W: Record<string, string> = { shell: "shell", rocket: "rocket", tactical: "tactical missile", cruise: "cruise missile" };
+  if (!win) return shots.some(s => s.hit) ? null : shots.every(s => s.stop) ? "The shields stopped every shot." : "No shot did damage.";
+  const lose: Side = win === "a" ? "b" : "a", atWin = shots.filter(s => s.from === lose), onWin = atWin.filter(s => s.hit), onLose = shots.filter(s => s.from === win && s.hit), n = onLose.length, k = onWin.length;
+  if (!n || !atWin.length) return null;
+  if (!k) return atWin.every(s => s.stop) ? `The shield of @${h[win]} stopped every shot.` : `No shot at @${h[win]} did damage.`;
+  if (n > k) return `@${h[lose]} took ${n} hits. @${h[win]} took ${k}.`;
+  if (n < k) return `@${h[lose]} took fewer hits, but they did more damage.`;
+  const big = W[onLose[0]!.w], small = W[onWin[0]!.w];
+  if (n === 1) return big && small && big !== small ? `One hit each. The ${big} did more damage than the ${small}.` : `One hit each. The hit on @${h[lose]} did more damage.`;
+  return `${n} hits each. The hits on @${h[lose]} did more damage.`;
 }
 /** the shots of the film: all of them, or the four with the most damage; in time order */
 export function filmShots<T extends { f: number; t: number }>(s: T[]): T[] {
@@ -125,15 +153,18 @@ export function pickHub(c: PickCtx) {
   function dataOf(d: Duel): PickData | null {
     const N = nightOf(d.n); if (!N) return null; const t0 = battleAt(d.n), ids: Record<Side, string> = { a: d.a.id, b: d.b.id };
     const own = N.shots.map((s, i) => ({ s, t: N.times[i]!, f: lossOf(s) })).filter(o => (o.s.a === ids.a && o.s.d === ids.b) || (o.s.a === ids.b && o.s.d === ids.a));
-    const city = (k: Side): PickCity => { const f = N.fighters.find((o: any) => o.id === ids[k]), fl = N.shots.find(s => s.d === ids[k] && s.lot === 0 && Number(s.x?.fl) > 0)?.x?.fl, h = d[k].handle;
-      return { h, col: k === "a" ? "#e9a820" : "#2e86de", shield: Number.isFinite(f?.sh) ? Math.round(f.sh * 100) : null, floors: fl ? Math.round(Number(fl)) : null, b: skyline(h, c.dayEv(h, d.n) || []) }; };
+    const city = (k: Side): PickCity => { const f = N.fighters.find((o: any) => o.id === ids[k]), fl = N.shots.find(s => s.d === ids[k] && s.lot === 0 && Number(s.x?.fl) > 0)?.x?.fl;
+      return { h: d[k].handle, col: k === "a" ? "#e9a820" : "#2e86de", shield: Number.isFinite(f?.sh) ? Math.round(f.sh * 100) : null, floors: fl ? Math.round(Number(fl)) : null, b: [] }; };
     // a value that only one city has would hint at the result: show it for both cities or for none
     const A = city("a"), B = city("b"); for (const v of ["shield", "floors"] as const) if (A[v] === null || B[v] === null) A[v] = B[v] = null;
-    const long = wall(t0).getUTCFullYear(), newestN = newest()?.n;
+    for (const o of [A, B]) o.b = skyline(o.h, c.dayEv(o.h, d.n) || [], o.floors);
+    toScale(A.b, B.b);
+    const long = wall(t0).getUTCFullYear(), newestN = newest()?.n, res = resultOf(N.shots, ids.a, ids.b);
+    const all = own.map(({ s, t, f }) => ({ s, t, f, from: (s.a === ids.a ? "a" : "b") as Side, w: s.w, hit: !s.blocked && f > 0, stop: !!s.blocked })), show = filmShots(all);
     return { key: keyOf(d), dateShort: dayStr(t0), dateLong: `${dayStr(t0)}, ${long}`, clock: d.n >= CLOCK_NIGHT, older: d.n === newestN && d.n < pubNight(c.now()), total: own.length,
       teaser: (["a", "b"] as Side[]).every(k => own.some(o => o.s.a === ids[k] && o.s.w === "rocket")), a: A, b: B,
-      shots: filmShots(own).map(({ s, t, f }) => ({ from: s.a === ids.a ? "a" : "b", w: s.w, clock: clockStr(t), hit: !s.blocked && f > 0, stop: !!s.blocked, tw: Math.max(0, Math.min(3, s.lot)), f: Math.round(f * 10_000) / 10_000 })),
-      res: resultOf(N.shots, ids.a, ids.b) };
+      shots: show.map(({ s, t, f, from, w, hit, stop }) => ({ from, w, clock: clockStr(t), hit, stop, tw: Math.max(0, Math.min(3, s.lot)), f: Math.round(f * 10_000) / 10_000 })),
+      film: filmLen(show.length), res, why: whyOf(all, res.win, { a: A.h, b: B.h }) };
   }
 
   // ---- counts: a number per Pacific day and event. No cookie, no visitor id, no device data.
