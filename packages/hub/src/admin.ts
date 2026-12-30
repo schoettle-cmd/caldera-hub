@@ -96,6 +96,7 @@ try {
     const r = await F.restore(login, argv.includes("--force") || cmd === "gh-restore"); out({ ...r, login }); process.exit(r.ok ? 0 : 1);
   }
   if (cmd === "street-watch") { out(a.streetWatch(Number(argv[1]) || 14)); process.exit(0); }   // cal-day-night-v1: /street views, 20 s and 60 s watched, per PT day; counts only
+  if (cmd === "pick-watch") { out(a.pickWatch(Number(argv[1]) || 14)); process.exit(0); }   // cal-product-pick-winner-v1: /pick day counts per PT day; counts only
   if (cmd === "world-watch") { out(a.worldWatch(Number(argv[1]) || 14)); process.exit(0); }   // cal-day-night-v1: /world views, 20 s and 60 s watched, per PT day and version; counts only
   if (cmd === "ref-stats") { out(a.refStats(Number(argv[1]) || 7)); process.exit(0); }   // member link counter: visits and sign-ups by source per LA day, viral factor (counts only)
   if (cmd === "count-exclude") {   // keep accounts out of the member and sign-up counts (countexclude.ts); by creation time, so no handle is typed

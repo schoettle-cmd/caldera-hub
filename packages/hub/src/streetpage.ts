@@ -102,7 +102,9 @@ button.on{border-color:var(--acc);color:var(--acc)}
 #ways{left:16px;top:172px;display:flex;gap:8px}
 #ways a{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:12px;background:var(--panel);border:1px solid var(--line);color:var(--ink);font:500 14px var(--sans);text-decoration:none;white-space:nowrap}
 #ways a:hover{border-color:var(--acc)}#ways a:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-@media (max-width:700px){#ways{left:10px;top:92px;gap:6px}#ways a{font-size:13px;padding:0 12px}#crew{top:142px}#stills{top:auto;bottom:124px;white-space:nowrap}.rm #feed{bottom:184px}}
+@media (max-width:700px){#ways{left:10px;top:92px;gap:6px}#ways a{font-size:13px;padding:0 12px}#crew{top:142px}#stills{top:auto;bottom:124px;white-space:nowrap}.rm #feed{bottom:184px}
+ #ways:has(#pickl){flex-wrap:wrap;right:10px}#hud:has(#pickl) #crew{top:192px}}
+@media (min-width:701px) and (max-width:900px){#ways:has(#pickl){flex-wrap:wrap;max-width:calc(100% - 372px)}}
 `;
 const HUD = String.raw`  <section id="clock" aria-label="City clock">
     <div class="row">
@@ -241,7 +243,7 @@ iv=setInterval(step,1000);d.addEventListener('visibilitychange',step);step()})()
 let js = "";
 export const streetScript = () => js ||= `(${streetScene.toString()})(window.STREET);`;
 
-export function streetPage(d: StreetData, o: { city: string; js: string; hub: string }): string {
+export function streetPage(d: StreetData, o: { city: string; js: string; hub: string; pick?: boolean }): string {
   const t = `@${d.handle}: ${d.v === "battle" ? d.battleLabel.replace(/^L/, "l") : "the build day"} on Caldera`;
   return `<!doctype html><html lang="en"${d.crew ? ' data-theme="dark"' : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="dark">
 <title>${esc(t)}</title><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="preload" as="script" href="${esc(o.js)}"><meta property="og:title" content="${esc(t)}"><meta property="og:image" content="${esc(o.hub)}/og.jpg">
@@ -249,7 +251,7 @@ export function streetPage(d: StreetData, o: { city: string; js: string; hub: st
 <canvas id="c" role="img" aria-label="A pixel city block, built by day and defended at night"></canvas>
 <main id="hud">
 ${d.crew ? crewHud(!!d.crew.off) : HUD}
-  <nav id="ways" aria-label="Back"><a href="/world">World map</a><a href="${esc(o.city)}">@${esc(d.handle)}'s city</a></nav>
+  <nav id="ways" aria-label="Back"><a href="/world">World map</a><a href="${esc(o.city)}">@${esc(d.handle)}'s city</a>${o.pick ? '<a id="pickl" href="/pick?ref=street">Pick the winner of a real battle</a>' : ""}</nav>
 </main>
 <script>window.STREET=${safeJson(d)}</script><script src="${esc(o.js)}"></script><script>${STREET_WATCH_JS}</script></body></html>`;
 }

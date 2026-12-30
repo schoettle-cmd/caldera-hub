@@ -43,6 +43,7 @@ export interface StreetCtx {
   /** the opt-out and removal lists */ out: (login: string, ghId?: number | null) => boolean;
   memberOfLogin: (login: string) => string | null;
   /** our own and test accounts: their views are not counted */ team: (req: http.IncomingMessage) => boolean;
+  /** there is a settled duel to open (pick.ts) */ pick?: () => boolean;
   ipOf: (req: http.IncomingMessage) => string; put: (kind: "js" | "css" | "json", text: string) => string;
   json: (res: http.ServerResponse, status: number, body: any) => void;
 }
@@ -225,9 +226,11 @@ export function streetHub(c: StreetCtx) {
     if (!w) return false;   // the hub's own 404
     const city = w.land ? "/gh/" + w.login : `/@${w.handle}/city.html`;
     if (!d) return go(city);
-    const html = streetPage(d, { city, js: asset(), hub: c.hub });
+    const html = streetPage(d, { city, js: asset(), hub: c.hub, pick: !!c.pick?.() });
     res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache", "content-security-policy": CSP, "x-content-type-options": "nosniff", "referrer-policy": "strict-origin-when-cross-origin", "x-robots-tag": "noindex" });
     res.end(req.method === "HEAD" ? undefined : html); return true;
   }
-  return { data, active, has, take, report, route, asset, drop };
+  /** a member's public build events on the day before the battle of night N, as their street shows them (pick.ts) */
+  const dayEv = (handle: string, N: number): StreetEv[] | null => { const w = memberWho(handle); return w ? evOf(rawOf(w, wholeAt(N - 1), battleAt(N)), wholeAt(N - 1)) : null; };
+  return { data, active, has, take, report, route, asset, drop, dayEv };
 }

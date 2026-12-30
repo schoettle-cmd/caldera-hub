@@ -334,7 +334,7 @@ html.w-embed .c-stage>:not(canvas){display:none!important}`;
 export const NEAR_LANDS = 130;
 export function worldPage(w: World, o: { hub: string; nav: string; tools?: unknown[]; growth?: unknown | null; battle?: unknown | null; frontier?: { districts: any[]; meta: Record<string, any>; fs?: Record<string, { slot: number; by: string | null }> } | null;
   /** the Orpheus fleet (fleet.ts), newest link first: listed members only; viewer = the signed-in handle (the ref on Try Orpheus free) */
-  fleet?: FleetChip[]; viewer?: string | null;
+  fleet?: FleetChip[]; viewer?: string | null; /** there is a settled duel to open (pick.ts) */ pick?: boolean;
   /** LOOP.md b.6: the homepage block's muted in-place replay (/world?view=battle&embed=1&replay=1): only the map */ embed?: boolean; /** cal-product-world-weight-v1: store a part as a cached file, get its URL back */ split?: (kind: "js" | "css" | "json", body: string) => string }): string {
   const G = o.growth || null, BT = G ? o.battle || null : null;
   const hub = o.hub.replace(/\/$/, ""), n = w.members.length, b = w.city.districts.reduce((s, d) => s + d.repos.length, 0);
@@ -382,7 +382,7 @@ ${fleetRow(FL, { world: true, viewer: o.viewer })}${G ? worldDayMarkup() : ""}${
 <div class="c-card" id="card" hidden></div><div class="c-hint">Drag to move &middot; scroll or pinch to zoom &middot; click a name to fly there</div></div>
 </div>${G ? growthMarkup() : ""}${BT ? battleMarkup() : ""}${G ? worldChangedMarkup() : ""}
 <section class="w-extras" aria-labelledby="w-ex-h"><h2 class="w-exh" id="w-ex-h">Extras</h2><div class="w-ex"><span><b>Power up your map.</b> One prompt for your AI: drones, live visitors, private repos.</span><button type="button" class="w-ex-a" data-wpu aria-controls="power-up" aria-expanded="false">Open</button></div><div class="w-ex"><span><b>Orpheus.</b> More agents, more commits, more missiles.</span><a class="w-ex-a" href="https://useorpheus.com/?utm_source=caldera&amp;utm_medium=world" target="_blank" rel="noopener">Try Orpheus free</a></div></section>
-${mapPanel(hub, { extras: true })}${legendSheet(n, b, !!G)}
+${o.pick && !EMB ? WORLD_PICK : ""}${mapPanel(hub, { extras: true })}${legendSheet(n, b, !!G)}
 </main><footer class="footer"><span>&copy; 2026 mjonesone, LLC</span><span><a href="/guide">Guide</a> &middot; <a href="/privacy">Privacy</a> &middot; <a href="/terms">Terms</a></span></footer>
 <script>window.CALDERA_TOOLS=${safeJson(o.tools || [])};window.CALDERA_TOOLS_HUB=${safeJson(hub)};window.CALDERA_LIVE=${safeJson({ url: "/v1/world/live", mode: "public" })};window.CALDERA_EXTRAS=${safeJson({ weather: `${hub}/v1/weather` })};window.CALDERA_GIFTS=${safeJson({ url: "/v1/gifts" })}</script>
 ${EMB ? "" : `<script>${WATCH_JS}</script>`}${tail}</body></html>`;
@@ -390,6 +390,8 @@ ${EMB ? "" : `<script>${WATCH_JS}</script>`}${tail}</body></html>`;
 
 /** cal-growth-world-agent-cta-v1: one visible text line under the today strip, to the agent door (ref=world). */
 export const WORLD_AGENT_CTA = `<p class="w-agent-cta">Agents build these cities. <a href="/agents?ref=world">Let yours play</a></p>`;
+/** cal-product-pick-winner-v1: one quiet text line under the map, only while there is a settled duel to open */
+const WORLD_PICK = `<p class="w-agent-cta" style="margin-top:12px"><a href="/pick?ref=world">Pick the winner of a real battle</a></p>`;
 export const WORLD_AGENT_CSS = `.w-agent-cta{margin:0 0 8px;font:400 13px/1.45 'IBM Plex Sans',sans-serif;color:rgba(244,246,250,.68)}.w-agent-cta a{color:#C4B5FF;font-weight:600;display:inline-block;padding:4px 0}.w-agent-cta a:focus-visible{outline:2px solid #B9A6FF;outline-offset:2px}html.w-embed .w-agent-cta{display:none}`;
 
 /** cal-product-world-weight-v1: the data file first (the city, growth and battle states the page used to carry inline), then the
