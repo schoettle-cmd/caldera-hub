@@ -29,8 +29,9 @@ const kfs=(k,t,d)=>(kfl(k,t-d)+kfl(k,t-d/2)+kfl(k,t)+kfl(k,t+d/2)+kfl(k,t+d))/5;
 const BT=DATA.v==='battle',LIVE=!BT&&!!DATA.live,HN=LIVE?clamp(DATA.hEnd,.05,12):BT?24:12;
 const TN=LIVE?(HN<=1?1.5*HN:1.5+29.5*(HN-1)/11):31;          // the film second where the build stops
 const LEN=BT?72:LIVE?TN+6:36, T=LEN, BEND=LIVE?TN+2.2:33.2;
+const T_AM=66;   // battle film: 08:00 PT, the result
 const SEG=LIVE?(HN<=1?[[0,TN,0,HN],[TN,TN+6,HN,HN]]:[[0,1.5,0,1],[1.5,TN,1,HN],[TN,TN+6,HN,HN]])
- :!BT?[[0,1.5,0,1],[1.5,31,1,12],[31,36,12,12]]:[[0,1.5,0,1],[1.5,31,1,12],[31,36,12,12.05],[36,46.1,12.05,12.55],[46.1,55.5,12.55,12.5667],[55.5,59.5,12.5667,12.6667],[59.5,64,12.6667,22],[64,72,22,24]];
+ :!BT?[[0,1.5,0,1],[1.5,31,1,12],[31,36,12,12]]:[[0,1.5,0,1],[1.5,31,1,12],[31,36,12,12.05],[36,46.1,12.05,12.55],[46.1,55.5,12.55,12.5667],[55.5,59.5,12.5667,12.6667],[59.5,64,12.6667,22],[64,T_AM,22,24],[T_AM,72,24,24]];   // the clock is at 08:00 from the morning paper on, and holds there, so the result can be read
 function hOf(t){for(const s of SEG)if(t<=s[1])return s[2]+(s[3]-s[2])*(t-s[0])/(s[1]-s[0]);return HN}
 function tOf(h){for(const s of SEG)if(h<=s[3])return s[3]===s[2]?s[0]:s[0]+(s[1]-s[0])*Math.max(0,h-s[2])/(s[3]-s[2]);return T}
 const pad2=n=>(n<10?'0':'')+n;
@@ -597,32 +598,32 @@ function spScout(pose,fr,lit){const cc=VAR.col,hv=VAR.hat[2],sit=pose==='sit';
  else R(3,-8,1,3,'h')}
 const CSPR=[spMayor,spGeneral,spScout];
 function fig(c,i,pose,fr,k,lit){_c=c;_k=k;c.save();CSPR[i](pose,fr,lit);c.restore()}
-// the text of the panel at film time t; the result of a public night opens with the morning paper
-function view(t){const h=BT&&t>=66?24:hOf(t);let v=VS[0];for(const x of VS)if(x.h<=h)v=x;return v}
+// the text of the panel at film time t: the film clock decides, so the general leads until 08:00 PT
+function view(t){const h=hOf(t);let v=VS[0];for(const x of VS)if(x.h<=h)v=x;return v}
 // where the crew stands
 const oldL=LOTS.filter(l=>l.kind==='old').sort((a,b)=>Math.abs(cx(a)-BC)-Math.abs(cx(b)-BC))[0],scoutL=hubL?LOTS[hubL.i+1]||LOTS[hubL.i-1]||oldL:oldL,DOOR=hubL?cx(hubL):BC,siteT=LOTS.filter(l=>l.site).map(l=>l.site.evs[0].t);
 const T_FOUND=!BT?0:VS.some(v=>v.st==='plan')?tOf(2):null;
 // after the hand-over the mayor waits at the hub door, and goes to the first burnt roof with the morning
-let segC=null;const segs=()=>segC||(segC=(()=>{const l=[{t:31.6,x:DOOR-16}],out=[];if(BT&&FIRES.length)l.push({t:66,x:FIRES[0].fx-8});let px=mayDayX(31.2);for(const e of l){out.push({t:e.t,x0:px,x1:e.x,d:clamp(Math.abs(e.x-px)/240,.5,2.2)});px=e.x}return out})());
+let segC=null;const segs=()=>segC||(segC=(()=>{const l=[{t:31.6,x:DOOR-16}],out=[];if(BT&&FIRES.length)l.push({t:T_AM,x:FIRES[0].fx-8});let px=mayDayX(31.2);for(const e of l){out.push({t:e.t,x0:px,x1:e.x,d:clamp(Math.abs(e.x-px)/240,.5,2.2)});px=e.x}return out})());
 function mayorAt(t){const seg=segs();let s=null;for(const e of seg)if(e.t<=t)s=e;if(!s)return{x:seg[0].x0,mv:0,dir:1};const mv=t<s.t+s.d;return{x:lerp(s.x0,s.x1,eio(clamp((t-s.t)/s.d,0,1))),mv,dir:mv&&s.x1<s.x0?-1:1}}
 // by day the mayor keeps to the part of the street on screen: the site nearest the view, else the kerb
 function mayTarget(t){const c=camAt(t,Wb/Hb);let best=null,bd=1e9;for(const L of LOTS)if(L.site){const d=Math.abs(cx(L)-5-c.x);if(d<bd){bd=d;best=L}}return best&&bd<c.w*.36?{x:cx(best)-5,L:best}:{x:c.x-c.w*.2,L:null}}
 function mayDayX(t){let t0=t-.9;for(const k of CAM)if(k.cut&&k.t<=t&&k.t>t0)t0=k.t;let x=0;for(let i=0;i<7;i++)x+=mayTarget(lerp(t0,t,i/6)).x;return x/7}
 function mayorDay(t){const x=mayDayX(t),v=(x-mayDayX(Math.max(0,t-.12)))/.12,L=mayTarget(t).L,cut=CAM.some(k=>k.cut&&k.t<=t&&k.t>t-.13);return{x,mv:!cut&&Math.abs(v)>12,dir:v<0?-1:1,plan:!!L&&L.site.evs.some(e=>t>=e.t&&t<e.t+1.7)}}
-// the general's post at night: the hub's roof, or, when the camera of this film does not show that roof (a very tall hub), the nearest roof it does show
+// the general's post at night: the hub's roof, or, when the camera of this film does not show that roof (a very tall hub) or the city has no hub, the nearest roof it does show
 let postC=null,postA=0;function post(){const asp=Wb/Hb;if(postC&&postA===asp)return postC;postA=asp;const ts=BT?[36,40,44,48,52,56]:[0],top=asp<1?.27:.06;
  const seen=L=>ts.filter(t=>{const c=camAt(t,asp),z=Wb/c.w,x=Wb/2+(postX(L)-c.x)*z,y=AN*Hb+(roofY(L,t)-c.y)*z;return x>Wb*.04&&x<Wb*.96&&y>Hb*top&&y<Hb*.8}).length;
- let best=hubL,n=seen(hubL);if(n<ts.length/2)for(const L of LOTS.filter(l=>l.kind&&l!==hubL&&l!==scoutL).sort((a,b)=>Math.abs(a.i-hubL.i)-Math.abs(b.i-hubL.i))){const k=seen(L);if(k>n){n=k;best=L}}
+ let best=hubL||null,n=best?seen(best):-1;const from=hubL?cx(hubL):BC;if(n<ts.length/2)for(const L of LOTS.filter(l=>l.kind&&l!==hubL&&l!==scoutL).sort((a,b)=>Math.abs(cx(a)-from)-Math.abs(cx(b)-from))){const k=seen(L);if(k>n){n=k;best=L}}
  return postC=best}
 const postX=L=>Wb<Hb?L.x+L.w-12:L.x+12,roofY=(L,t)=>L?Math.min(6,-facF(L,t)*L.b.fh):6;
 let UW=1,WTF=0,POS=[null,null,null],POSE=['stand','stand','scan'];   // world px per sprite px; wall time for idle motion
 function figs(t){const v=view(t),st=v.st,flip=(Math.floor(WTF/2.6)&1)?-1:1,f2=Math.floor(WTF*3)&1,f4=Math.floor(WTF*6)&1,seat=i=>DOOR+10+i*11*UW;
  const M={x:DOOR-16,y:6,pose:'stand',dir:1,fr:0,a:1},G={x:DOOR+4+12*UW,y:6,pose:'stand',dir:1,fr:0,a:1},Sc={x:scoutL?cx(scoutL):BC+60,y:roofY(scoutL,t),pose:'scan',dir:1,fr:f2,a:1};
  if(t<31.2||LIVE){const d=mayorDay(t);M.x=d.x;if(d.mv){M.pose='walk';M.dir=d.dir;M.fr=f4}else if(d.plan)M.pose='plan'}
- else{const m=mayorAt(t);M.x=m.x;M.dir=m.dir;if(m.mv){M.pose='walk';M.fr=f4}else if(BT&&t>=33.8&&t<64.2)M.pose='sit'}
+ else{const m=mayorAt(t);M.x=m.x;M.dir=m.dir;if(m.mv){M.pose='walk';M.fr=f4}else if(BT&&t>=33.8&&t<T_AM)M.pose='sit'}
  if(st==='plan'||st==='lock')G.pose='watch';
- // the general leads from the hub roof while the battle runs
- if(st==='battle'){const a=BT?clamp((t-32.5)/.4,0,1)*clamp((60.5-t)/.4,0,1):1;if(hubL&&a>0){const L=post();G.x=postX(L);G.y=roofY(L,t);G.a=a;G.pose=BT&&INC.some(s=>t>=s.t-.3&&t<s.t+.75)?'brace':'watch'}}
+ // the general leads from a roof while the battle runs, until 08:00 PT
+ if(st==='battle'){const a=BT?clamp((t-32.5)/.4,0,1)*clamp((T_AM-t)/.4,0,1):1,L=a>0?post():null;if(L){G.x=postX(L);G.y=roofY(L,t);G.a=a;G.pose=BT&&INC.some(s=>t>=s.t-.3&&t<s.t+.75)?'brace':'watch'}}
  if((st==='plan'&&T_FOUND!=null&&t>=T_FOUND&&t<T_FOUND+1.8)||st==='good')Sc.pose='found';
  if(st==='norival'||st==='off'||st==='quiet'||st==='own')Sc.dir=flip;
  if(st==='off'){G.pose='sit';G.x=seat(1)}
@@ -643,15 +644,17 @@ function portrait(cv,i,pose,off){const c=cv.getContext('2d');c.setTransform(1,0,
 const H={},el=id=>document.getElementById(id),set=(k,v,fn)=>{if(H[k]!==v){H[k]=v;fn(v)}},txt=(id,s)=>set(id,s,v=>{el(id).textContent=v}),hide=(id,h)=>set('h'+id,h,v=>{el(id).hidden=v});
 const box=el('crew'),btn=el('crewT'),phone=matchMedia('(max-width:700px)');let open=false,rects=[],rAt=-1e9;
 btn.onclick=()=>{open=!open;box.classList.toggle('open',open);document.body.classList.toggle('crewo',open);btn.setAttribute('aria-expanded',String(open));rAt=-1e9;dirty=true};
-const NAME=['Mayor','General','Scout'],lau=n=>n+(n===1?' launch':' launches');
+const NAME=['Mayor leads the day','General leads the night','Scout leads the search'],lau=n=>n+(n===1?' launch':' launches');
+// a time keeps its PT, and a handle does not break at a hyphen
+const nb=s=>s.replace(/ PT\b/g,'\u00a0PT').replace(/@[\w-]+/g,h=>h.replace(/-/g,'-\u2060'));
 function hud(t){const v=view(t),r=v.rival;let w=v.w;
  if(v.count){const o=OUT.filter(s=>s.t<=t).length,n=INC.filter(s=>s.t<=t).length;w=lau(o)+' away. '+(n?pl(n,inN)+' in. ':'')+w}
- txt('plK',v.k);txt('plL',v.l);txt('plW',w);
- txt('crewT1',NAME[v.lead]+' leads');txt('crewT2',r&&/^Why.*does the answer/.test(v.w)?'Does the answer reach @'+r[0]+'?':v.l);
+ txt('plK',nb(v.k));txt('plL',nb(v.l));txt('plW',nb(w));
+ txt('crewT1',NAME[v.lead]);txt('crewT2',v.q||v.l);
  const open0=siteT.filter(x=>x<=t).length;
- for(let i=0;i<3;i++){txt('cr'+i,v.rows[i]||(open0?'builds: '+pl(open0,'site')+' open':'waits for the first commit'));hide('ld'+i,v.lead!==i||OFF);
+ for(let i=0;i<3;i++){txt('cr'+i,nb(v.rows[i])||(open0?'builds: '+pl(open0,'site')+' open':'waits for the first commit'));hide('ld'+i,v.lead!==i||OFF);
   const off=OFF&&i===1,p=POSE[i]==='walk'?'stand':POSE[i];set('p'+i,p+off,()=>{el('li'+i).classList.toggle('off',off);portrait(el('pc'+i),i,p,off)})}
- hide('rv',!r);if(r){txt('rvA','@'+DATA.handle);txt('rvS',r[1]+' : '+r[2]);txt('rvB','@'+r[0]);txt('rvT',r[3])}
+ hide('rv',!r);if(r){txt('rvA',nb('@'+DATA.handle));txt('rvS',r[1]+' : '+r[2]);txt('rvB',nb('@'+r[0]));txt('rvT',r[3])}
  hide('ti',!v.title);if(v.title){txt('tiN',v.title[0]);txt('tiW',v.title[1])}
  hide('crewF',!r&&!v.title);
  // for the page's own counts (streetpage.ts): the state on screen, and whether the plan is open
@@ -667,7 +670,7 @@ let playing=false,dirty=true;
 const RM=QS.get('rm')==='1'||(QS.get('rm')!=='0'&&matchMedia('(prefers-reduced-motion: reduce)').matches);
 const FREEZE=QS.get('freeze')==='1';if(FREEZE)document.documentElement.classList.add('frz');if(RM)document.documentElement.classList.add('rm');
 const AT=DATA.handle;
-$('crewH').textContent=ISL?'@'+AT+' · from public GitHub activity, not a member':"Caldera's crew for @"+AT;if(ISL)$('crew').classList.add('land');
+$('crewH').textContent=ISL?'@'+AT+' · from public GitHub activity, not a member':"Caldera's crew for @"+AT.replace(/-/g,'-\u2060');if(ISL)$('crew').classList.add('land');
 cv.setAttribute('aria-label','@'+AT+"'s city block in pixel art: "+(BT?'built by day, defended at night. ':'built by day. ')+'Time-lapse of real events.');
 const STILLS=BT?[{t:20,l:'Build day'},{t:33.6,l:'Sunset hand-over'},{t:42.6,l:'Battle night'},...(BIG?[{t:T_HIT+.45,l:'Big hit'}]:[]),{t:67,l:'Dawn repair'}]:LIVE?[{t:TN*.5,l:'Build day'},{t:TN+4,l:'Build day'}]:[{t:20,l:'Build day'},{t:33.6,l:'Sunset hand-over'}],S0=BT?2:LIVE?1:0;
 let tNow=clamp(QS.get('t')?parseFloat(QS.get('t'))||0:BT?31.2:0,0,T-.01),drag=false,stillI=0;playing=!RM&&!FREEZE;
@@ -676,8 +679,8 @@ const HS={};let last=performance.now();
 function setTxt(id,s){if(HS[id]!==s){HS[id]=s;$(id).textContent=s}}
 function hud(t){const h=hOf(t),build=h<12||ISL||(LIVE&&t<LEN),slow=t>=T_BIG+.3&&t<55.5;
  if(HS.ph!==build){HS.ph=build;document.body.dataset.ph=build?'build':'battle'}
- setTxt('phT',build?'Build day':'Battle night');setTxt('tm',clockStr(h));setTxt('tag',slow?'slow motion':'time-lapse');
- setTxt('dt',dateStr(h<16?0:1));setTxt('nx',ISL?(build?'Build day ends 20:00 PT':'Next: build starts 08:00 PT'):CR&&CR.off?'Battles are off for this city':build?'Next: battle starts 20:00 PT':'Next: build starts 08:00 PT');
+ const am=BT&&h>=24;setTxt('phT',build?'Build day':am?'Morning':'Battle night');setTxt('tm',clockStr(h));setTxt('tag',slow?'slow motion':'time-lapse');
+ setTxt('dt',dateStr(h<16?0:1));setTxt('nx',am?'08:00 PT: the next build day starts':ISL?(build?'Build day ends 20:00 PT':'Next: build starts 08:00 PT'):CR&&CR.off?'Battles are off for this city':build?'Next: battle starts 20:00 PT':'Next: build starts 08:00 PT');
  if(CR)CR.hud(t);else{const cr=build?CREW.day:CREW.night;for(let i=0;i<3;i++)setTxt('cr'+i,cr[i])}
  // captions: the real events, as they pass
  let i=-1;for(let k=0;k<CAPS.length&&CAPS[k].t<=t;k++)i=k;
@@ -685,13 +688,13 @@ function hud(t){const h=hOf(t),build=h<12||ISL||(LIVE&&t<LEN),slow=t>=T_BIG+.3&&
  const tl=BT&&t>=35.4&&t<64;if(HS.tl!==tl){HS.tl=tl;$('tally').hidden=!tl}
  if(tl)setTxt('tally','Launches '+OUT.filter(s=>s.t<=t).length+'/'+OUT.length+' · Incoming '+(HELD?INC.filter(s=>s.held&&s.t<=t).length+'/'+INC.length+' held by the shield':INC.filter(s=>s.t<=t).length+'/'+INC.length));
  // the paper at each hand-over
- const pp=!LIVE&&t>=31.3&&t<35.6?PAPER_EVE:BT&&t>=66&&t<71.5?PAPER_MORN:null,pk=pp?pp.head:'';
+ const pp=!LIVE&&t>=31.3&&t<35.6?PAPER_EVE:BT&&t>=T_AM&&t<71.5?PAPER_MORN:null,pk=pp?pp.head:'';
  if(HS.pp!==pk){HS.pp=pk;const el=$('paper');if(pp){$('ppH').textContent=pp.head;$('ppD').textContent=pp.date;$('ppL').innerHTML='';for(const l of pp.lines){const li=document.createElement('li');li.textContent=l;$('ppL').appendChild(li)}
    $('ppF').textContent='@'+AT+' · real events only · the film is a time-lapse';el.hidden=false;void el.offsetWidth;el.classList.add('on')}else{el.classList.remove('on');setTimeout(()=>{if(!HS.pp)el.hidden=true},500)}}
  // scrubber
  const p=t/T*100;$('fill').style.width=p+'%';$('knob').style.left=p+'%';const sc=$('scrub');sc.setAttribute('aria-valuenow',t.toFixed(1));sc.setAttribute('aria-valuetext',clockStr(h)+' PT, '+(build?'build day':'battle night'))}
 // ticks
-{const tk=$('ticks');for(const[h,l]of[[0,'08'],[4,'12'],[8,'16'],[12,'20'],[16,''],[20,'04'],[24,'08']].filter(k=>k[0]<=HN)){const x=(h===24?T:tOf(h))/T*100,i=document.createElement('i');i.style.left=x+'%';tk.appendChild(i);if(l){const s=document.createElement('span');s.textContent=l;s.style.left=clamp(x,1.5,98.5)+'%';tk.appendChild(s)}}
+{const tk=$('ticks');for(const[h,l]of[[0,'08'],[4,'12'],[8,'16'],[12,'20'],[16,''],[20,BT?'':'04'],[24,'08']].filter(k=>k[0]<=HN)){const x=tOf(h)/T*100,i=document.createElement('i');i.style.left=x+'%';tk.appendChild(i);if(l){const s=document.createElement('span');s.textContent=l;s.style.left=clamp(x,1.5,98.5)+'%';tk.appendChild(s)}}
  $('band').hidden=!BT;$('scrub').setAttribute('aria-valuemax',T);$('band').style.left=(31/T*100)+'%';$('band').style.width=((T-31)/T*100)+'%'}
 function go(t,play){tNow=clamp(t,0,T-.01);dirty=true;if(play!==undefined&&!RM&&!FREEZE)setPlay(play)}
 function setPlay(p){playing=p;$('bPlay').setAttribute('aria-label',p?'Pause':'Play');$('bPlayI').setAttribute('d',p?'M4 3h3v10H4zM9 3h3v10H9z':'M4 2.5v11l9-5.5z');last=performance.now()}
