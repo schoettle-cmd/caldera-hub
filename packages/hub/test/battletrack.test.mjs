@@ -73,10 +73,15 @@ test("record, pixel, click, refusal, unsubscribe and the report", () => {
 });
 
 // ---------------------------------------------------------------- the live hub: sendReports writes the row, /u/battle marks unsub
+// From night 2026-12-30 on, a night's result stays hidden until 08:00 PT (pubNight), so with the real clock these tests failed from 20:00
+// to 08:00 PT. The hub runs at a fixed noon PT of today's PT date (an offset clock, so time still moves), as in battle.test.mjs.
+const NOON_PT_OFFSET = (() => { const d = new Date().toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" }); return Date.parse(d + "T20:00:00Z") - Date.now(); })();
+const noonClock = () => Date.now() + NOON_PT_OFFSET;
+
 test("live: a sent battle mail has a row, a pixel and wrapped links; unsubscribe marks it", async () => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), "caldera-btrack-")); dirs.push(d);
   const sent = [];
-  const h = createHub({ dataDir: d, publicUrl: "https://hub.test", githubFetch: async () => new Response("[]", { status: 200 }), growthPoll: false, email: { send: async m => { sent.push(m); } } });
+  const h = createHub({ dataDir: d, now: noonClock, publicUrl: "https://hub.test", githubFetch: async () => new Response("[]", { status: 200 }), growthPoll: false, email: { send: async m => { sent.push(m); } } });
   const base = "http://127.0.0.1:" + await h.listen(0), ids = {};
   try {
     for (const handle of ["ana", "bo"]) {
@@ -90,7 +95,7 @@ test("live: a sent battle mail has a row, a pixel and wrapped links; unsubscribe
     const today = Math.floor(Date.now() / DAY), ins = h.db.prepare("INSERT OR IGNORE INTO growth_events VALUES (?,?,?,?,?,?,?,?,?)");
     for (const [handle, id] of Object.entries(ids)) for (let dd = today - 40; dd <= today; dd++) for (let k = 0; k < 20; k++) { const t = dd * DAY + 3600_000 + k * 60_000; ins.run(`c:${handle}${dd}x${k}`, id.id, "commit", `${handle}/app`, t, t, 1, "", null); }
     h.admin.growth.recompute();
-    const B2 = h.admin.battle, n = B.lastNight(Date.now()), day = new Date(n * DAY).toISOString().slice(0, 10);
+    const B2 = h.admin.battle, n = B.lastNight(noonClock()), day = new Date(n * DAY).toISOString().slice(0, 10);
     for (const w of ["ana", "bo"]) B2.optIn(ids[w].id, { since: 0, waive: true });
     B2.resolve(n);
     h.db.prepare("INSERT OR REPLACE INTO email_subs (owner, email, hash, confirmed, token, created) VALUES (?,?,?,?,?,?)").run(ids.ana.id, h.admin.seal("ana@x.io"), "h1", 1, "t1", new Date().toISOString());

@@ -386,10 +386,10 @@ test("live: Battle is one more view (Now stays the default); every city is in un
 });
 
 test("email on (CALDERA_BATTLE_EMAIL=1): a member with the report on and a confirmed address gets one ASCII report with one-click unsubscribe headers", async () => {
-  const { h, ids, sent } = await hubWith(["ana", "bo"]);
+  const { h, ids, sent } = await hubWith(["ana", "bo"], { now: noonClock });
   try {
     work(h, ids);
-    const B2 = h.admin.battle, n = B.lastNight(Date.now());
+    const B2 = h.admin.battle, n = B.lastNight(noonClock());
     for (const w of ["ana", "bo"]) { B2.optIn(ids[w].id, { since: 0, waive: true }); }
     B2.resolve(n);
     h.db.prepare("INSERT OR REPLACE INTO email_subs (owner, email, hash, confirmed, token, created) VALUES (?,?,?,?,?,?)").run(ids.ana.id, h.admin.seal("ana@x.io"), "h", 1, "t", new Date().toISOString());

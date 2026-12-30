@@ -33,7 +33,8 @@ before(async () => {
   hub = createHub({ dataDir: dir, publicUrl: ORIGIN, githubFetch: fake, limits: { newProfilesPerDay: 100 }, email: { send: async m => { mails.push(m); } } });
   base = "http://127.0.0.1:" + await hub.listen(0);
 });
-after(() => { hub.server.closeAllConnections?.(); hub.server.close(); as.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+// both servers close even when before() failed halfway (then hub is not set): an open server keeps the run alive for ever
+after(() => { for (const s of [as, hub?.server]) { s?.closeAllConnections?.(); s?.close(); } if (dir) fs.rmSync(dir, { recursive: true, force: true }); });
 
 test("arrival: ?asc= sets a 30-day first-party cookie; a bad id is ignored; the header carries the localStorage backup", async () => {
   const { createHub } = await import("../dist/server.js");
