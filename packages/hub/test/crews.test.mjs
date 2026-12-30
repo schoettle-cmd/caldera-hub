@@ -74,3 +74,12 @@ test("the off switch: no crew aim, no plan, no panel; a night from before the cr
   await withCity(async s => { s.night(); assert.equal(crews(s).length, 0); assert.equal(planOf(s, "rae"), null); assert.equal((await s.api("@rae")).crew, undefined); }, { off: true });
   await withCity(async s => { assert.equal(planOf(s, "rae").lastPlan === undefined || planOf(s, "rae").lastPlan === null, true); s.db.prepare("DELETE FROM battle_meta WHERE k='crew:" + (N - 1) + "'").run(); s.db.prepare("DELETE FROM battle_crew").run(); process.env.CALDERA_CREWS = "0"; s.h.admin.battle.resolve(N - 1, { force: true }); delete process.env.CALDERA_CREWS; const a = s.db.prepare("SELECT a, d, w, f FROM battle_shots WHERE night=? ORDER BY rowid").all(N - 1); s.h.admin.battle.resolve(N - 1, { force: true }); assert.deepEqual(s.db.prepare("SELECT a, d, w, f FROM battle_shots WHERE night=? ORDER BY rowid").all(N - 1), a); });
 });
+test("the page: the panel is one closed line at first, for a member only; the off switch gives the plain panel back", async () => {
+  const has = /<button[^>]*id="crewT"[^>]*>/, line = html => html.match(has)?.[0] ?? "";
+  await withCity(async s => {
+    const page = await s.get("/street/@rae"), land = await s.get("/street/orla"); assert.equal(page.status, 200); assert.equal(land.status, 200);
+    assert.match(line(page.text), /aria-expanded="false"/); assert.match(page.text, /href="\/world\?view=battle"[^>]*>Take command/); assert.match(page.text, /crew_plan_seen/); assert.match(page.text, /crew_watch60/); assert.ok(page.text.length < 60_000);
+    assert.equal(line(land.text), ""); assert.doesNotMatch(land.text, /Take command/);
+  });
+  await withCity(async s => { const page = await s.get("/street/@rae"); assert.equal(page.status, 200); assert.equal(line(page.text), ""); assert.doesNotMatch(page.text, /Take command/); }, { off: true });
+});
