@@ -35,6 +35,7 @@
  *    7 active days; streak shields (50% at 7 days, 95% at 30); per-capita strength and scoring; never hit by the same rival
  *    two nights running; quiet plots (14 days idle) can't be targeted. Manual fire: aim up to 3 of tonight's shots.
  */
+import type { CrewPlan } from "./crew";
 import { DAY, dayOf, dayOf as dayOfUtc, dayKey, aiMult, streakMult, RULES, type GEvent, type SimOut } from "./growth";
 
 // ---------------------------------------------------------------- the rules
@@ -878,6 +879,8 @@ export function battleStore(q: Q, newToken: () => string) {
   // member per night, the guarded tower per member (it stays until the member changes it), the summary card seen, the rank list
   q(`CREATE TABLE IF NOT EXISTS battle_aimq (night INTEGER, attacker TEXT, k INTEGER, target TEXT, ts INTEGER, PRIMARY KEY (night, attacker, k))`).run();
   if (!(q("SELECT 1 FROM battle_meta WHERE k='aimq'").get())) { q("INSERT OR IGNORE INTO battle_aimq SELECT night, attacker, rowid, target, ts FROM battle_aims").run(); q("INSERT OR REPLACE INTO battle_meta VALUES ('aimq','1')").run(); }
+  // the crews' plans (crew.ts), apart from the members' aims; battle_meta crew:<night> marks a locked list. Only aim and own rows are kept
+  q(`CREATE TABLE IF NOT EXISTS battle_crew (night INTEGER, profile TEXT, kind TEXT, rival TEXT, reason TEXT, n INTEGER, w TEXT, at INTEGER, PRIMARY KEY (night, profile))`).run();
   q(`CREATE TABLE IF NOT EXISTS battle_turn (night INTEGER, profile TEXT, ord TEXT, ord_at INTEGER, strike TEXT, at INTEGER, PRIMARY KEY (night, profile))`).run();
   try { q("ALTER TABLE battle_opt ADD COLUMN place INTEGER").run(); } catch { /* already there */ }
   try { q("ALTER TABLE battle_opt ADD COLUMN place_at INTEGER").run(); } catch { /* already there */ }
@@ -934,12 +937,15 @@ export function battleStore(q: Q, newToken: () => string) {
     },
     shots: (from: number, to = from): (Shot & { night: number })[] => (q("SELECT * FROM battle_shots WHERE night >= ? AND night <= ? ORDER BY night, k").all(from, to) as any[]).map(r => ({ ...shotRow(r), night: r.night })),
     meta: (k: string): string | null => (q("SELECT v FROM battle_meta WHERE k=?").get(k) as any)?.v ?? null,
+    /** the locked crew plans of a night; null: none were stored */
+    crews: (night: number): Map<string, CrewPlan> | null => q("SELECT 1 FROM battle_meta WHERE k=?").get("crew:" + night) ? new Map((q("SELECT * FROM battle_crew WHERE night=?").all(night) as any[]).map(r => [r.profile, { kind: r.kind, rival: r.rival, reason: r.reason, n: r.n, w: r.w }])) : null,
+    saveCrews: (night: number, m: Map<string, CrewPlan>, at: number) => { for (const [p, c] of m) q("INSERT OR IGNORE INTO battle_crew VALUES (?,?,?,?,?,?,?,?)").run(night, p, c.kind, c.rival, c.reason, c.n, c.w, at); q("INSERT OR REPLACE INTO battle_meta VALUES (?,?)").run("crew:" + night, String(at)); },
     setMeta: (k: string, v: string) => q("INSERT OR REPLACE INTO battle_meta VALUES (?,?)").run(k, v),
     fair: (): Map<string, number> => new Map((q("SELECT night, profile, x FROM battle_fair").all() as any[]).map(r => [r.night + "|" + r.profile, Number(r.x)] as [string, number])),
     setFair: (night: number, p: string, x: number) => q("INSERT OR REPLACE INTO battle_fair VALUES (?,?,?)").run(night, p, x),
     erase: (p: string) => { q("DELETE FROM battle_opt WHERE profile=?").run(p); q("DELETE FROM battle_aims WHERE attacker=? OR target=?").run(p, p); q("DELETE FROM battle_aimq WHERE attacker=? OR target=?").run(p, p);
-      q("DELETE FROM battle_turn WHERE profile=? OR strike=?").run(p, p); q("DELETE FROM battle_seen WHERE profile=?").run(p); q("DELETE FROM battle_ranks WHERE profile=?").run(p); q("UPDATE battle_shots SET a='~gone' WHERE a=?").run(p); q("DELETE FROM battle_shots WHERE d=?").run(p); },
-    prune: (beforeNight: number) => { q("DELETE FROM battle_shots WHERE night < ?").run(beforeNight); q("DELETE FROM battle_nights WHERE night < ?").run(beforeNight); q("DELETE FROM battle_aims WHERE night < ?").run(beforeNight); q("DELETE FROM battle_aimq WHERE night < ?").run(beforeNight); q("DELETE FROM battle_turn WHERE night < ?").run(beforeNight); q("DELETE FROM battle_seen WHERE night < ?").run(beforeNight); q("DELETE FROM battle_ranks WHERE night < ?").run(beforeNight); },
+      q("DELETE FROM battle_turn WHERE profile=? OR strike=?").run(p, p); q("DELETE FROM battle_crew WHERE profile=? OR rival=?").run(p, p); q("DELETE FROM battle_seen WHERE profile=?").run(p); q("DELETE FROM battle_ranks WHERE profile=?").run(p); q("UPDATE battle_shots SET a='~gone' WHERE a=?").run(p); q("DELETE FROM battle_shots WHERE d=?").run(p); },
+    prune: (beforeNight: number) => { q("DELETE FROM battle_shots WHERE night < ?").run(beforeNight); q("DELETE FROM battle_nights WHERE night < ?").run(beforeNight); q("DELETE FROM battle_aims WHERE night < ?").run(beforeNight); q("DELETE FROM battle_aimq WHERE night < ?").run(beforeNight); q("DELETE FROM battle_turn WHERE night < ?").run(beforeNight); q("DELETE FROM battle_crew WHERE night < ?").run(beforeNight); q("DELETE FROM battle_seen WHERE night < ?").run(beforeNight); q("DELETE FROM battle_ranks WHERE night < ?").run(beforeNight); },
   };
 }
 export type BattleStore = ReturnType<typeof battleStore>;
