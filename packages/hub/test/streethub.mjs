@@ -38,7 +38,7 @@ export async function streetHubAt(t, { who = ["rae", "sam", "pat", "kim"], port 
     h.db.prepare("SELECT 1 FROM land_events LIMIT 1").get();
     const land = (lc, kind, repo, at) => h.db.prepare("INSERT INTO land_events (lc, ts, kind, repo) VALUES (?,?,?,?)").run(lc, at, kind, repo);
     recount(); for (const w of who) h.admin.battle.optIn(ids[w].id, { since: 0 });
-    const night = () => { clock.t = B.battleAt(N) + 1000; recount(); h.admin.battle.resolve(N); };
+    const night = (n = N) => { clock.t = B.battleAt(n) + 1000; recount(); h.admin.battle.resolve(n); };
     const get = (p, hd = {}) => fetch(base + p, { redirect: "manual", headers: hd }).then(async r => ({ status: r.status, text: await r.text(), loc: r.headers.get("location"), hd: r.headers })), api = async (w, v = "") => { const r = await get(`/v1/street/${w}${v ? "?v=" + v : ""}`); return r.status === 200 ? JSON.parse(r.text) : null; };
     clock.t = t; return { h, db: h.db, base, clock, ids, cookies, ev, land, recount, night, get, api, close, log };
   } catch (e) { await close(); throw e; }
@@ -54,7 +54,16 @@ export function fillDays(s) {
   s.recount();
 }
 
+/** work on the build day before night N-1, so that night has launches and the crews have a rival to answer */
+export function priorNight(s) {
+  Object.keys(s.ids).forEach((w, i) => { for (let j = 0; j < 40 - i * 6; j++) s.ev(w, "commit", `${w}/app`, B.wholeAt(N - 2) + (j * 15 + i) * 60_000, 2); });
+  s.recount(); s.night(N - 1);
+  // four cities all fire at each other, and a crew never answers a city its own hit last night: here kim fires at rae only, rae not at kim, sam not at pat
+  const { rae, sam, pat, kim } = s.ids; s.db.prepare("UPDATE battle_shots SET d=? WHERE night=? AND a=?").run(rae.id, N - 1, kim.id);
+  for (const [a, d] of [[rae, kim], [sam, pat]]) s.db.prepare("DELETE FROM battle_shots WHERE night=? AND a=? AND d=?").run(N - 1, a.id, d.id);
+}
+
 if (process.argv[1] === import.meta.filename) {
-  const s = await streetHubAt(Date.parse(process.argv[3]), { port: Number(process.argv[2]), who: ["rae", "sam", "pat", "kim", "lil"] }); const t = s.clock.t; fillDays(s); s.ev("lil", "commit", "lil/app", B.battleAt(N) + 3 * H); s.night(); s.clock.t = t; s.recount();
+  const s = await streetHubAt(Date.parse(process.argv[3]), { port: Number(process.argv[2]), who: ["rae", "sam", "pat", "kim", "lil"] }); const t = s.clock.t; fillDays(s); priorNight(s); s.ev("lil", "commit", "lil/app", B.battleAt(N) + 3 * H); s.night(); s.clock.t = t; s.recount();
   s.log("ready " + s.base, process.pid, JSON.stringify(await s.get("/v1/streets").then(r => r.text)));
 }

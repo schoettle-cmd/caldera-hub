@@ -10,6 +10,7 @@
  * Kill switches (in the hub's environment, then restart it): CALDERA_BATTLE=0 turns battles off (no view, no nights);
  * the report email only sends with CALDERA_BATTLE_EMAIL=1 (off until Mike approves sending).
  */
+import { scoutRival, withCrews, type CrewPlan } from "./crew";
 import { cardDue } from "./agentcard.js";
 import crypto from "node:crypto";
 import type http from "node:http";
@@ -205,7 +206,9 @@ export function battleHub(c: BattleHubCtx) {
     const bombs = A.live(night).filter(b => b.state === "paid").map(b => ({ id: b.id, a: b.p, w: bombOf(b.kind)!.w, k: b.kind, word: b.word, target: b.target }));
     // challenge links (challenge.ts): one duel for a city claimed within 7 days, on the first night that locks after the claim
     const ch = c.challenges?.(night, new Set(fighters.map(f => f.id)), !o.dry);
-    const aims = ch?.duels.length ? withDuels(S.aims(night), ch.duels) : S.aims(night);
+    const own = ch?.duels.length ? withDuels(S.aims(night), ch.duels) : S.aims(night);
+    // the crews (crew.ts): one aim for a city with none of its own. It adds no shot: resolveNight gives it the first normal shot
+    const no = blockPairs(), aims = withCrews(own, strikes, crewPlans(night, !o.dry, own), (a, d) => !lastPairs.has(a + ">" + d) && !no.has(a + ">" + d));
     const r = resolveNight({ night, fighters, lastPairs, week, aims, strikes, open: openDamage(x, T, on), bombs });
     // orders and placement stay hidden until the replay: the night's meta keeps them (o: order, pl: guarded tower, sb: strike back)
     // mix 1: the cities fired in the night's mixed order (firingOrder); a night stored without it fired by id
@@ -223,6 +226,48 @@ export function battleHub(c: BattleHubCtx) {
     S.prune(night - 120); cache = null;
     console.log(`[battle] night ${dayKey(night)}: ${fighters.length} cities, ${r.shots.length} shots, ${r.shots.filter(s => s.f > 0).length} landed, ${fmtUsd(r.shots.reduce((t, s) => t + usdOf(s), 0))} damage, raiders ${r.raiders.length}`);
     return meta;
+  }
+  // ---------------------------------------------------------------- the crews (crew.ts, cal-product-agent-crews-v1). Off: CALDERA_CREWS=0
+  const crewsOn = () => process.env.CALDERA_CREWS !== "0";
+  /** "a>d" for two members with a block between them, both ways */
+  function blockPairs(): Set<string> {
+    const s = new Set<string>();
+    for (const t of ["msg_blocks", "agent_invite_blocks"]) try { for (const r of c.q(`SELECT blocker, blocked FROM ${t}`).all() as any[]) { s.add(r.blocker + ">" + r.blocked); s.add(r.blocked + ">" + r.blocker); } } catch { /* no such table on this hub */ }
+    return s;
+  }
+  let crewMemo: { night: number; at: number; m: Map<string, CrewPlan> } | null = null;
+  /** The crews' plans of a night: open until the lock, then stored one time and never changed. A night that is settled without a
+   *  stored list has none, so an old night keeps its result. save: this caller may store the locked list. own: the aims with duels. */
+  function crewPlans(night: number, save: boolean, own?: Map<string, string[]>): Map<string, CrewPlan> {
+    const done = S0.crews(night); if (done) return crewsOn() || S0.hasNight(night) ? done : new Map();
+    if (!crewsOn() || S0.hasNight(night)) return new Map();
+    if (!own && crewMemo?.night === night && fresh(crewMemo.at, 60_000)) return crewMemo.m;
+    const m = raw(() => {
+      const x = ctxFor(), on = warSet(battleAt(night), x), prev = S.shots(night - 1), hit = new Set(prev.filter(s => s.f > 0).map(s => s.a + ">" + s.d)), no = blockPairs(), turns = S.turns(night);
+      const fit = new Map<string, Fighter | null>(), fighter = (id: string) => { let f = fit.get(id); if (f === undefined) { const g = x.byId.get(id); f = g && on.has(id) ? fighterOf(x, g, night - 1, !!S.opt(id)?.waive) : null; fit.set(id, f); } return f; };
+      const aims = own || (() => { const a = S.aims(night), ch = c.challenges?.(night, on, false); return ch?.duels.length ? withDuels(a, ch.duels) : a; })(), out = new Map<string, CrewPlan>();
+      for (const id of on) {
+        if (aims.get(id)?.length || turns.get(id)?.strike) { out.set(id, { kind: "own", rival: null, reason: null, n: 0, w: "" }); continue; }
+        // the same checks as a member's aim (aimAct) and as the night itself (not the city hit last night)
+        const p = scoutRival(id, prev, r => { if (hit.has(id + ">" + r) || no.has(id + ">" + r)) return false; const f = fighter(r); return !!f && targetable(f); });
+        if (p && fighter(id)) out.set(id, p);
+      }
+      return out;
+    });
+    if (save && now() >= lockAt(night)) S0.saveCrews(night, m, now()); else if (!own) crewMemo = { night, at: now(), m };
+    return m;
+  }
+  /** store tonight's plans at the lock, 19:45 PT */
+  function crewLock() { const n = lastNight(now()) + 1; if (crewsOn() && now() >= lockAt(n)) try { crewPlans(n, true); } catch (e: any) { console.error("[crew] lock", e?.message); } }
+  /** One member city's crew, for the street view. A shot is read only from public nights (S); a running night gives its plan, no result.
+   *  null: the crews are switched off, or no such member */
+  function crewOf(id: string, film?: number) {
+    const x = ctxFor(), m = x.byId.get(id); if (!crewsOn() || !m) return null;
+    const at = now(), n = lastNight(at), running = at < wholeAt(n), night = running ? n : n + 1, last = film ?? (running ? n - 1 : n), on = warSet(Infinity, x).has(id);
+    const stored = (k: number): CrewPlan | null | undefined => { const s = S0.crews(k); return s ? s.get(id) ?? null : undefined; };
+    const f = on ? fighterOf(x, m, night - 1, !!S.opt(id)?.waive) : null;
+    return { off: !on, night, last, phase: (running ? "night" : at >= lockAt(night) ? "lock" : at < wholeAt(n) + 2 * 3600_000 ? "morning" : "day") as "night" | "lock" | "morning" | "day",
+      plan: !on ? null : running ? stored(night) : crewPlans(night, true).get(id) ?? null, ready: running && S0.hasNight(night) ? !!(S0.night(night)?.fighters || []).find((o: any) => o.id === id)?.shots : !!f?.ars.shots.length, lastPlan: stored(last), hasLast: S.hasNight(last), shots: S.shots(last), before: S.shots(last - 1) };
   }
   /** The release check of LOOP.md c.2 (dry, writes nothing): run the last `nights` resolved nights again with each order for
    *  each member (the others on Balanced) and count, per member, the order with the best net (damage dealt minus damage
@@ -260,7 +305,7 @@ export function battleHub(c: BattleHubCtx) {
   /** on each growth tick: resolve the night once its time has passed (a hub that was down more than 20 hours skips it: no
    *  retroactive damage), then the report email when it's on and past 9am Pacific */
   async function tick() {
-    const n = lastNight(now()); landBombsBack(); release();
+    const n = lastNight(now()); landBombsBack(); release(); crewLock();
     if (!S0.hasNight(n) && now() - battleAt(n) < 20 * 3600_000) { try { resolve(n); } catch (e: any) { console.error("[battle] resolve", e?.message); } }
     // bombs of a night that will never run (the hub was down, or it is long past) get their credits back
     try { for (const b of A.stale(S0.hasNight(n) || now() - battleAt(n) >= 20 * 3600_000 ? n : n - 1)) A.refund(b.id, "the night did not run", now()); } catch (e: any) { console.error("[armory] refund", e?.message); }
@@ -277,7 +322,7 @@ export function battleHub(c: BattleHubCtx) {
    *  The growth tick (every 15 minutes) stays the safety net and sends the mail. */
   function clockTick() {
     const n = lastNight(now()); if (!S0.hasNight(n) && now() - battleAt(n) < 20 * 3600_000) resolve(n);
-    release();
+    release(); crewLock();
   }
   if (!c.now) { const arm = () => { const t = setTimeout(() => { try { clockTick(); } catch (e: any) { console.error("[battle] clock", e?.message); } arm(); }, Math.min(6 * 3600_000, nextEdge(Date.now()) - Date.now() + 300)); t.unref?.(); }; arm(); }
 
@@ -1124,7 +1169,7 @@ var body={};body[b.dataset.k==='armory-open'?'armoryOpen':'armoryRemind']=on;fet
   const seasonStart = () => { const f = season(lastNight(now()) + 1, launch()).from; return f === SWITCH_NIGHT ? (SWITCH_NIGHT - 1) * DAY : f > SWITCH_NIGHT ? lockAt(f - 1) : battleAt(f - 1); };   // work of night f starts at the lock of night f-1 (bdOf)
   /** public agent battle pages for the sitemap: every agent with a night on record, its newest night (page /a/<handle>/<day>) */
   const agentPages = () => ctxFor().ms.map(m => { const n = AGB.nights(m.id).find(x => S.hasNight(x)); return n == null ? null : { id: m.id, handle: m.handle, day: dayKey(n), team: D.isTeam(m.id) }; }).filter(Boolean) as { id: string; handle: string; day: string; team: boolean }[];
-  return { agentPages, seasonStart, standing, orderCheck, route, tick, release, resolve, restrikeNight, fairRecount, state, worldDyn, filmNight, home, me, postSummary, sendReports, mailTest, summaryOf, newest, cardFor, og, store: S, raw: S0, armory: A, prefs: PR, armoryAlerts, gift: G, settingsHtml, landGone, landBombsBack, leave, track: BT, agentBattles: { store: AGB, recent: agentRecent, on: (id: string) => agentBattlesOn(AGB, id), counts: () => AGB.counts(turnNight().night),
+  return { agentPages, crewOf, seasonStart, standing, orderCheck, route, tick, release, resolve, restrikeNight, fairRecount, state, worldDyn, filmNight, home, me, postSummary, sendReports, mailTest, summaryOf, newest, cardFor, og, store: S, raw: S0, armory: A, prefs: PR, armoryAlerts, gift: G, settingsHtml, landGone, landBombsBack, leave, track: BT, agentBattles: { store: AGB, recent: agentRecent, on: (id: string) => agentBattlesOn(AGB, id), counts: () => AGB.counts(turnNight().night),
     /** the switch on /settings/agents (cal-product-agent-switch-place-v1): null when agent battles are not open for this member */
     view: (id: string) => c.agent && agentBattlesOn(AGB, id) ? { on: AGB.assigned(id), names: c.agent.names(id), howto: agentHowTo(c.hub), ...doorView(id) } : null },
     /** admin battle-ai-stats <practice id | YYYY-MM-DD>: the moves with their source event kind; counts only, members as #1, #2 */

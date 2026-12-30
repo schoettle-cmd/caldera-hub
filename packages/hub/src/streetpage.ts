@@ -145,11 +145,95 @@ const HUD = String.raw`  <section id="clock" aria-label="City clock">
     <button id="sNext" type="button" aria-label="Next still">&#8250;</button>
   </nav>`;
 
+/** The crew's panel (crew.ts, design/crews): for a member's city when the crews are on. Every other page keeps HUD and CSS as they are. */
+const CREW_CSS = String.raw`:root{--btn:rgba(244,239,230,.08);--btnh:rgba(244,239,230,.16);--panel2:#0a0e18}
+html[data-theme=light]{--ink:#1b1a17;--dim:#4f5665;--panel:rgba(250,247,240,.93);--line:rgba(27,26,23,.18);--acc:#8a4a00;--btn:rgba(27,26,23,.06);--btnh:rgba(27,26,23,.12);--panel2:#faf7f0}
+html[data-theme=light] body[data-ph=battle]{--acc:#0b5c8f}
+html[data-theme=light] #knob{box-shadow:0 0 0 3px rgba(250,247,240,.9)}
+html[data-theme=light] #trk{background:rgba(138,74,0,.4)}html[data-theme=light] #band{background:rgba(11,92,143,.45)}
+button{background:var(--btn)}button:hover{background:var(--btnh)}
+[hidden]{display:none!important}
+#crew{width:324px;max-width:none;padding:12px 14px 6px}
+#crew header{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#crew h2{margin:0;font-size:12px;color:var(--dim)}
+#crew span{color:inherit}
+#plan{margin:8px 0 10px;padding-left:10px;border-left:3px solid var(--acc)}
+#plK{font:12px var(--mono);color:var(--acc)!important}
+#plL{font-size:17px;line-height:1.25;font-weight:600;margin:2px 0 3px;text-wrap:balance}
+#plW{font-size:12.5px;line-height:1.4;color:var(--dim)}
+#crew #cast{gap:6px}
+#crew #cast li{grid-template-columns:28px 1fr;gap:0 10px;align-items:center;font-size:13px;min-height:40px}
+#cast canvas{width:28px;height:40px;grid-row:1/3;image-rendering:pixelated;image-rendering:crisp-edges}
+#cast b{align-self:end;display:flex;align-items:center;gap:8px}
+#cast li>span{align-self:start;color:var(--dim)!important;font-size:12.5px;line-height:1.3}
+#cast li.off b,#cast li.off>span{opacity:.6}
+#cast em{font:normal 11px var(--mono);color:var(--acc);display:inline-flex;align-items:center;gap:3px}
+#cast em svg{width:8px;height:8px;stroke:var(--acc);stroke-width:1.2;fill:var(--acc)}
+#crewF{margin-top:10px;border-top:1px solid var(--line);padding-top:8px;display:grid;gap:4px;font-size:12.5px}
+#crewF>div{display:grid;grid-template-columns:38px 1fr;gap:10px;align-items:baseline}
+#crewF dt{color:var(--dim);font-size:12px}
+#crewF dd{display:flex;flex-wrap:wrap;gap:0 6px;align-items:baseline}
+#crewF b{font-weight:600}
+#rvS{font:600 13px var(--mono);font-variant-numeric:tabular-nums;color:var(--ink)!important}
+#crewF small{font-size:11.5px;color:var(--dim);flex-basis:100%}
+#crewT{display:none}
+#crewL{display:flex;justify-content:flex-end;margin-top:4px}
+#crewL a{display:inline-flex;align-items:center;min-height:44px;font-size:13px;color:var(--ink);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--dim)}
+#crewL a:hover{text-decoration-color:var(--ink)}#crewL a:focus-visible,#crewT:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.ftag{background:var(--panel);border:1px solid var(--line);font:11px var(--mono);padding:1px 6px;border-radius:6px;transform:translate(-50%,-100%);pointer-events:none!important;white-space:nowrap;left:0;top:0}
+/* phone: one line (who leads, and the open question); a tap opens the panel */
+@media (max-width:700px){
+ #crew{left:10px;right:10px;width:auto;padding:0 12px;top:142px}
+ #crew.open{padding-bottom:2px;background:var(--panel2);z-index:3}
+ #crewT{display:grid;grid-template-columns:1fr 12px;align-items:center;gap:0 10px;width:100%;min-height:52px;padding:5px 0;background:none;border:0;text-align:left;color:var(--ink);font:13px/1.3 var(--sans)}
+ #crewT:hover{background:none}
+ #crewT1{font:11px var(--mono);color:var(--acc)!important;grid-row:1}#crewT2{grid-row:2;grid-column:1;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ #crewT svg{grid-column:2;grid-row:1/3;width:12px;height:12px;stroke:var(--dim);stroke-width:1.5;fill:none;stroke-linecap:round;stroke-linejoin:round}
+ #crew.open #crewT svg{transform:rotate(180deg)}
+ #crew:not(.open) #crewB{display:none}
+ #crew #cast{grid-template-columns:repeat(3,1fr);gap:6px}
+ #crew #cast li{grid-template:auto 1fr/21px 1fr;gap:0 6px;font-size:12px;align-items:start;min-height:30px}
+ #cast canvas{width:21px;height:30px}
+ #cast b{align-self:start;gap:4px;white-space:nowrap}
+ #cast li>span{grid-column:2;grid-row:2;font-size:11.5px;line-height:1.25}
+ #plan{margin:2px 0 8px;padding-left:8px}#plK{font-size:11px}#plL{font-size:16px}
+ #crewF small{flex-basis:auto}
+}
+`;
+const CREW_HUD = `  <div id="tg0" class="ftag" aria-hidden="true" hidden>Mayor</div><div id="tg1" class="ftag" aria-hidden="true" hidden>General</div><div id="tg2" class="ftag" aria-hidden="true" hidden>Scout</div>
+  <section id="crew" aria-label="Crew">
+    <button id="crewT" type="button" aria-expanded="false" aria-controls="crewB"><span id="crewT1"></span><span id="crewT2"></span><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 4l4 4 4-4"/></svg></button>
+    <div id="crewB">
+    <header><h2 id="crewH"></h2></header>
+    <div id="plan" aria-live="polite"><span id="plK"></span><p id="plL"></p><p id="plW"></p></div>
+    <ul id="cast">
+      <li id="li0"><canvas id="pc0" width="56" height="80" aria-hidden="true"></canvas><b>Mayor<em id="ld0" hidden><svg viewBox="0 0 8 8" aria-hidden="true"><path d="M1 0v8M1 .5h6l-2 2 2 2H1"/></svg>leads</em></b><span id="cr0"></span></li>
+      <li id="li1"><canvas id="pc1" width="56" height="80" aria-hidden="true"></canvas><b>General<em id="ld1" hidden><svg viewBox="0 0 8 8" aria-hidden="true"><path d="M1 0v8M1 .5h6l-2 2 2 2H1"/></svg>leads</em></b><span id="cr1"></span></li>
+      <li id="li2"><canvas id="pc2" width="56" height="80" aria-hidden="true"></canvas><b>Scout<em id="ld2" hidden><svg viewBox="0 0 8 8" aria-hidden="true"><path d="M1 0v8M1 .5h6l-2 2 2 2H1"/></svg>leads</em></b><span id="cr2"></span></li>
+    </ul>
+    <dl id="crewF">
+      <div id="rv" hidden><dt>Rival</dt><dd><b id="rvA"></b><span id="rvS"></span><b id="rvB"></b><small id="rvT"></small></dd></div>
+      <div id="ti" hidden><dt>Title</dt><dd><b id="tiN"></b><small id="tiW"></small></dd></div>
+    </dl>
+    <nav id="crewL" aria-label="Crew links"><a id="lCmd" href="/world?view=battle">Take command</a></nav>
+    </div>
+  </section>
+`;
+const crewHud = (off: boolean) => {
+  const a = HUD.indexOf('  <section id="crew"'), b = HUD.indexOf('  <section id="paper"');
+  return HUD.slice(0, a) + (off ? CREW_HUD.replace("Take command", "Turn battles on") : CREW_HUD) + HUD.slice(b);
+};
+/** light or dark as the reader's device says; ?theme= for our own pictures */
+const THEME_JS = "(function(){var q=/[?&]theme=(light|dark)/.exec(location.search);document.documentElement.dataset.theme=q?q[1]:matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'})();";
+
 /** street_view, street_watch20, street_watch60: visible time only, one of each a page view (the same clock as WATCH_JS in worldwatch.ts).
+ *  With a crew: panel seen, plan read (on a phone the plan is behind a tap), its link, and 60 seconds with the plan seen.
  *  Our own picture runs (t, freeze, lite, rm in the address) send nothing. */
 export const STREET_WATCH_JS = `(function(){if(/[?&](t|freeze|lite|rm)=/.test(location.search))return;var d=document,sum=0,last=0,iv,sent={};
 function ev(e){if(sent[e])return;sent[e]=1;try{fetch('/v1/gate/ev',{method:'POST',headers:{'content-type':'text/plain'},body:'street_'+e,keepalive:true}).catch(function(){})}catch(x){}}
-function step(){var n=performance.now();if(last)sum+=Math.min(n-last,3000);last=d.visibilityState==='visible'?n:0;if(last)ev('view');if(sum>=20000)ev('watch20');if(sum>=60000){ev('watch60');clearInterval(iv);d.removeEventListener('visibilitychange',step)}}
+function crew(){var c=window.CREWNOW;if(!c)return;ev('crew_panel_seen');if(c.open){ev('crew_plan_seen');ev('crew_plan_seen_'+c.st)}}
+if(window.STREET&&window.STREET.crew)d.getElementById('lCmd').addEventListener('click',function(){ev('crew_take_command_tap')});
+function step(){var n=performance.now();if(last)sum+=Math.min(n-last,3000);last=d.visibilityState==='visible'?n:0;if(last){ev('view');crew()}if(sum>=20000)ev('watch20');if(sum>=60000){ev('watch60');if(sent.crew_plan_seen)ev('crew_watch60');clearInterval(iv);d.removeEventListener('visibilitychange',step)}}
 iv=setInterval(step,1000);d.addEventListener('visibilitychange',step);step()})();`;
 
 let js = "";
@@ -157,12 +241,12 @@ export const streetScript = () => js ||= `(${streetScene.toString()})(window.STR
 
 export function streetPage(d: StreetData, o: { city: string; js: string; hub: string }): string {
   const t = `@${d.handle}: ${d.v === "battle" ? d.battleLabel.replace(/^L/, "l") : "the build day"} on Caldera`;
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="dark">
+  return `<!doctype html><html lang="en"${d.crew ? ' data-theme="dark"' : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="dark">
 <title>${esc(t)}</title><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="preload" as="script" href="${esc(o.js)}"><meta property="og:title" content="${esc(t)}"><meta property="og:image" content="${esc(o.hub)}/og.jpg">
-<style>${CSS}</style></head><body data-ph="${d.v === "battle" ? "battle" : "build"}">
+<style>${CSS}${d.crew ? CREW_CSS : ""}</style>${d.crew ? `<script>${THEME_JS}</script>` : ""}</head><body data-ph="${d.v === "battle" ? "battle" : "build"}">
 <canvas id="c" role="img" aria-label="A pixel city block, built by day and defended at night"></canvas>
 <main id="hud">
-${HUD}
+${d.crew ? crewHud(!!d.crew.off) : HUD}
   <nav id="ways" aria-label="Back"><a href="/world">World map</a><a href="${esc(o.city)}">@${esc(d.handle)}'s city</a></nav>
 </main>
 <script>window.STREET=${safeJson(d)}</script><script src="${esc(o.js)}"></script><script>${STREET_WATCH_JS}</script></body></html>`;

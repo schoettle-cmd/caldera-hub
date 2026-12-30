@@ -3054,7 +3054,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
     lands: () => FR?.store.followed() || [], out: (l, id) => OPT.out(l, id) || !!memberOfLogin(l), refresh: (l, r) => FR?.refresh(l, r) });
   // the street view: one city as an animated street (street.ts, cal-product-street-view-v1)
   const STREET = streetHub({ q, now: () => (opts.now || Date.now)(), dataDir: opts.dataDir, hub: opts.publicUrl || "https://caldera.social", ipOf, json, put: (k, t) => WORLD_FILES.put(k, t),
-    events: () => GROWTH?.sim().events || [], battle: () => BATTLE?.state() || null,
+    events: () => GROWTH?.sim().events || [], battle: () => BATTLE?.state() || null, crew: (id, film) => BATTLE?.crewOf(id, film) || null,
     member: h => { const pr = byHandle(h); return pr?.handle && listed(pr) ? { id: pr.id, handle: pr.handle } : null; }, logins: id => { const pr = profile(id); return pr ? loginsOf(pr) : []; }, modeOf: id => PM.modeFor(profile(id)),
     land: l => { const x = FR?.store.get(l); return x?.state === "live" && !FR!.store.blocked(x.login, x.gh_id) ? { lc: x.lc, login: x.login, gh_id: x.gh_id } : null; }, out: (l, id) => OPT.out(l, id ?? undefined), memberOfLogin,
     team: r => { const id = memberOf(r); if (!id) return false; if (q("SELECT 1 FROM count_excluded WHERE profile_id=?").get(id)) return true; const e = memberEmail(id); return !!e && isTestAddress(e); } });

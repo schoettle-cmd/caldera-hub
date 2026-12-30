@@ -543,29 +543,131 @@ function frame(t){t=((t%T)+T)%T;lastT=t;const h=hOf(t),hc=(h+8)%24,S=S_=skyAt(hc
  if(tau>0&&tau<1.6){const a=(1-tau/1.6)*Hb*.012;shx=Math.round(Math.sin(t*61)*a);shy=Math.round(Math.cos(t*47)*a)}
  XL=camC.x-Wb/2/Z-6;XR=camC.x+Wb/2/Z+6;
  const la=litLevel(hc),hz=drawSky(S,t,h,hc);
- drawFar(S,t,hc,hz,la);drawMain(S,t,h,hc,la);drawStreet(S,t,h,hc,la);drawBattle(S,t,h,hz);drawWater(S,t,h);drawRain(t,h);
+ drawFar(S,t,hc,hz,la);drawMain(S,t,h,hc,la);drawStreet(S,t,h,hc,la);drawBattle(S,t,h,hz);if(CR)CR.draw(S,t);drawWater(S,t,h);drawRain(t,h);
  ID(ctx);
  if(tau>0&&tau<.32){ctx.fillStyle=`rgba(255,240,214,${.6*(1-tau/.32)})`;ctx.fillRect(0,0,Wb,Hb)}
  // film bars for the chase
  const lb=sm(T_BIG,T_BIG+.6,t)*(1-sm(55,55.5,t));if(lb>.01){const bh=Math.round(Hb*.07*lb);ctx.fillStyle='#05070c';ctx.fillRect(0,0,Wb,bh);ctx.fillRect(0,Hb-bh,Wb,bh)}
  const fd=sm(T-.45,T,t)*.8;if(fd>.01){ctx.fillStyle=`rgba(8,10,18,${fd})`;ctx.fillRect(0,0,Wb,Hb)}}
+// ================= the crew (design/crews, first release): mayor, general and scout, drawn by code, and their panel. One sprite px = U buffer px =================
+// Only for a member's city: DATA.crew holds the panel's texts (crew.ts). A public land has no crew.
+const CR=!DATA.crew||ISL?null:(()=>{
+const VS=DATA.crew.views,OFF=!!DATA.crew.off,seedN=(()=>{let h=2166136261;for(const ch of String(DATA.handle)){h^=ch.charCodeAt(0);h=Math.imul(h,16777619)}return h>>>0})();
+const VAR={col:['#e4572e','#2e86de','#17a398','#c659b5','#e9a820','#6c7ae0'][seedN%6],hat:[(seedN>>3)&1,(seedN>>4)&1,(seedN>>5)&1]};
+const CP={o:'#14161d',f:'#f0d9b5',y:'#ffd23a',Y:'#d9a514',w:'#f4efe6',W:'#c9c2b4',n:'#27407a',N:'#182a55',g:'#f2c14e',k:'#22262f',h:'#3f8f5f',H:'#2a6a44',b:'#8a5a3c',s:'#9aa3b5',r:'#ff4a3d',p:'#cfe6ff',P:'#4a90d9',d:'#3a4150'};
+const SHC={};function shade(col,k){if(k<=.02)return col;const q=Math.round(k*10),key=col+q;if(!SHC[key]){const n=parseInt(col.slice(1),16),u=q/10*.55,m=(v,t)=>Math.round(v+(t-v)*u);SHC[key]='rgb('+m(n>>16&255,14)+','+m(n>>8&255,22)+','+m(n&255,52)+')'}return SHC[key]}
+let _c=null,_k=0;const R=(x,y,w,h,col)=>{_c.fillStyle=shade(CP[col]||col,_k);_c.fillRect(x,y,w,h)};
+const legs=(pose,fr,x0,x1,w,col)=>{if(pose==='sit'){R(x0,-3,x1-x0+w+2,2,col);R(x1+w+1,-3,1,3,col)}else if(pose==='walk'){R(x0,-4,w,fr?4:3,col);R(x1,-4,w,fr?3:4,col)}else{R(x0,-4,w,4,col);R(x1,-4,w,4,col)}};
+function spMayor(pose,fr){const cc=VAR.col,hv=VAR.hat[0],hc=hv?'w':'y',hs=hv?'W':'Y',sit=pose==='sit';
+ legs(pose,fr,-2,1,2,'k');if(sit)_c.translate(0,1);
+ R(-3,-9,7,5,'w');R(-3,-5,7,1,'W');for(let i=0;i<5;i++)R(-3+i,-9+i,2,1,cc);            // coat and sash in the city colour
+ R(-2,-11,5,2,'f');R(0,-11,1,1,'o');R(2,-11,1,1,'o');
+ R(-2,-14,5,1,hc);R(-3,-13,7,1,hc);R(-4,-12,9,1,hs);if(hv)R(-3,-13,7,1,cc);          // wide hard hat
+ R(-4,-9,1,4,'W');R(-4,-5,1,1,'f');
+ if(pose==='plan'){R(4,-12,1,4,'W');R(1,-17,7,3,'p');R(2,-16,5,1,'P');R(1,-17,1,3,'w');R(7,-17,1,3,'w')}
+ else{R(4,-9,1,4,'W');R(4,-5,1,1,'f');R(5,-8,1,5,'p');R(5,-6,1,1,'P')}}
+function spGeneral(pose,fr){const cc=VAR.col,hv=VAR.hat[1],sit=pose==='sit',br=pose==='brace';
+ if(br){R(-3,-2,2,2,'k');R(2,-2,2,2,'k');_c.translate(0,2)}else if(sit){legs(pose,fr,-2,1,2,'k');_c.translate(0,1)}else{R(-3,-2,2,2,'k');R(2,-2,2,2,'k')}
+ R(-3,-9,7,4,'n');if(!sit){R(-4,-5,9,3,'n');R(0,-4,1,2,'N')}else R(-3,-5,7,1,'n');
+ R(-3,-6,7,1,'N');R(0,-8,1,1,'g');R(0,-6,1,1,'g');R(-4,-9,2,1,'g');R(3,-9,2,1,'g');                 // belt, buttons, epaulettes
+ R(-2,-11,5,2,'f');R(0,-11,1,1,'o');R(2,-11,1,1,'o');
+ R(-3,-14,6,1,'n');R(-3,-13,7,1,'n');R(-3,-12,6,1,'g');R(3,-12,3,1,'o');if(hv)R(-1,-15,3,1,'n');R(0,-13,1,1,cc); // peaked cap
+ if(br){R(-4,-13,1,4,'n');R(4,-13,1,4,'n');return}
+ R(-4,-8,1,3,'n');
+ if(pose==='watch'){R(1,-11,4,2,'o');R(5,-11,1,2,'s');R(4,-9,1,2,'n')}
+ else R(4,-8,1,3,'n')}
+function spScout(pose,fr,lit){const cc=VAR.col,hv=VAR.hat[2],sit=pose==='sit';
+ if(sit){legs(pose,fr,-1,1,1,'k');_c.translate(0,1)}else{R(-1,-4,1,4,'k');R(1,-4,1,4,'k');R(-1,-1,2,1,'k');R(1,-1,2,1,'k')}
+ R(-5,-9,2,5,'b');R(-5,-9,2,1,'d');R(-5,-17,1,8,'s');R(-5,-18,1,1,lit?'r':'d');                    // pack and antenna
+ R(-3,-9,6,5,'h');R(-3,-5,6,1,'H');R(-1,-9,2,1,cc);
+ R(0,-14,2,1,'h');R(-1,-13,4,1,'h');R(-2,-12,5,1,'h');R(-3,-11,2,2,'H');R(-1,-11,4,2,'f');R(1,-11,1,1,'o');if(hv)R(-1,-12,4,1,'o'); // pointed hood
+ if(pose==='scan'){R(3,-9,1,2,'h');R(2,-11,3,1,'g');R(5,-11+(fr?0:-1),2,1,'g');R(7,-11+(fr?0:-1),1,1,'w')}
+ else if(pose==='found'){R(3,-13,1,5,'h');R(3,-14,1,1,'f');R(4,-16,3,2,cc)}
+ else R(3,-8,1,3,'h')}
+const CSPR=[spMayor,spGeneral,spScout];
+function fig(c,i,pose,fr,k,lit){_c=c;_k=k;c.save();CSPR[i](pose,fr,lit);c.restore()}
+// the text of the panel at film time t; the result of a public night opens with the morning paper
+function view(t){const h=BT&&t>=66?24:hOf(t);let v=VS[0];for(const x of VS)if(x.h<=h)v=x;return v}
+// where the crew stands
+const oldL=LOTS.filter(l=>l.kind==='old').sort((a,b)=>Math.abs(cx(a)-BC)-Math.abs(cx(b)-BC))[0],scoutL=hubL?LOTS[hubL.i+1]||LOTS[hubL.i-1]||oldL:oldL,DOOR=hubL?cx(hubL):BC,siteT=LOTS.filter(l=>l.site).map(l=>l.site.evs[0].t);
+const T_FOUND=!BT?0:VS.some(v=>v.st==='plan')?tOf(2):null;
+// after the hand-over the mayor waits at the hub door, and goes to the first burnt roof with the morning
+let segC=null;const segs=()=>segC||(segC=(()=>{const l=[{t:31.6,x:DOOR-16}],out=[];if(BT&&FIRES.length)l.push({t:66,x:FIRES[0].fx-8});let px=mayDayX(31.2);for(const e of l){out.push({t:e.t,x0:px,x1:e.x,d:clamp(Math.abs(e.x-px)/240,.5,2.2)});px=e.x}return out})());
+function mayorAt(t){const seg=segs();let s=null;for(const e of seg)if(e.t<=t)s=e;if(!s)return{x:seg[0].x0,mv:0,dir:1};const mv=t<s.t+s.d;return{x:lerp(s.x0,s.x1,eio(clamp((t-s.t)/s.d,0,1))),mv,dir:mv&&s.x1<s.x0?-1:1}}
+// by day the mayor keeps to the part of the street on screen: the site nearest the view, else the kerb
+function mayTarget(t){const c=camAt(t,Wb/Hb);let best=null,bd=1e9;for(const L of LOTS)if(L.site){const d=Math.abs(cx(L)-5-c.x);if(d<bd){bd=d;best=L}}return best&&bd<c.w*.36?{x:cx(best)-5,L:best}:{x:c.x-c.w*.2,L:null}}
+function mayDayX(t){let t0=t-.9;for(const k of CAM)if(k.cut&&k.t<=t&&k.t>t0)t0=k.t;let x=0;for(let i=0;i<7;i++)x+=mayTarget(lerp(t0,t,i/6)).x;return x/7}
+function mayorDay(t){const x=mayDayX(t),v=(x-mayDayX(Math.max(0,t-.12)))/.12,L=mayTarget(t).L,cut=CAM.some(k=>k.cut&&k.t<=t&&k.t>t-.13);return{x,mv:!cut&&Math.abs(v)>12,dir:v<0?-1:1,plan:!!L&&L.site.evs.some(e=>t>=e.t&&t<e.t+1.7)}}
+// the general's post at night: the hub's roof, or, when the camera of this film does not show that roof (a very tall hub), the nearest roof it does show
+let postC=null,postA=0;function post(){const asp=Wb/Hb;if(postC&&postA===asp)return postC;postA=asp;const ts=BT?[36,40,44,48,52,56]:[0],top=asp<1?.27:.06;
+ const seen=L=>ts.filter(t=>{const c=camAt(t,asp),z=Wb/c.w,x=Wb/2+(postX(L)-c.x)*z,y=AN*Hb+(roofY(L,t)-c.y)*z;return x>Wb*.04&&x<Wb*.96&&y>Hb*top&&y<Hb*.8}).length;
+ let best=hubL,n=seen(hubL);if(n<ts.length/2)for(const L of LOTS.filter(l=>l.kind&&l!==hubL&&l!==scoutL).sort((a,b)=>Math.abs(a.i-hubL.i)-Math.abs(b.i-hubL.i))){const k=seen(L);if(k>n){n=k;best=L}}
+ return postC=best}
+const postX=L=>Wb<Hb?L.x+L.w-12:L.x+12,roofY=(L,t)=>L?Math.min(6,-facF(L,t)*L.b.fh):6;
+let UW=1,WTF=0,POS=[null,null,null],POSE=['stand','stand','scan'];   // world px per sprite px; wall time for idle motion
+function figs(t){const v=view(t),st=v.st,flip=(Math.floor(WTF/2.6)&1)?-1:1,f2=Math.floor(WTF*3)&1,f4=Math.floor(WTF*6)&1,seat=i=>DOOR+10+i*11*UW;
+ const M={x:DOOR-16,y:6,pose:'stand',dir:1,fr:0,a:1},G={x:DOOR+4+12*UW,y:6,pose:'stand',dir:1,fr:0,a:1},Sc={x:scoutL?cx(scoutL):BC+60,y:roofY(scoutL,t),pose:'scan',dir:1,fr:f2,a:1};
+ if(t<31.2||LIVE){const d=mayorDay(t);M.x=d.x;if(d.mv){M.pose='walk';M.dir=d.dir;M.fr=f4}else if(d.plan)M.pose='plan'}
+ else{const m=mayorAt(t);M.x=m.x;M.dir=m.dir;if(m.mv){M.pose='walk';M.fr=f4}else if(BT&&t>=33.8&&t<64.2)M.pose='sit'}
+ if(st==='plan'||st==='lock')G.pose='watch';
+ // the general leads from the hub roof while the battle runs
+ if(st==='battle'){const a=BT?clamp((t-32.5)/.4,0,1)*clamp((60.5-t)/.4,0,1):1;if(hubL&&a>0){const L=post();G.x=postX(L);G.y=roofY(L,t);G.a=a;G.pose=BT&&INC.some(s=>t>=s.t-.3&&t<s.t+.75)?'brace':'watch'}}
+ if((st==='plan'&&T_FOUND!=null&&t>=T_FOUND&&t<T_FOUND+1.8)||st==='good')Sc.pose='found';
+ if(st==='norival'||st==='off'||st==='quiet'||st==='own')Sc.dir=flip;
+ if(st==='off'){G.pose='sit';G.x=seat(1)}
+ if(st==='quiet'){M.pose='sit';M.x=seat(0);M.dir=1;G.pose='sit';G.x=seat(1)}
+ return[M,G,Sc]}
+function draw(S,t){const c=ctx,s=Wb/(c.canvas.clientWidth||innerWidth),U=Math.max(Math.round(Z*.85),Math.round(2.2*s),1);UW=U/Z;WTF=RM||FREEZE?t:performance.now()/1000;
+ const F=figs(t),k=S.dark*.6,night=S.dark>.4,tx=Math.round(Wb/2-camC.x*Z)+shx,ty=Math.round(AN*Hb-camC.y*Z)+shy,X=x=>Math.round(x*Z+tx),Y=y=>Math.round(y*Z+ty);
+ // the lookout and its mast on the scout's roof
+ if(scoutL){_c=c;_k=k;c.setTransform(U,0,0,U,X(cx(scoutL)),Y(F[2].y));R(-7,-1,14,1,'d');R(-7,-4,1,3,'s');R(6,-4,1,3,'s');R(-7,-4,14,1,'s');R(8,-22,1,22,'s');R(9,-22,5,3,VAR.col);R(9,-21,5,1,'w');ID(c)}
+ POS=[null,null,null];
+ F.forEach((f,i)=>{POSE[i]=f.pose;if(f.a<.5)return;const sx=X(f.x),sy=Y(f.y);if(sx<-40||sx>Wb+40)return;
+  if(night&&!lite){ID(c);G(c,sx,sy-8*U,13*U,'#ffcf8a',.28)}
+  c.setTransform(U*f.dir,0,0,U,sx+(f.dir<0?U:0),sy);fig(c,i,f.pose,f.fr,k*.55,(Math.floor(WTF*2)&1)||f.pose==='found');ID(c);
+  POS[i]={x:sx/s,y:(sy-(f.pose==='plan'||f.pose==='found'?20:16)*U)/s,act:RM||f.pose==='plan'||f.pose==='found'||f.pose==='brace'}});
+ TF(c,1)}
+// portraits in the panel: the same sprites, drawn large
+function portrait(cv,i,pose,off){const c=cv.getContext('2d');c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,cv.width,cv.height);c.imageSmoothingEnabled=false;const u=Math.floor(cv.height/20);c.globalAlpha=off?.45:1;c.setTransform(u,0,0,u,Math.round(cv.width/2-u),cv.height-u);fig(c,i,pose,0,0,0);c.globalAlpha=1}
+const H={},el=id=>document.getElementById(id),set=(k,v,fn)=>{if(H[k]!==v){H[k]=v;fn(v)}},txt=(id,s)=>set(id,s,v=>{el(id).textContent=v}),hide=(id,h)=>set('h'+id,h,v=>{el(id).hidden=v});
+const box=el('crew'),btn=el('crewT'),phone=matchMedia('(max-width:700px)');let open=false,rects=[],rAt=-1e9;
+btn.onclick=()=>{open=!open;box.classList.toggle('open',open);document.body.classList.toggle('crewo',open);btn.setAttribute('aria-expanded',String(open));rAt=-1e9;dirty=true};
+const NAME=['Mayor','General','Scout'],lau=n=>n+(n===1?' launch':' launches');
+function hud(t){const v=view(t),r=v.rival;let w=v.w;
+ if(v.count){const o=OUT.filter(s=>s.t<=t).length,n=INC.filter(s=>s.t<=t).length;w=lau(o)+' away. '+(n?pl(n,'rocket')+' in. ':'')+w}
+ txt('plK',v.k);txt('plL',v.l);txt('plW',w);
+ txt('crewT1',NAME[v.lead]+' leads');txt('crewT2',r&&/^Why.*does the answer/.test(v.w)?'Does the answer reach @'+r[0]+'?':v.l);
+ const open0=siteT.filter(x=>x<=t).length;
+ for(let i=0;i<3;i++){txt('cr'+i,v.rows[i]||(open0?'builds: '+pl(open0,'site')+' open':'waits for the first commit'));hide('ld'+i,v.lead!==i||OFF);
+  const off=OFF&&i===1,p=POSE[i]==='walk'?'stand':POSE[i];set('p'+i,p+off,()=>{el('li'+i).classList.toggle('off',off);portrait(el('pc'+i),i,p,off)})}
+ hide('rv',!r);if(r){txt('rvA','@'+DATA.handle);txt('rvS',r[1]+' : '+r[2]);txt('rvB','@'+r[0]);txt('rvT',r[3])}
+ hide('ti',!v.title);if(v.title){txt('tiN',v.title[0]);txt('tiW',v.title[1])}
+ hide('crewF',!r&&!v.title);
+ // for the page's own counts (streetpage.ts): the state on screen, and whether the plan is open
+ window.CREWNOW={st:v.st,open:open||!phone.matches};
+ // role tags: while a figure acts, and on every still
+ const n=performance.now();if(n-rAt>400){rAt=n;rects=['crew','clock','bar','feed','ways','stills'].map(id=>el(id).getBoundingClientRect()).filter(q=>q.width)}
+ const TP=[];for(let i=0;i<3;i++){const p=POS[i],show=!!p&&p.act&&p.x>30&&p.x<innerWidth-30&&p.y>24&&!rects.some(q=>p.x>q.left-34&&p.x<q.right+34&&p.y>q.top-4&&p.y<q.bottom+22);hide('tg'+i,!show);
+  if(show){const x=Math.round(p.x);let y=Math.round(p.y-3);while(TP.some(q=>Math.abs(q[0]-x)<58&&Math.abs(q[1]-y)<17))y-=18;TP.push([x,y]);set('t'+i,'translate('+x+'px,'+y+'px) translate(-50%,-100%)',z=>{el('tg'+i).style.transform=z})}}}
+return{draw,hud,off:OFF}})();
 // ================= clock, crew, paper, controls, main loop =================
 const $=id=>document.getElementById(id);
+let playing=false,dirty=true;
 const RM=QS.get('rm')==='1'||(QS.get('rm')!=='0'&&matchMedia('(prefers-reduced-motion: reduce)').matches);
 const FREEZE=QS.get('freeze')==='1';if(FREEZE)document.documentElement.classList.add('frz');if(RM)document.documentElement.classList.add('rm');
 const AT=DATA.handle;
 $('crewH').textContent=ISL?'@'+AT+' · from public GitHub activity, not a member':"Caldera's crew for @"+AT;if(ISL)$('crew').classList.add('land');
 cv.setAttribute('aria-label','@'+AT+"'s city block in pixel art: "+(BT?'built by day, defended at night. ':'built by day. ')+'Time-lapse of real events.');
 const STILLS=BT?[{t:20,l:'Build day'},{t:33.6,l:'Sunset hand-over'},{t:42.6,l:'Battle night'},...(BIG?[{t:T_HIT+.45,l:'Big hit'}]:[]),{t:67,l:'Dawn repair'}]:LIVE?[{t:TN*.5,l:'Build day'},{t:TN+4,l:'Build day'}]:[{t:20,l:'Build day'},{t:33.6,l:'Sunset hand-over'}],S0=BT?2:LIVE?1:0;
-let tNow=clamp(QS.get('t')?parseFloat(QS.get('t'))||0:BT?31.2:0,0,T-.01),playing=!RM&&!FREEZE,drag=false,dirty=true,stillI=0;
+let tNow=clamp(QS.get('t')?parseFloat(QS.get('t'))||0:BT?31.2:0,0,T-.01),drag=false,stillI=0;playing=!RM&&!FREEZE;
 if(RM&&!QS.get('t'))tNow=STILLS[S0].t;
 const HS={};let last=performance.now();
 function setTxt(id,s){if(HS[id]!==s){HS[id]=s;$(id).textContent=s}}
 function hud(t){const h=hOf(t),build=h<12||ISL||(LIVE&&t<LEN),slow=t>=T_BIG+.3&&t<55.5;
  if(HS.ph!==build){HS.ph=build;document.body.dataset.ph=build?'build':'battle'}
  setTxt('phT',build?'Build day':'Battle night');setTxt('tm',clockStr(h));setTxt('tag',slow?'slow motion':'time-lapse');
- setTxt('dt',dateStr(h<16?0:1));setTxt('nx',ISL?(build?'Build day ends 20:00 PT':'Next: build starts 08:00 PT'):build?'Next: battle starts 20:00 PT':'Next: build starts 08:00 PT');
- const cr=build?CREW.day:CREW.night;for(let i=0;i<3;i++)setTxt('cr'+i,cr[i]);
+ setTxt('dt',dateStr(h<16?0:1));setTxt('nx',ISL?(build?'Build day ends 20:00 PT':'Next: build starts 08:00 PT'):CR&&CR.off?'Battles are off for this city':build?'Next: battle starts 20:00 PT':'Next: build starts 08:00 PT');
+ if(CR)CR.hud(t);else{const cr=build?CREW.day:CREW.night;for(let i=0;i<3;i++)setTxt('cr'+i,cr[i])}
  // captions: the real events, as they pass
  let i=-1;for(let k=0;k<CAPS.length&&CAPS[k].t<=t;k++)i=k;
  const c0=i>=0&&t<CAPS[i].t+CAPS[i].d+1.2?CAPS[i].s:'',c1=i>0&&c0&&t<CAPS[i-1].t+CAPS[i-1].d+3?CAPS[i-1].s:'';setTxt('cap0',c0);setTxt('cap1',c1);
@@ -596,10 +698,11 @@ function still(i){stillI=(i+STILLS.length)%STILLS.length;const s=STILLS[stillI];
 if(RM){$('stills').hidden=false;$('bPlay').hidden=true;$('sPrev').onclick=()=>still(stillI-1);$('sNext').onclick=()=>still(stillI+1);if(!QS.get('t'))still(S0);else setTxt('sLab','Still frame')}
 if(FREEZE)setPlay(false);
 // loop
-let fN=0,fAcc=0,slowN=0;
+let fN=0,fAcc=0,slowN=0,idleAt=0;
 const PERF={first:0,fps:0,ms:0,lite:()=>lite,buf:()=>[Wb,Hb]};window.PERF=PERF;
 function tick(now){requestAnimationFrame(tick);if(document.hidden)return;const dt=Math.min(.1,(now-last)/1000);last=now;
  if(playing&&!drag){tNow=(tNow+dt)%T;dirty=true}
+ if(CR&&!playing&&!RM&&!FREEZE&&now-idleAt>110){idleAt=now;dirty=true}
  if(!dirty)return;dirty=false;const a=performance.now();frame(tNow);hud(tNow);const ms=performance.now()-a;
  if(!PERF.first)PERF.first=Math.round(performance.now());
  if(playing){fN++;fAcc+=dt;if(fAcc>=1){PERF.fps=Math.round(fN/fAcc);PERF.ms=+ms.toFixed(1);
