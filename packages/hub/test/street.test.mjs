@@ -127,7 +127,8 @@ test("street: counts are numbers per day; bots, other sites and our own accounts
 test("street: the scene is its own file on this page only; ways in from the city, the GitHub page and the World", async () => {
   await withHub(AFTERNOON, async s => {
     const page = await s.get("/street/@rae"), src = page.text.match(/<script src="([^"]*\/assets\/w\/[^"]+)"/)[1]; assert.match(page.hd.get("content-security-policy"), /default-src 'none'/); assert.match(page.hd.get("x-robots-tag"), /noindex/);
-    assert.doesNotMatch(page.text, /estrace|esTrace/i, "counts only: no session tracer on this page"); assert.doesNotMatch(page.hd.get("content-security-policy"), /mjonesone/);
+    assert.equal(page.text.split("/estrace/t.js").length, 2, "the session tracer is on every public page (Mike 11-21)"); assert.match(page.hd.get("content-security-policy"), /script-src [^;]*https:\/\/mjonesone\.com/); assert.match(page.hd.get("content-security-policy"), /connect-src 'self' https:\/\/mjonesone\.com/);
+    assert.match((await s.get("/street/orla")).text, /src="[^"]*\/assets\/w\//); assert.match((await s.get(src.replace(/^https?:\/\/[^/]+/, ""))).text, /Build day ends 20:00 PT/);
     const js = await s.get(src.replace(/^https?:\/\/[^/]+/, "")); assert.equal(js.status, 200); assert.match(js.hd.get("content-type"), /javascript/); assert.match(js.hd.get("cache-control"), /immutable/); assert.ok(js.text.length > 20_000); assert.ok(page.text.length < 60_000);
     assert.match(page.text, /href="\/world">World map/); assert.match(page.text, /href="\/@rae\/city\.html"/);
     const city = await s.get("/@rae/city.html"), gh = await s.get("/gh/orla"), world = await s.get("/world");

@@ -156,7 +156,7 @@ let js = "";
 export const streetScript = () => js ||= `(${streetScene.toString()})(window.STREET);`;
 
 export function streetPage(d: StreetData, o: { city: string; js: string; hub: string }): string {
-  const t = `@${d.handle}: ${d.v === "battle" ? "last night's battle" : "the build day"} on Caldera`;
+  const t = `@${d.handle}: ${d.v === "battle" ? d.battleLabel.replace(/^L/, "l") : "the build day"} on Caldera`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="dark">
 <title>${esc(t)}</title><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="preload" as="script" href="${esc(o.js)}"><meta property="og:title" content="${esc(t)}"><meta property="og:image" content="${esc(o.hub)}/og.jpg">
 <style>${CSS}</style></head><body data-ph="${d.v === "battle" ? "battle" : "build"}">

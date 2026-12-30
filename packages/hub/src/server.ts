@@ -142,9 +142,8 @@ const SECURITY_HEADERS = { "x-content-type-options": "nosniff", "referrer-policy
 // none; looser where hub pages need it (photos and avatars from other hosts, a sign-in form that hands off to GitHub).
 // ES session tracer (Mike 11-21 "Use the tracer", MB order): the 2-line snippet in every public page head, collector key
 // 'caldera'. Never on private or sign-in routes, and never on the sandboxed city pages (no origin there).
-// Nor on /street/: that page sends plain counts only (order C3, "no device data"), and its CSP has no tracer host.
 export const TRACE_HEAD = '<script>window.esTrace=window.esTrace||function(){(esTrace.q=esTrace.q||[]).push(arguments)}</script><script src="https://mjonesone.com/estrace/t.js" data-product="caldera" defer></script>';
-const TRACE_SKIP = /^\/(auth|login|api|v1|settings|admin|messages|signin|start|claim|email|setup|watch|me|street)(\/|$)/;
+const TRACE_SKIP = /^\/(auth|login|api|v1|settings|admin|messages|signin|start|claim|email|setup|watch|me)(\/|$)/;
 const TRACE_HOST = "https://mjonesone.com";
 /** The page CSP with the tracer host allowed for script and connect ("" stays ""; 'none' stays 'none'). */
 export function cspWithTrace(csp: string): string {

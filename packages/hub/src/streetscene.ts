@@ -564,7 +564,7 @@ function setTxt(id,s){if(HS[id]!==s){HS[id]=s;$(id).textContent=s}}
 function hud(t){const h=hOf(t),build=h<12||ISL||(LIVE&&t<LEN),slow=t>=T_BIG+.3&&t<55.5;
  if(HS.ph!==build){HS.ph=build;document.body.dataset.ph=build?'build':'battle'}
  setTxt('phT',build?'Build day':'Battle night');setTxt('tm',clockStr(h));setTxt('tag',slow?'slow motion':'time-lapse');
- setTxt('dt',dateStr(h<16?0:1));setTxt('nx',ISL?'Next: build starts 08:00 PT':build?'Next: battle starts 20:00 PT':'Next: build starts 08:00 PT');
+ setTxt('dt',dateStr(h<16?0:1));setTxt('nx',ISL?(build?'Build day ends 20:00 PT':'Next: build starts 08:00 PT'):build?'Next: battle starts 20:00 PT':'Next: build starts 08:00 PT');
  const cr=build?CREW.day:CREW.night;for(let i=0;i<3;i++)setTxt('cr'+i,cr[i]);
  // captions: the real events, as they pass
  let i=-1;for(let k=0;k<CAPS.length&&CAPS[k].t<=t;k++)i=k;
