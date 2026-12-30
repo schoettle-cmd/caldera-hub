@@ -55,12 +55,12 @@ export function resultOf(shots: Pick<Shot, "a" | "d" | "f" | "x">[], a: string, 
   const A = lost(a, b), B = lost(b, a), win: Side | null = A < B ? "a" : B < A ? "b" : null;
   return { win, near: !!win && Math.round(Math.abs(A - B) * 100) < 50 && Math.abs(A - B) <= .15 * Math.max(A, B), a: A, b: B };
 }
-/** the duels of a night: pairs that fired at each other, the smallest damage difference first */
+/** the duels of a night: pairs that fired at each other, the smallest damage difference first; ties last (a tie has no winner to pick) */
 export function duelsOf(shots: Shot[]): { a: string; b: string; diff: number }[] {
   const real = (id: string) => !!id && !id.startsWith("~") && !id.startsWith("uc:"), fired = new Set<string>(), out: { a: string; b: string; diff: number }[] = [];
   for (const s of shots) if (real(s.a) && real(s.d) && s.a !== s.d) fired.add(s.a + "\n" + s.d);
   for (const k of fired) { const [a, b] = k.split("\n") as [string, string]; if (a < b && fired.has(b + "\n" + a)) { const r = resultOf(shots, a, b); out.push({ a, b, diff: Math.round(Math.abs(r.a - r.b) * 100) / 100 }); } }
-  return out.sort((x, y) => x.diff - y.diff || (x.a + x.b < y.a + y.b ? -1 : 1));
+  return out.sort((x, y) => Number(x.diff === 0) - Number(y.diff === 0) || x.diff - y.diff || (x.a + x.b < y.a + y.b ? -1 : 1));
 }
 
 const strSeed = (s: string) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return (h >>> 0) % 9973 + 5; };

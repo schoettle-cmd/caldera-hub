@@ -33,6 +33,11 @@ test("a duel needs shots both ways; robots are out; the smallest difference is f
   const d = P.duelsOf([shot("p", "q", .3), shot("q", "p", .1), shot("p", "r", .2), shot("r", "p", .19), shot("q", "r", .5), shot("~bot", "p", .1), shot("p", "~bot", .1)]);
   assert.deepEqual(d.map(o => o.a + o.b), ["pr", "pq"]);
 });
+test("a tie comes after every duel with a winner, and still shows when there is nothing else", () => {
+  const tie = [shot("a", "b", 0), shot("b", "a", 0)], won = [shot("c", "d", .4), shot("d", "c", .1)];
+  assert.deepEqual(P.duelsOf([...tie, ...won]).map(o => o.a + o.b), ["cd", "ab"]);
+  assert.deepEqual(P.duelsOf(tie).map(o => o.a + o.b), ["ab"]);
+});
 test("the film keeps the four shots with the most damage, in time order", () => {
   const s = [.1, .5, 0, .4, .3, .2, 0].map((f, t) => ({ f, t })); assert.deepEqual(P.filmShots(s).map(o => o.t), [1, 3, 4, 5]);
 });
