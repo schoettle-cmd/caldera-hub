@@ -89,7 +89,7 @@ button.on{border-color:var(--acc);color:var(--acc)}
  #paper header b{font-size:20px}
  #paper ol{font-size:14.5px}
 }
-@media (max-width:700px) and (max-height:700px){#crew h2{display:none}#feed{bottom:118px}}
+@media (max-width:700px) and (max-height:700px){#crew:not(.land) h2{display:none}#feed{bottom:118px}}
 @media (prefers-reduced-motion:reduce){#paper,button{transition:none}}
 
 #cap0:empty,#cap1:empty{display:none}
@@ -256,5 +256,5 @@ ${d.crew ? crewHud(!!d.crew.off) : HUD}
 export const STREET_CARD_JS = String.raw`(function(){var cd=document.getElementById('card');if(!cd||window.CALDERA_EMBED)return;var L=null,at=0,busy=false;
 function list(f){if(L&&Date.now()-at<60000)return f();if(busy)return;busy=true;fetch('/v1/streets').then(function(r){return r.json()}).then(function(j){L={};(j.m||[]).forEach(function(h){L['@'+h.toLowerCase()]='@'+h});(j.l||[]).forEach(function(l){L[l.toLowerCase()]=l});at=Date.now();busy=false;f()}).catch(function(){busy=false})}
 function add(){if(cd.hidden||cd.querySelector('.w-street'))return;var a=null,k='',as=cd.querySelectorAll('a[href]');for(var i=0;i<as.length&&!a;i++){var m=/\/(@[A-Za-z0-9_-]+)\/city\.html/.exec(as[i].getAttribute('href'))||/\/(?:gh|claim)\/([A-Za-z0-9-]+)\/?(?:[?#]|$)/.exec(as[i].getAttribute('href'));if(m){a=as[i];k=m[1]}}
-if(!a)return;list(function(){var who=L[k.toLowerCase()];if(!who||!a.isConnected||cd.querySelector('.w-street'))return;var p=document.createElement('p'),b=document.createElement('a');p.className='w-street';p.style.margin='4px 0 0';b.style.cssText='display:inline-block;padding:8px 0';b.href='/street/'+who;b.textContent='Watch the street view →';p.appendChild(b);(a.closest('p,.uc-btn')||a).insertAdjacentElement('beforebegin',p)})}
+if(!a)return;list(function(){var who=L[k.toLowerCase()];if(!who||!a.isConnected||cd.querySelector('.w-street'))return;var p=document.createElement('p'),b=document.createElement('a');p.className='w-street';p.style.margin='4px 0 0';b.style.cssText='display:inline-block;padding:8px 0';b.href='/street/'+who;b.textContent='Watch the street view →';p.appendChild(b);var n=cd.querySelector('h3,h2.uc-n');if(n)n.insertAdjacentElement('afterend',p);else(a.closest('p,.uc-btn')||a).insertAdjacentElement('beforebegin',p)})}
 new MutationObserver(add).observe(cd,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});add()})();`;
