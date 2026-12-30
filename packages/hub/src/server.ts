@@ -110,6 +110,7 @@ import { refCounter, refParam } from "./refcount";
 import { optOuts } from "./optout";
 import { campaigns } from "./campaign";
 import { landLog, LANDLOG } from "./landlog";
+import { streetHub } from "./street";
 import { landSeeder, type LandSeeder } from "./landseed";
 export { profileMeta } from "./seometa";
 
@@ -134,7 +135,7 @@ export interface HubOptions { dataDir: string; port?: number; publicUrl?: string
     learnUrl?: string }; }
 
 const MAX_BODY = 12 * 1024 * 1024;
-const RESERVED = new Set(["admin", "api", "www", "caldera", "help", "support", "root", "hub", "v1", "about", "login", "settings", "official", "team", "security", "obsidian", "me", "auth", "setup"]);
+const RESERVED = new Set(["admin", "api", "www", "caldera", "help", "support", "root", "hub", "v1", "about", "login", "settings", "official", "team", "security", "obsidian", "me", "auth", "setup", "street"]);
 const SECURITY_HEADERS = { "x-content-type-options": "nosniff", "referrer-policy": "strict-origin-when-cross-origin", "x-frame-options": "DENY" };
 // Content-Security-Policy. Pages that set their own keep it (a writeHead header replaces these). SITE_CSP: the static site
 // pages (own scripts and the feedback widget only, forms post to this hub only). BASE_CSP: every other response that names
@@ -356,7 +357,7 @@ document.addEventListener('click',function(ev){if(!pop.hidden&&!b.parentNode.con
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',go);else go()})();`;
 
 /** Member city pages on a phone: crumbs, title, then the city itself, then everything else in its usual order. */
-const CITY_PHONE_CSS = `<style>@media (max-width:600px){.c-main{display:flex;flex-direction:column}.c-main>*{order:4}.c-main>.c-crumbs{order:1}.c-main>.c-title{order:2}.c-main>.c-stage{order:3;margin-bottom:16px}.c-main>.c-stage:not(.c-full):not(:fullscreen){height:50vh;height:min(50svh,460px);min-height:300px}.c-live{max-height:55%!important}}</style>`;
+const CITY_PHONE_CSS = `<style>@media (max-width:600px){.c-main{display:flex;flex-direction:column}.c-main>*{order:4}.c-main>.c-crumbs{order:1}.c-main>.c-title,.c-main>.c-street{order:2}.c-main>.c-stage{order:3;margin-bottom:16px}.c-main>.c-stage:not(.c-full):not(:fullscreen){height:50vh;height:min(50svh,460px);min-height:300px}.c-live{max-height:55%!important}}</style>`;
 const BAR_ACT_CSS = `<style>/* Mike 11-20: no sideways scroll on any profile */html,body{overflow-x:clip}.cb-row,.cb-social,.cb-stats,.cb-acts{min-width:0;max-width:100%}${SHARE_CITY_CSS}${RB_CSS}${NB2_CSS}.cb-social .cb-acts{flex-wrap:wrap}.cb-why{overflow-wrap:anywhere}.cb-sh{position:relative;display:inline-flex}.cb-social .cb-shb{all:unset;cursor:pointer;box-sizing:border-box;display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 14px;border-radius:999px;border:1px solid var(--line,#2A2A2E);color:var(--text-strong,#F2F2F5);font:600 12.5px 'IBM Plex Sans',Arial,sans-serif;white-space:nowrap}.cb-social .cb-shb:hover{border-color:var(--accent,#5B47B8)}.cb-social .cb-shb:focus-visible{outline:2px solid #8B6CF6;outline-offset:1px}
 .cb-shp{position:absolute;left:0;top:calc(100% + 6px);z-index:90;min-width:200px;display:flex;flex-direction:column;padding:6px;background:#18171D;border:1px solid #2E2A40;border-radius:12px;box-shadow:0 12px 30px rgba(0,0,0,.45)}.cb-shp[hidden]{display:none}
 .cb-shp a,.cb-shp button{all:unset;cursor:pointer;box-sizing:border-box;display:block;padding:9px 10px;border-radius:8px;color:#E6E6EA!important;font:500 13.5px 'IBM Plex Sans',Arial,sans-serif;text-decoration:none!important}.cb-shp a:hover,.cb-shp button:hover,.cb-shp a:focus-visible,.cb-shp button:focus-visible{background:#26232F}
@@ -2115,7 +2116,7 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
       battle: BATTLE ? (() => { try { return BATTLE.state(); } catch (e: any) { console.error("battle state", e?.message); return null; } })() : null,
       fleet: fleetPublic(), viewer, split: (k, b) => WORLD_FILES.put(k, b) });
   }
-  const WORLD_FILES = worldAssets({ current: () => { worldRender(true, null); worldRender(false, null); } });
+  const WORLD_FILES = worldAssets({ current: () => { worldRender(true, null); worldRender(false, null); STREET.asset(); } });
   const WORLD_WATCH = worldWatch({ q, ipOf });   // how long people watch /world: counts only (cal-day-night-v1)
   const OPT = optOuts({ q, dataDir: opts.dataDir, now: opts.now, alarm: t => opts.onAlarm?.(t, false) });   // the one "may we show or fetch this login?" check (cal-product-public-cities-v1)
   const CAMP = campaigns({ q, now: opts.now, vid: (r, d) => FUNNEL.vidOn(r, d), pageVid: (r, d) => FUNNEL.pageVidOn(r, d),
@@ -2137,6 +2138,7 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
     founder: () => (opts.founder ? byHandle(String(opts.founder).toLowerCase())?.id : null) || null });
   (admin as any).countExclude = (times: string[], why: string) => excludeCreatedAt(q, times, why, id => { const e = memberEmail(id); return !!e && isTestAddress(e); });   // admin.js count-exclude
   (admin as any).worldWatch = (days?: number) => WORLD_WATCH.report(days);   // admin.js world-watch
+  (admin as any).streetWatch = (days?: number) => STREET.report(days);   // admin.js street-watch
   (admin as any).refStats = (days?: number) => REFS.stats(days);   // admin.js ref-stats
   /** the server's AGENT_BATTLES state: this process's env when set, else what the running hub wrote at start, else "unknown" */
   const agentBattlesFlag = (): string => {
@@ -2908,7 +2910,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
 
   const emailPage = (res: http.ServerResponse, status: number, title: string, body: string) => { res.writeHead(status, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" });
     res.end(navify(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title} - Caldera</title><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono&display=swap"></head><body>${body}</body></html>`)); };
-  JOIN = joinModule({ world: WORLD_WATCH.take, listedHandle: h => { const p = byHandle(h); return p?.handle && listed(p) && !modOf(p.handle, p.id) ? p.handle : null; }, preview: from => joinPreviewPool(from), googleFirst: (u) => !!EMP?.googleFirst(u), googleOn: () => !!EMP?.googleOn(), q, ipOf, page: emailPage, memberOf, byHandle, track: (req, step, detail) => FUNNEL.track(req, step as any, detail), devArm: (req) => { const v = FUNNEL.vid(req); return v ? devArm(v) : null; } });
+  JOIN = joinModule({ world: (r, b) => STREET.take(r, b) || WORLD_WATCH.take(r, b), listedHandle: h => { const p = byHandle(h); return p?.handle && listed(p) && !modOf(p.handle, p.id) ? p.handle : null; }, preview: from => joinPreviewPool(from), googleFirst: (u) => !!EMP?.googleFirst(u), googleOn: () => !!EMP?.googleOn(), q, ipOf, page: emailPage, memberOf, byHandle, track: (req, step, detail) => FUNNEL.track(req, step as any, detail), devArm: (req) => { const v = FUNNEL.vid(req); return v ? devArm(v) : null; } });
   EMP = emailPages({ cityPref: { form: (o: string) => { const pr = profile(o), st = pr?.handle ? ppState(o) : null; return cityForm(CITY_PREF.get(o), "/settings/page") + (pr?.handle && st ? ppSettings(ppData(pr), st.on, st.show, PUB()) : ""); }, set: CITY_PREF.set }, tie: () => "",   // tie card off (test caldera_orpheus_tie ended 12-09, order cal-product-tie-card-off-v1)
     orpheus: o => { const pr = profile(o); if (!pr?.handle) return null; const f = ORPH.fleetOf(o); return { handle: pr.handle, fleet: f ? { founding: f.founding } : null }; }, asRemember: (r, e) => AS.remember(r, e), flows: { start: (r, m, d) => FLOWS.start(r, m, d), fail: (r, m) => FLOWS.fail(r, m), ok: (r, m, o, cr) => { if (m === "google") AUTHO.note(r, { outcome: cr ? "new" : "returning", member: o }); return FLOWS.ok(r, m, o, cr); }, firstValue: (o) => FLOWS.firstValue(o), door: (r, u) => doorOf(r, u) }, googleFetch: (opts.githubFetch || fetch) as typeof fetch, ghRead: (l, r) => GHP.get(l, r ?? null) as any, ghMember: (l) => memberOfLogin(l), ghVerified: (id) => !!q("SELECT 1 FROM gh_links WHERE profile_id=?").get(id), q, seal, unseal, accept, dataDir: opts.dataDir, publicUrl: opts.publicUrl || "https://caldera.social", reserved: TAKEN, byHandle, profile,
     startOwner, memberOf, sameOrigin, allowNewProfile, browserLimit: BROWSER, tooMany, note: (m) => mail.note(m),
@@ -3040,7 +3042,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
     saveArm: (req) => { const v = FUNNEL.vid(req); return v ? saveArm(v) : null; }, track: (req, step) => FUNNEL.track(req, step, SAVE_TEST),
     careerArm: (req) => { const v = FUNNEL.vid(req); return v ? careerArm(v) : null; }, trackCareer: (req, step) => { FUNNEL.track(req, step, CAREER_TEST); if (humanClick(req)) FUNNEL.track(req, step === "cg-b" ? "cg-b-h" : "cg-a-h", CAREER_TEST); },
     memberOf: memberOfLogin, memberCity: (h: string) => { const pr = byHandle(h); return pr && !modOf(pr.handle, pr.id) ? publicCityOf(h) : null; }, pause: opts.githubFetch ? 0 : 150,
-    hidden: (login: string, ghId?: number) => OPT.out(login, ghId), isLand: (login: string) => FR?.store.get(login)?.state === "live",
+    hidden: (login: string, ghId?: number) => OPT.out(login, ghId), isLand: (login: string) => FR?.store.get(login)?.state === "live", street: (login: string) => !memberOfLogin(login) && STREET.has(login),
     challengeButton: (login: string, req: http.IncomingMessage) => { const id = memberOf(req); return CH && CH.canCreate(id) && !memberOfLogin(login) ? challengeButton(login, CH.leftToday(id!)) : ""; } });
 
   // ---------------------------------------------------------------- public activity of the lands (landlog.ts, cal-product-public-cities-v1 part B)
@@ -3050,6 +3052,13 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
   const LANDS = landLog({ q, now: opts.now, fetch: (u, i) => (opts.githubFetch || fetch)(u, i), pause: opts.githubFetch ? 0 : 250, ready: () => process.env.CALDERA_LAND_POLL !== "0" && noticeLive(),
     auth: () => { try { const j = JSON.parse(fs.readFileSync(path.join(opts.dataDir, "github-oauth.json"), "utf8")); return j.client_id && j.client_secret ? "Basic " + Buffer.from(j.client_id + ":" + j.client_secret).toString("base64") : null; } catch { return null; } },
     lands: () => FR?.store.followed() || [], out: (l, id) => OPT.out(l, id) || !!memberOfLogin(l), refresh: (l, r) => FR?.refresh(l, r) });
+  // the street view: one city as an animated street (street.ts, cal-product-street-view-v1)
+  const STREET = streetHub({ q, now: () => (opts.now || Date.now)(), dataDir: opts.dataDir, hub: opts.publicUrl || "https://caldera.social", ipOf, json, put: (k, t) => WORLD_FILES.put(k, t),
+    events: () => GROWTH?.sim().events || [], battle: () => BATTLE?.state() || null,
+    member: h => { const pr = byHandle(h); return pr?.handle && listed(pr) ? { id: pr.id, handle: pr.handle } : null; }, logins: id => { const pr = profile(id); return pr ? loginsOf(pr) : []; }, modeOf: id => PM.modeFor(profile(id)),
+    land: l => { const x = FR?.store.get(l); return x?.state === "live" && !FR!.store.blocked(x.login, x.gh_id) ? { lc: x.lc, login: x.login, gh_id: x.gh_id } : null; }, out: (l, id) => OPT.out(l, id ?? undefined), memberOfLogin,
+    team: r => { const id = memberOf(r); if (!id) return false; if (q("SELECT 1 FROM count_excluded WHERE profile_id=?").get(id)) return true; const e = memberEmail(id); return !!e && isTestAddress(e); } });
+  OPT.onForget(() => STREET.drop());
   OPT.onForget(lc => LANDS.forget(lc)); GROWTH?.setLands((a, b) => LANDS.film(a, b)); (admin as any).landlog = LANDS;
   if (!opts.githubFetch && process.env.CALDERA_NO_TIMERS !== "1") setInterval(() => { LANDS.tick().catch(e => console.error("[landlog]", e?.message)); }, 60_000).unref();
 
@@ -3288,6 +3297,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
       if (LB && (p === "/leaderboard" || p === "/leaderboard/" || p === "/v1/leaderboard/rows") && await LB.route(req, res, p, url)) return;
       if (req.method === "GET" && p === "/v1/world/land") { res.setHeader("cache-control", "public, max-age=120"); return json(res, 200, landNow()); }
       if (req.method === "GET" && p === "/v1/world/live") { res.setHeader("cache-control", "no-store"); return json(res, 200, worldLive(url.searchParams.get("since"))); }
+      if ((p === "/v1/streets" || p.startsWith("/street/") || p.startsWith("/v1/street/")) && STREET.route(req, res, p, url)) return;
       if (req.method === "GET" && (p === "/world" || p === "/world/")) {
         // embed=1 (LOOP.md b.6): only the map, for the homepage block's muted in-place replay; framed by our own pages only, sandboxed, not indexed
         const embed = url.searchParams.get("embed") === "1" && url.searchParams.get("view") === "battle";
@@ -3632,6 +3642,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
           if (rel === "city.html") html = withMapPanel(injectBuildWatch(html, `/v1/build/${m[1]}`, buildOf(m[1])));   // a private push reloads on the next public build
           // phones: the city right under its title, above the follow bar, tags, explainer and stats (any plugin version)
           if (rel === "city.html") html = html.replace(/<\/head>/i, CITY_PHONE_CSS + "</head>");
+          if (rel === "city.html" && STREET.has("@" + m[1])) html = html.replace(/<h1 class="c-title">[\s\S]*?<\/h1>/, h => h + `<p class="c-street" style="margin:4px 0 10px"><a href="${hubUrl()}/street/@${m![1]}" style="display:inline-flex;align-items:center;min-height:44px">Watch the street view &rarr;</a></p>`);
           if (rel === "city.html") { const pr = byHandle(m[1]);
             // the owner on their own public city sees counts (a token only their page carries); everyone else keeps the bars
             const ownLive = ownCity && !pubView;
