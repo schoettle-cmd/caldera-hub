@@ -6,6 +6,7 @@
  * here so a private or locked building can never carry a name, link or history. Unlisted and moderated profiles never
  * appear. Live activity is the same coarse public projection a member's own public city gets, folded per member.
  */
+import { STREET_CARD_JS } from "./streetpage";
 import { WATCH_JS } from "./worldwatch";
 import { FILM_CSS, WORLD_FILM_JS } from "./worldfilm";
 import { fleetRow, mark, FLEET_CSS, FLEET_WORLD_CSS, FLEET_WORLD_JS, type FleetChip } from "./fleet";
@@ -357,12 +358,12 @@ ${WORLD_CSS}${EMB ? "" : WORLD_AGENT_CSS}${FL.length ? FLEET_CSS + "\n" + FLEET_
 .w-main .b-me .b-small{line-height:1.45}.w-main .b-me .b-link{min-height:0;padding:7px 0;margin:-7px 0;vertical-align:baseline}.w-main .b-board summary{line-height:1.35;padding:6px 0}
 `;
   const SP = o.split || null, cssTag = SP ? `<link rel="stylesheet" href="${SP("css", css)}">` : `<style>${css}</style>`;
-  const pieces: string[] = [...(G ? [WORLD_SEEN_JS] : []), CITY_JS, ...(BT ? [BATTLE_CLIENT_JS] : []), ...(G ? [GROWTH_CLIENT_JS, WORLD_DAY_JS, ...(EMB ? [] : [WORLD_FILM_JS])] : []), CARD_CLEAR_JS, WORLD_FIT_JS, ...(o.frontier ? [WADD_JS] : []), WORLD_UI_JS, ...(FL.length ? [FLEET_WORLD_JS] : [])];
+  const pieces: string[] = [...(G ? [WORLD_SEEN_JS] : []), CITY_JS, ...(BT ? [BATTLE_CLIENT_JS] : []), ...(G ? [GROWTH_CLIENT_JS, WORLD_DAY_JS, ...(EMB ? [] : [WORLD_FILM_JS])] : []), CARD_CLEAR_JS, ...(EMB ? [] : [STREET_CARD_JS]), WORLD_FIT_JS, ...(o.frontier ? [WADD_JS] : []), WORLD_UI_JS, ...(FL.length ? [FLEET_WORLD_JS] : [])];
   const jsUrls = SP ? pieces.map(x => SP("js", x)) : [], dataUrl = SP ? SP("json", JSON.stringify({ c: data, g: G, b: BT })) : "";
   const tail = SP ? `<style>${WORLD_LOADING_CSS}</style>${o.frontier ? `<style>${WADD_CSS}</style>` : ""}<script>${worldLoader(dataUrl, jsUrls)}</script>`
     : `<script type="application/json" id="city-data">${safeJson(data)}</script>
 ${G ? `<script>window.CALDERA_GROWTH=${safeJson(G)}</script><script>${WORLD_SEEN_JS}</script>` : ""}${BT ? `<script>window.CALDERA_BATTLE=${safeJson(BT)}</script>` : ""}
-<script>${CITY_JS}</script>${BT ? `<script>${BATTLE_CLIENT_JS}</script>` : ""}${G ? `<script>${GROWTH_CLIENT_JS}</script><script>${WORLD_DAY_JS}</script>${EMB ? "" : `<script>${WORLD_FILM_JS}</script>`}` : ""}<script>${CARD_CLEAR_JS}</script><script>${WORLD_FIT_JS}</script>${o.frontier ? `<style>${WADD_CSS}</style><script>${WADD_JS}</script>` : ""}<script>${WORLD_UI_JS}</script>${FL.length ? `<script>${FLEET_WORLD_JS}</script>` : ""}`;
+<script>${CITY_JS}</script>${BT ? `<script>${BATTLE_CLIENT_JS}</script>` : ""}${G ? `<script>${GROWTH_CLIENT_JS}</script><script>${WORLD_DAY_JS}</script>${EMB ? "" : `<script>${WORLD_FILM_JS}</script>`}` : ""}<script>${CARD_CLEAR_JS}</script>${EMB ? "" : `<script>${STREET_CARD_JS}</script>`}<script>${WORLD_FIT_JS}</script>${o.frontier ? `<style>${WADD_CSS}</style><script>${WADD_JS}</script>` : ""}<script>${WORLD_UI_JS}</script>${FL.length ? `<script>${FLEET_WORLD_JS}</script>` : ""}`;
   const preload = SP ? `<link rel="preload" as="fetch" href="${dataUrl}" crossorigin>` + jsUrls.map(u => `<link rel="preload" as="script" href="${u}">`).join("") : "";
   return `<!doctype html><html lang="en"${EMB ? ' class="w-embed"' : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>The Caldera world: every member's city on one map</title>${EMB ? `<meta name="robots" content="noindex"><script>window.CALDERA_EMBED=1</script><style>${EMBED_CSS}</style>` : ""}
