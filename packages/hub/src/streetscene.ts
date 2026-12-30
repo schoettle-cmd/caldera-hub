@@ -30,7 +30,7 @@ const BT=DATA.v==='battle',LIVE=!BT&&!!DATA.live,HN=LIVE?clamp(DATA.hEnd,.05,12)
 const TN=LIVE?(HN<=1?1.5*HN:1.5+29.5*(HN-1)/11):31;          // the film second where the build stops
 const LEN=BT?72:LIVE?TN+6:36, T=LEN, BEND=LIVE?TN+2.2:33.2;
 const SEG=LIVE?(HN<=1?[[0,TN,0,HN],[TN,TN+6,HN,HN]]:[[0,1.5,0,1],[1.5,TN,1,HN],[TN,TN+6,HN,HN]])
- :[[0,1.5,0,1],[1.5,31,1,12],[31,36,12,12.05],[36,46.1,12.05,12.55],[46.1,55.5,12.55,12.5667],[55.5,59.5,12.5667,12.6667],[59.5,64,12.6667,22],[64,72,22,24]];
+ :!BT?[[0,1.5,0,1],[1.5,31,1,12],[31,36,12,12]]:[[0,1.5,0,1],[1.5,31,1,12],[31,36,12,12.05],[36,46.1,12.05,12.55],[46.1,55.5,12.55,12.5667],[55.5,59.5,12.5667,12.6667],[59.5,64,12.6667,22],[64,72,22,24]];
 function hOf(t){for(const s of SEG)if(t<=s[1])return s[2]+(s[3]-s[2])*(t-s[0])/(s[1]-s[0]);return HN}
 function tOf(h){for(const s of SEG)if(h<=s[3])return s[3]===s[2]?s[0]:s[0]+(s[1]-s[0])*Math.max(0,h-s[2])/(s[3]-s[2]);return T}
 const pad2=n=>(n<10?'0':'')+n;
@@ -59,7 +59,8 @@ const OUT=SHOTS.filter(s=>s.out), INC=SHOTS.filter(s=>!s.out);
 const BIG=OUT.reduce((a,b)=>b.f>0&&(!a||b.f>a.f)?b:a,null);   // the chase and the big hit; none if nothing we sent did damage
 const T_BIG=BIG?46.1:1e9,T_HIT=BIG?52.3:1e9;
 if(BT){const hs=SHOTS.map(s=>s.h),hEnd=clamp(Math.max(12.1,...hs)+1/60,12.1,21.9);
- if(BIG){const hBig=clamp(BIG.h,12.06,21.8);SEG[3][3]=hBig;SEG[4][2]=hBig;SEG[4][3]=hBig+1/60;SEG[5][2]=hBig+1/60;SEG[5][3]=Math.max(hBig+2/60,hEnd);SEG[6][2]=SEG[5][3]}
+ if(BIG){const hBig=clamp(BIG.h,12,21.9);   // the clock stands at the hit's own time through the chase, as its captions say
+  SEG[2][3]=SEG[3][2]=Math.min(12.05,hBig);SEG[3][3]=SEG[4][2]=SEG[4][3]=SEG[5][2]=hBig;SEG[5][3]=SEG[6][2]=Math.max(hBig+1/60,hEnd)}
  else SEG.splice(3,4,[36,59.5,12.05,hEnd],[59.5,64,hEnd,22]);
  // film times: the clock's, in order, with a small gap so no two start together; the big one is pinned to the chase
  const put=(L,a,b)=>{const g=L.length>1?Math.min(.42,(b-a)/(L.length-1)):0;L.forEach((s,i)=>{s.t=clamp(tOf(s.h),a+g*i,b-g*(L.length-1-i));if(i&&s.t<L[i-1].t+g)s.t=L[i-1].t+g})};
@@ -135,7 +136,7 @@ function genB(seed,style,w,floors,o={}){
   const col=kind===2?'#ffd27a':v2<.7?'#ffd98a':v2<.88?'#fff0c0':'#a8dcff';
   if(kind===2||v<.68){lx.fillStyle=col;lx.fillRect(a,b,ww,hh)}
   if(kind===2||v<.2){lfx.fillStyle=col;lfx.fillRect(a,b,ww,hh)}}
- if(o.sign){const tw=o.sign.length*4+3;x.fillStyle='#14202b';x.fillRect((w-tw)>>1,H-fh-7,tw,7);txt(x,o.sign,((w-tw)>>1)+2,H-fh-6,'#ffd27a');lx.fillStyle='#ffd27a';txt(lx,o.sign,((w-tw)>>1)+2,H-fh-6,'#ffe9b0')}
+ if(o.sign){const tw=o.sign.length*4+3;x.fillStyle='#14202b';x.fillRect((w-tw)>>1,H-fh-7,tw,7);txt(x,o.sign,((w-tw)>>1)+2,H-fh-6,'#ffd27a');for(const q of[lx,lfx])q.clearRect((w-tw)>>1,H-fh-7,tw,7);txt(lx,o.sign,((w-tw)>>1)+2,H-fh-6,'#ffe9b0')}
  const tb=boxes[boxes.length-1],cap=genCap(style,tb[1],P);
  return{c,lit,few,frame,cap:cap.c,beacon:cap.beacon,capX:tb[0],f0:boxes[0][3],W,H,w,floors,fh,style,P}}
 // ---- small props ----
@@ -195,7 +196,7 @@ const RX0=2950,RX1=3760,RIV=[];let RT=null;
 {const r=rng(31);let x=RX0+6;while(x<RX1-50){const tower=!RT&&x>3270,w=tower?60:36+Math.floor(r()*22),fl=tower?clamp(BIG&&BIG.floors||14,6,40):5+Math.floor(r()*14);
   const o={x,w,floors:fl,h:fl*FH,b:genB(500+RIV.length,'rival',w,fl),tower,dark:hash(RIV.length*5.3)<.34};if(tower)RT=o;RIV.push(o);x+=w+SD+4}
  const rb=rng(41);x=bxw(RX0-200,PXB);while(x<bxw(RX1+300,PXB)){const w=34+Math.floor(rb()*24);BACK.push({x,b:genB(700+BACK.length,'rival',w,6+Math.floor(rb()*16),{noShop:1}),riv:1});x+=w+SD+2}}
-const HITY=-RT.h*(1-clamp(BIG?BIG.f:.34,.08,.92)),HITX=RT.x+4;   // the cut takes the share the shot really took
+const HITY=-RT.h*(1-clamp(BIG?BIG.f:.34,.08,.92)),HITX=RT.x+4,BREAK=!!BIG&&BIG.f>=.15;   // the cut takes the share the shot really took; under 15% nothing breaks off: a small fire on the face
 // the big shot: one continuous flight from the roof pad to the rival's tower
 function bigPos(t){const p=padPos(BIG.pad),f=tt=>[kfs([[T_BIG,p[0]],[47.6,p[0]+420],[50.6,RT.x-430],[51.2,RT.x-150],[T_HIT,HITX]],tt,.25),kfs([[T_BIG,p[1]],[46.9,p[1]-150],[47.8,-330],[49.6,-160],[50.6,-78],[51.2,-112],[T_HIT,HITY]],tt,.3)];
  const a=f(t),b=f(t+.03);return[a[0],a[1],Math.atan2(b[1]-a[1],b[0]-a[0])]}
@@ -242,9 +243,9 @@ function groupEv(list,night){const out=[];
   if(g.k==='p'){const fresh=!night&&[...g.sites].every(id=>{const S=siteMap.get('p:'+id);return S&&S.evs.length&&Math.abs(S.evs[0].h-g.h)<.51&&S.evs[0].h>=g.h-1e-6});
    s=ck+' · '+pl(g.sites.size,'private site')+(fresh?(g.sites.size===1?' breaks ground':' break ground'):' at work')+' · '+pl(g.n,'commit')+' of private work'}
   else if(g.k==='c')s=ck+' · '+repo(g.s)+' · '+pl(g.n,CN)+(night||!S||S.fit||!LOTS.some(l=>l.site===S)?'':' · '+pl(g.fl,'new floor'));
-  else if(g.k==='r')s=ck+' · '+(g.c===1?'Pull request':g.c+' pull requests')+' merged into '+(g.s||'a repository')+(night||g.c>1||!LOTS.some(l=>l.site===S)?'':' · a new building');
-  else if(g.k==='a')s=ck+' · '+pl(g.c,'agent event');
-  else s=ck+' · '+({rel:'New release in ',ci_green:'CI passed in ',ci_red:'CI failed in ',newrepo:'New repository: ',issue:'Issue closed in '}[g.x])+(g.s||'a repository');
+  else if(g.k==='r')s=ck+' · '+(g.n===1?'Pull request':g.n+' pull requests')+' merged into '+(g.s||'a repository')+(night||g.n>1||!S||S.evs[0].h!==g.h||!LOTS.some(l=>l.site===S)?'':' · a new building');
+  else if(g.k==='a')s=ck+' · '+pl(g.n,'agent event');
+  else s=ck+' · '+(g.n>1&&g.x!=='newrepo'?{rel:g.n+' new releases in ',ci_green:'CI passed '+g.n+' times in ',ci_red:'CI failed '+g.n+' times in ',issue:g.n+' issues closed in '}:{rel:'New release in ',ci_green:'CI passed in ',ci_red:'CI failed in ',newrepo:'New repository: ',issue:'Issue closed in '})[g.x]+(g.s||'a repository');
   if(night&&g.k!=='a'&&g.k!=='x')s+=' · queued for the next build day';
   addCap(tOf(g.h)+(night?0:.05),s,night?1.6:3.4)}}
 groupEv(dayEv,false);if(BT)groupEv(nightEv,true);
@@ -255,11 +256,15 @@ for(const s of SHOTS){const ck=clockStr(s.h),w=WNAME[s.w]||'Shot';
  else addCap(s.t,s.held?ck+' · '+w+' from @'+s.who+' · shield held · '+pct(s.f)+'% damage':s.f>0?ck+' · '+w+' from @'+s.who+' hits · '+pct(s.f)+'% of the tower':ck+' · '+w+' from @'+s.who+' · no damage',2.6)}
 if(BIG){const ck=clockStr(BIG.h),w=WNAME[BIG.w]||'Shot';addCap(T_BIG+.3,ck+' · '+w+' away · target @'+BIG.who,3);addCap(T_HIT+.5,ck+' · '+w+' hits @'+BIG.who+' · '+pct(BIG.f)+'% of the tower',3,1)}
 CAPS.sort((a,b)=>a.t-b.t);
-const sum=(L,f)=>L.reduce((a,s)=>a+f(s),0),privCommits=sum(privSites,s=>s.n),prN=sum(prSites,s=>s.c);
+const sum=(L,f)=>L.reduce((a,s)=>a+f(s),0),privCommits=sum(privSites,s=>s.n),prN=sum(prSites,s=>s.n);
+// the paper leads with the repo that did the most: merges first, then pushes
+const LEAD=[...new Set([...prSites,...pubSites].map(s=>s.name))].map(name=>({name,m:sum(prSites,s=>s.name===name?s.n:0),p:sum(pubSites,s=>s.name===name?s.n:0)})).sort((a,b)=>b.m-a.m||b.p-a.p);
+const hubOf=o=>LOTS.find(l=>l.kind==='hub'&&l.site.name===o.name),leadO=LEAD[0],leadL=leadO&&hubOf(leadO),nextO=LEAD.find(hubOf),newsL=nextO&&hubOf(nextO);
+const newsP=newsL?repo(newsL.site.name)+' gained '+pl(newsL.floors-newsL.base,'floor')+' from '+pl(newsL.site.n,CN)+'.':'';
+const newsM=prN===1?'1 pull request merged into '+prSites[0].name+(prL?': one new building.':'.'):!prN?'':leadL?prN+' pull requests merged.':leadO.m===prN?prN+' pull requests merged into '+leadO.name+'.':prN+' pull requests merged, '+leadO.m+' of them into '+leadO.name+'.';
 const PAPER_EVE={head:'Evening paper',date:dateStr(0),lines:[
  privSites.length?pl(privCommits,'commit')+' of private work went up across '+pl(privSites.length,'site')+'.':'',
- hubL?repo(hubL.site.name)+' gained '+pl(hubL.floors-hubL.base,'floor')+' from '+pl(hubL.site.n,CN)+'.':'',
- prN===1?'1 pull request merged into '+prSites[0].name+(prL?': one new building.':'.'):prN?prN+' pull requests merged.':''].filter(Boolean)};
+ ...(leadL?[newsP,newsM]:[newsM,newsP])].filter(Boolean)};
 if(!PAPER_EVE.lines.length)PAPER_EVE.lines.push(dayEv.length?'No new building today.':NOTHING);
 const maxInc=INC.reduce((a,s)=>Math.max(a,s.f),0),others=BIG?OUT.filter(s=>s!==BIG&&s.f>0).sort((a,b)=>b.f-a.f).filter((s,i,A)=>A.findIndex(q=>q.who===s.who)===i).filter(s=>s.who!==BIG.who).slice(0,3):[];
 const inN=INC.length&&INC.every(s=>s.w==='rocket')?'rocket':'shot';
@@ -335,7 +340,7 @@ function drawFar(S,t,hc,hz,la){LA.clearRect(0,0,Wb,Hb);ID(LA);const u=Hb/560,haz
  for(const o of BACK){if(o.x>b1||o.x+o.b.W<b0||(!o.riv&&o.x>bmax))continue;LA.drawImage(o.b.c,o.x,-o.b.H-6);LA.drawImage(o.b.cap,o.x+o.b.capX,-o.b.H-6-21);vis.push(o)}
  ID(LA);atop(LA,css(haze,.26));if(S.dark>.01)atop(LA,`rgba(4,6,20,${S.dark*.92})`);if(S.ta>.01)atop(LA,css(S.tint,S.ta));blit();
  if(la>.02){TF(ctx,.25);ctx.globalAlpha=la*.85;for(let k=Math.floor(x0/512);k*512<x1;k++){const f=k>=2?SPR.farR:SPR.far;ctx.drawImage(f.l,k*512,-f.H-4)}
-  TF(ctx,PXB);const fw=fewLevel(hc);for(const o of vis){const out=o.riv&&t>T_HIT+.4&&t<56&&hash(o.x)<.4;if(out)continue;if(fw<1){ctx.globalAlpha=la*.8*(1-fw);ctx.drawImage(o.b.lit,o.x,-o.b.H-6)}if(fw>0){ctx.globalAlpha=la*.8*fw;ctx.drawImage(o.b.few,o.x,-o.b.H-6)}}
+  TF(ctx,PXB);const fw=fewLevel(hc);for(const o of vis){const out=BREAK&&o.riv&&t>T_HIT+.4&&t<56&&hash(o.x)<.4;if(out)continue;if(fw<1){ctx.globalAlpha=la*.8*(1-fw);ctx.drawImage(o.b.lit,o.x,-o.b.H-6)}if(fw>0){ctx.globalAlpha=la*.8*fw;ctx.drawImage(o.b.few,o.x,-o.b.H-6)}}
   ctx.globalAlpha=1}}
 
 function ground(c,a,b){if(b<=a)return;const w=b-a;c.fillStyle='#667458';c.fillRect(a,-9,w,9);c.fillStyle='#b9b4a8';c.fillRect(a,0,w,7);c.fillStyle='#8f8a80';c.fillRect(a,6,w,1);
@@ -388,14 +393,14 @@ function dl(b,x,y,a,fw,sy,sh){if(a<=.02||sh<=0)return;if(fw<1){ctx.globalAlpha=a
 
 // rival shore, and the slow-motion fall of the tower top
 function drawRival(c,t){for(const o of RIV){if(o.x>XR||o.x+o.b.W<XL)continue;const b=o.b;
-  if(!o.tower||t<T_HIT||t>56){c.drawImage(b.c,o.x,-b.H);c.drawImage(b.cap,o.x+b.capX,-o.h-27);continue}
+  if(!o.tower||!BREAK||t<T_HIT||t>56){c.drawImage(b.c,o.x,-b.H);c.drawImage(b.cap,o.x+b.capX,-o.h-27);continue}
   const tau=t-T_HIT,topH=Math.round(b.H+HITY),tc=Math.max(0,tau-.25),ang=.5*eio(clamp(tc/3.4,0,1))+.05*tc,dx=tc*tc*3.2,dy=tc*tc*8.5,hx=o.x+o.w*.62;
   c.drawImage(b.c,0,topH,b.W,b.H-topH,o.x,HITY,b.W,b.H-topH);
   c.fillStyle='#15131a';for(let i=0;i<o.w+SD;i+=3)c.fillRect(o.x+i,HITY-1-(hash(i)*5|0),3,6);
   c.save();c.translate(hx+dx,HITY+dy);c.rotate(ang);c.drawImage(b.c,0,0,b.W,topH,o.x-hx,-topH,b.W,topH);c.drawImage(b.cap,o.x-hx+b.capX,-topH-26+SD/2);c.fillStyle='#15131a';for(let i=0;i<o.w;i+=3)c.fillRect(o.x-hx+i,-3-(hash(i+9)*4|0),3,4);c.restore()}}
 function rivalLight(t,la,fw){for(const o of RIV){if(o.x>XR||o.x+o.b.W<XL)continue;const b=o.b,tau=t-T_HIT,dly=.25+Math.abs(o.x-RT.x)*.0035;
-  if(o.tower&&tau>0&&t<56){const topH=Math.round(b.H+HITY),fl=tau<.5?(hash(Math.floor(t*30))<.5?1:0):0;dl(b,o.x,-b.H,la*fl,fw,topH,b.H-topH);continue}
-  let a=la;if(o.dark&&tau>dly&&t<56)a*=tau<dly+.5?(hash(Math.floor(t*24)+o.x)<.4?1:.1):0.04;dl(b,o.x,-b.H,a,fw,0,b.H);
+  if(BREAK&&o.tower&&tau>0&&t<56){const topH=Math.round(b.H+HITY),fl=tau<.5?(hash(Math.floor(t*30))<.5?1:0):0;dl(b,o.x,-b.H,la*fl,fw,topH,b.H-topH);continue}
+  let a=la;if(BREAK&&o.dark&&tau>dly&&t<56)a*=tau<dly+.5?(hash(Math.floor(t*24)+o.x)<.4?1:.1):0.04;dl(b,o.x,-b.H,a,fw,0,b.H);
   if(b.beacon&&((t*1.5+o.x)|0)&1&&S_.dark>.3)EM.push([o.x+b.capX+b.beacon[0],-o.h-1-b.beacon[1],5,'#ff4a3a',.9])}}
 
 function drawMain(S,t,h,hc,la){const fw=fewLevel(hc);LA.clearRect(0,0,Wb,Hb);TF(LA,1);const c=LA;
@@ -420,13 +425,16 @@ function flushEM(){for(const e of EM)G(ctx,e[0],e[1],e[2],e[3],e[4]);EM.length=0
 
 // ---------------- street life: decoration only ----------------
 const VAN=SPR.cars.filter(c=>c.width===17)[0]||SPR.cars[0];
+// a tree in front of a sign steps to the sign's nearer end; no room there: no tree
+const SIGNS=LOTS.filter(l=>l.sign).map(l=>{const tw=l.sign.length*4+3,a=l.x+((l.w-tw)>>1);return[a-9,a+tw+9]});
+function treeX(x){const on=v=>SIGNS.find(s=>v>s[0]&&v<s[1]),s=on(x);if(!s)return x;const near=x-s[0]<s[1]-x?s:[s[1],s[0]];return near.find(v=>!on(v))??null}
 function drawStreet(S,t,h,hc,la){LA.clearRect(0,0,Wb,Hb);TF(LA,1);const c=LA,night=S.dark>.3,battle=h>11.9&&h<22;
  // site fences and parked crew vans
  for(const L of LOTS){if(!L.site||L.x>XR||L.x+L.w+SD<XL)continue;if(t>=L.t0&&t<L.done+.6&&!L.base){for(let i=0;i<L.w+SD-2;i+=4){c.fillStyle=(i>>2)&1?'#f4f1ea':'#ff7a1f';c.fillRect(L.x+i,-4,4,3)}c.fillStyle='#59606e';for(let i=0;i<L.w+SD;i+=8)c.fillRect(L.x+i,-5,1,5);
    c.drawImage(VAN,L.x+L.w-12,9-VAN.height)}
   else if(t>=L.t0&&t<L.done&&L.base)c.drawImage(VAN,L.x+6,9-VAN.height)}
  // trees and lamps
- for(let x=Math.max(-1680,Math.ceil((XL-20)/46)*46);x<XR+20;x+=46){if(x>BW+50&&x<RX0-40)continue;const k=Math.abs(Math.round(x/46));c.drawImage(SPR.trees[k%6],x-8,7-20)}
+ for(let x=Math.max(-1680,Math.ceil((XL-66)/46)*46);x<XR+66;x+=46){if(x>BW+50&&x<RX0-40)continue;const k=Math.abs(Math.round(x/46)),tx=treeX(x);if(tx!==null)c.drawImage(SPR.trees[k%6],tx-8,7-20)}
  for(let x=Math.max(-1680,Math.ceil((XL-20)/72)*72);x<XR+20;x+=72){if(x>BW+50&&x<RX0-40)continue;c.fillStyle='#2e333d';c.fillRect(x,19,1,13);c.fillRect(x-2,19,5,1);c.fillStyle=la>.3?'#fff0c0':'#c9d3d8';c.fillRect(x-2,20,2,1);c.fillRect(x+1,20,2,1);
   if(la>.05){EM.push([x,22,13,'#ffd9a0',la*.75]);EM.push([x,31,10,'#ffd9a0',la*.3])}}
  // traffic
@@ -460,6 +468,10 @@ function rocket(x,y,a,col,big){const c=ctx;c.save();c.translate(x,y);c.rotate(a)
 const bez=(p,u)=>{const v=1-u,x1=p[0]+150,y1=p[1]-420,x2=p[0]+900,y2=p[1]-520;return[v*v*p[0]+2*v*u*x1+u*u*x2,v*v*p[1]+2*v*u*y1+u*u*y2]};
 function puff(x,y,r,a,night){P(ctx,x,y,r,night?'#8a93a8':'#e6e9ee',a)}
 
+// the small fire a hit leaves: k0 is its strength, out how far it is put out, soot the mark on the wall
+function smallFire(c,x,y,t,k0,out,soot){c.fillStyle='rgba(12,10,14,.6)';c.globalAlpha=soot;c.fillRect(x-4,y+3,9,2);c.globalAlpha=1;
+   for(let k=0;k<5;k++){const ph=(t*1.3+k/5)%1;P(c,x+ph*7+Math.sin(k*4+t)*1.5,y-4-ph*26,1.5+ph*4,out>0?'#e8edf2':'#3a363e',(out>0?.6*(1-out*.6):.5*k0)*(1-ph))}
+   if(k0>.02){for(let k=0;k<5;k++){const ph=(t*2.3+k/5)%1;P(c,x+Math.sin(k*9+t*6)*2,y+3-ph*7,2.2-ph*1.7,ph<.4?'#ffd24a':'#ff7a1f',k0*(1-ph))}G(c,x,y,14,'#ff8a3a',.7*k0*(.8+.2*Math.sin(t*23+x)))}}
 function drawBattle(S,t,h,hz){TF(ctx,1);const c=ctx,bat=sm(35,36,t)*(1-sm(59.5,61.5,t));
  // outgoing
  for(const s of OUT){if(s===BIG)continue;const u=(t-s.t)/1.7;if(u<0||u>2)continue;const p=padPos(s.pad),col=WCOL[s.w];
@@ -475,6 +487,7 @@ function drawBattle(S,t,h,hz){TF(ctx,1);const c=ctx,bat=sm(35,36,t)*(1-sm(59.5,6
   if(t<T_BIG+.5){const p=padPos(BIG.pad),u=(t-T_BIG)*2;G(c,p[0],p[1],34*(1-u),'#ffd9a0',1-u);G(c,p[0],p[1],90*(1-u),WCOL.cruise,.5*(1-u))}
   const tend=Math.min(t,T_HIT),n=lite?28:46;for(let k=1;k<n;k++){const tk=tend-k*.085;if(tk<T_BIG)break;const q=bigPos(tk),age=t-tk,a=.5*(1-age/5.2);if(a<=0)break;puff(q[0]+Math.sin(k*5.3)*age*1.2,q[1]-age*2.2,1.6+age*2.6,a)}
   if(tau<0){const q=bigPos(t);rocket(q[0],q[1],q[2],WCOL.cruise,1)}
+  else if(!BREAK){const u=tau*2;if(u<1){G(c,HITX,HITY,34*(1-u),'#ffd9a0',1-u);G(c,HITX,HITY,18*(1-u),'#ffffff',1-u)}smallFire(c,HITX,HITY,t,sm(0,.8,tau),0,1)}
   else{const ix=HITX+2,iy=HITY;
    // fireball, slow
    const fb=clamp(tau/2.6,0,1),r=12+70*eout(fb);if(fb<1){G(c,ix,iy,r*2.2,'#ff7a1f',.85*(1-fb));G(c,ix,iy,r*1.2,'#ffd24a',1-fb);G(c,ix,iy,r*.6,'#ffffff',1-fb*1.2)}
@@ -504,9 +517,7 @@ function drawBattle(S,t,h,hz){TF(ctx,1);const c=ctx,bat=sm(35,36,t)*(1-sm(59.5,6
   else if(v>=(s.sh>0?.92:0)&&t<s.t+1.2){const e=clamp((t-s.t)/1.2,0,1);P(c,lerp(f.px,f.fx,e),lerp(f.py,f.fy,e*e),1.2,'#ffb060',1)}
   // the small fire, until the repair crew at dawn
   const on=t-(s.t+1.2);if(on>0&&f.burn&&t<f.tFix+2.2){const out=clamp((t-f.tFix)/1.2,0,1),k0=sm(0,.8,on)*(1-out);
-   c.fillStyle='rgba(12,10,14,.6)';c.globalAlpha=1-clamp((t-f.tFix-1)/1.2,0,1);c.fillRect(f.fx-4,f.fy+3,9,2);c.globalAlpha=1;
-   for(let k=0;k<5;k++){const ph=(t*1.3+k/5)%1;P(c,f.fx+ph*7+Math.sin(k*4+t)*1.5,f.fy-4-ph*26,1.5+ph*4,out>0?'#e8edf2':'#3a363e',(out>0?.6*(1-out*.6):.5*k0)*(1-ph))}
-   if(k0>.02){for(let k=0;k<5;k++){const ph=(t*2.3+k/5)%1;P(c,f.fx+Math.sin(k*9+t*6)*2,f.fy+3-ph*7,2.2-ph*1.7,ph<.4?'#ffd24a':'#ff7a1f',k0*(1-ph))}G(c,f.fx,f.fy,14,'#ff8a3a',.7*k0*(.8+.2*Math.sin(t*23+f.fx)))}}}
+   smallFire(c,f.fx,f.fy,t,k0,out,1-clamp((t-f.tFix-1)/1.2,0,1))}}
  // the repair crew at dawn: a hanging platform comes down from the roof, two workers, then it leaves
  for(const f of FIRES){const a=sm(f.tFix-2.4,f.tFix-1.2,t)*(1-sm(70.4,71.4,t));if(a<.01)continue;const top=-f.L.h,py=Math.round(lerp(top,f.fy+6,eout(a)));
   c.fillStyle='#1c2028';c.fillRect(f.fx-6,top,1,py-top);c.fillRect(f.fx+6,top,1,py-top);c.fillStyle='#e0a83a';c.fillRect(f.fx-7,py,15,1);c.fillStyle='#8a6a2a';c.fillRect(f.fx-7,py-3,1,3);c.fillRect(f.fx+7,py-3,1,3);c.fillRect(f.fx-7,py-3,15,1);
@@ -540,12 +551,12 @@ function drawRain(t,h){const rn=rainAt(h);if(rn<.02)return;ID(ctx);ctx.strokeSty
 let lastT=-1;
 function frame(t){t=((t%T)+T)%T;lastT=t;const h=hOf(t),hc=(h+8)%24,S=S_=skyAt(hc);
  camC=camAt(t,Wb/Hb);Z=Wb/camC.w;const tau=t-T_HIT;shx=shy=0;
- if(tau>0&&tau<1.6){const a=(1-tau/1.6)*Hb*.012;shx=Math.round(Math.sin(t*61)*a);shy=Math.round(Math.cos(t*47)*a)}
+ if(BREAK&&tau>0&&tau<1.6){const a=(1-tau/1.6)*Hb*.012;shx=Math.round(Math.sin(t*61)*a);shy=Math.round(Math.cos(t*47)*a)}
  XL=camC.x-Wb/2/Z-6;XR=camC.x+Wb/2/Z+6;
  const la=litLevel(hc),hz=drawSky(S,t,h,hc);
  drawFar(S,t,hc,hz,la);drawMain(S,t,h,hc,la);drawStreet(S,t,h,hc,la);drawBattle(S,t,h,hz);if(CR)CR.draw(S,t);drawWater(S,t,h);drawRain(t,h);
  ID(ctx);
- if(tau>0&&tau<.32){ctx.fillStyle=`rgba(255,240,214,${.6*(1-tau/.32)})`;ctx.fillRect(0,0,Wb,Hb)}
+ if(BREAK&&tau>0&&tau<.32){ctx.fillStyle=`rgba(255,240,214,${.6*(1-tau/.32)})`;ctx.fillRect(0,0,Wb,Hb)}
  // film bars for the chase
  const lb=sm(T_BIG,T_BIG+.6,t)*(1-sm(55,55.5,t));if(lb>.01){const bh=Math.round(Hb*.07*lb);ctx.fillStyle='#05070c';ctx.fillRect(0,0,Wb,bh);ctx.fillRect(0,Hb-bh,Wb,bh)}
  const fd=sm(T-.45,T,t)*.8;if(fd>.01){ctx.fillStyle=`rgba(8,10,18,${fd})`;ctx.fillRect(0,0,Wb,Hb)}}
@@ -634,7 +645,7 @@ const box=el('crew'),btn=el('crewT'),phone=matchMedia('(max-width:700px)');let o
 btn.onclick=()=>{open=!open;box.classList.toggle('open',open);document.body.classList.toggle('crewo',open);btn.setAttribute('aria-expanded',String(open));rAt=-1e9;dirty=true};
 const NAME=['Mayor','General','Scout'],lau=n=>n+(n===1?' launch':' launches');
 function hud(t){const v=view(t),r=v.rival;let w=v.w;
- if(v.count){const o=OUT.filter(s=>s.t<=t).length,n=INC.filter(s=>s.t<=t).length;w=lau(o)+' away. '+(n?pl(n,'rocket')+' in. ':'')+w}
+ if(v.count){const o=OUT.filter(s=>s.t<=t).length,n=INC.filter(s=>s.t<=t).length;w=lau(o)+' away. '+(n?pl(n,inN)+' in. ':'')+w}
  txt('plK',v.k);txt('plL',v.l);txt('plW',w);
  txt('crewT1',NAME[v.lead]+' leads');txt('crewT2',r&&/^Why.*does the answer/.test(v.w)?'Does the answer reach @'+r[0]+'?':v.l);
  const open0=siteT.filter(x=>x<=t).length;
