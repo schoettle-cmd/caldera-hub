@@ -16,7 +16,7 @@ import type http from "node:http";
 import { DAY, dayOf, dayKey, type GEvent, type SimOut } from "./growth";
 import { POINTS } from "./points";
 const POINTS_ORDER = POINTS.order;
-import { WAR, RAIDERS, SWITCH_NIGHT, CLOCK_NIGHT, wavesAt, dawnAt, wholeAt, openAt, pubNight, nextEdge, launchTimes, standing01, battleAt, lockAt, bdOf, lastNight, arsenal, firedOf, reachOf, rivalOf, rankOf as levelOf, ordersFor, badgesFor, shieldAt, type Order, type OrderKey, shield, towersOf, dmgAt, dmgAll, usdOf, fallenOf, heldOf, restrike, fmtUsd, summaryNames, scaledDistance, isBeginner, towerH as towerHOf, resolveNight, remaining, season, scoreOf, reportFor, mvpOf, battleEmail, battleSummary, worldLines, battleStore, targetable,
+import { WAR, RAIDERS, SWITCH_NIGHT, CLOCK_NIGHT, wavesAt, dawnAt, wholeAt, openAt, pubNight, nextEdge, launchTimes, standing01, battleAt, lockAt, bdOf, lastNight, arsenal, firedOf, reachOf, rivalOf, rankOf as levelOf, ordersFor, badgesFor, shieldAt, type Order, type OrderKey, shield, towersOf, dmgAt, dmgAll, usdOf, fallenOf, heldOf, restrike, firingOrder, fmtUsd, summaryNames, scaledDistance, isBeginner, towerH as towerHOf, resolveNight, remaining, season, scoreOf, reportFor, mvpOf, battleEmail, battleSummary, worldLines, battleStore, targetable,
   freqOf, nightOf, nightSummary, weekSummary, weekRange, sundayNight, dateLong, type Fighter, type Shot, type Report, type ReportFreq, type MailOpts, type NightSum } from "./battle";
 import { battleCardSvg, battleStorySvg, battleCardAlt, weeklyCardSvg, weeklyCardAlt, fetchAvatar, avatarUri, type CardNight, type CardMe, type CardWeek, type CardWeekMe } from "./battlecard";
 import type { GrowthMember } from "./growthhub";
@@ -208,7 +208,8 @@ export function battleHub(c: BattleHubCtx) {
     const aims = ch?.duels.length ? withDuels(S.aims(night), ch.duels) : S.aims(night);
     const r = resolveNight({ night, fighters, lastPairs, week, aims, strikes, open: openDamage(x, T, on), bombs });
     // orders and placement stay hidden until the replay: the night's meta keeps them (o: order, pl: guarded tower, sb: strike back)
-    const meta = { night: dayKey(night), at: T, raiders: r.raiders, fighters: fighters.map(f => ({ id: f.id, h: f.h, ammo: f.ars.ammo, usd: f.ars.usd, n: f.ars.n, tech: f.ars.tech, guide: f.ars.guide, shots: f.ars.shots.length, best: f.ars.best, sh: f.sh, beg: f.beg ? 1 : 0, c: f.ars.c, pr: f.ars.pr, rel: f.ars.rel, ai: f.ars.aiX, st: f.ars.streakX,
+    // mix 1: the cities fired in the night's mixed order (firingOrder); a night stored without it fired by id
+    const meta = { night: dayKey(night), at: T, mix: 1, raiders: r.raiders, fighters: fighters.map(f => ({ id: f.id, h: f.h, ammo: f.ars.ammo, usd: f.ars.usd, n: f.ars.n, tech: f.ars.tech, guide: f.ars.guide, shots: f.ars.shots.length, best: f.ars.best, sh: f.sh, beg: f.beg ? 1 : 0, c: f.ars.c, pr: f.ars.pr, rel: f.ars.rel, ai: f.ars.aiX, st: f.ars.streakX,
       ...(f.order && f.order !== "bal" ? { o: f.order, fired: firedOf(f.ars, f.order).length } : {}), ...(f.place != null && f.place >= 0 ? { pl: f.place } : {}), ...(strikes.has(f.id) ? { sb: 1 } : {}) })) };
     if (o.dry) return { ...meta, dry: true, shots: r.shots.map(s => ({ a: x.handle(s.a), d: x.handle(s.d), w: s.w, f: s.f, usd: usdOf(s), held: heldOf(s), sh: s.x?.sh || 0 })) };
     S.saveNight(night, meta, r.shots, now()); dropCards(night);
@@ -1073,7 +1074,7 @@ var body={};body[b.dataset.k==='armory-open'?'armoryOpen':'armoryRemind']=on;fet
    *  restruck = when). Nothing is sent: the report email and the feed post only go from the tick, once per night. */
   function restrikeNight(night: number, o: { save?: boolean } = {}) { try { return raw(() => restrikeRaw(night, o)); } finally { rankMemo.clear(); scoreMemo.clear(); histMemo = null; } }
   function restrikeRaw(night: number, o: { save?: boolean } = {}) {
-    const x = ctxFor(), old = S.shots(night), now2 = restrike(old);
+    const x = ctxFor(), old = S.shots(night), now2 = S.night(night)?.mix ? restrike(old, firingOrder(night)) : restrike(old);
     if (o.save && old.length) { S.saveNight(night, { ...(S.night(night) || { night: dayKey(night), at: battleAt(night) }), restruck: now() }, now2.map(({ night: _n, ...s }: any) => s), now()); cache = null; dropCards(night); S.dropRanks(night); rankMemo.clear(); scoreMemo.clear(); }
     return { night: dayKey(night), n: old.length, old: old.reduce((t, s) => t + usdOf(s), 0), new: now2.reduce((t, s) => t + usdOf(s), 0),
       shots: now2.map((s, i) => ({ a: x.handle(s.a), d: x.handle(s.d), w: s.w, old: usdOf(old[i]!), new: usdOf(s), held: heldOf(s), sh: s.x?.sh || 0 })) };

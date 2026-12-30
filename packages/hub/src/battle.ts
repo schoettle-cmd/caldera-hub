@@ -397,10 +397,11 @@ export function strike(o: { raw: number; st: number; cd: number; pc: number; sh:
 /** the raiders' ship, for shots fired out to sea: a masonry hull the size of a small block */
 const SHIP = towerOf(40);
 /** A night's stored shots run again through strike() with the same geometry and shields (operator dry run: what tonight's
- *  rules would have made of them). Civil defence is rebuilt in the resolver's firing order (attackers by id, heaviest
- *  first): each shot's stored cd gives the week's share, and tonight's share counts every missile coming in. */
-export function restrike(shots: Shot[]): Shot[] {
-  const rank = (w: string) => WAR.weapons.findIndex(x => x.k === weaponOf(w).k), order = shots.map((s, i) => i).sort((i, j) => { const a = shots[i]!, b = shots[j]!; return a.a < b.a ? -1 : a.a > b.a ? 1 : rank(a.w) - rank(b.w) || a.t - b.t; });
+ *  rules would have made of them). Civil defence is rebuilt in the resolver's firing order (attackers by id, or by
+ *  `first` = firingOrder(night) for a night stored with mix: 1; heaviest first): each shot's stored cd gives the week's share, and
+ *  tonight's share counts every missile coming in. */
+export function restrike(shots: Shot[], first: (a: string, b: string) => number = (a, b) => a < b ? -1 : a > b ? 1 : 0): Shot[] {
+  const rank = (w: string) => WAR.weapons.findIndex(x => x.k === weaponOf(w).k), order = shots.map((s, i) => i).sort((i, j) => { const a = shots[i]!, b = shots[j]!; return first(a.a, b.a) || rank(a.w) - rank(b.w) || a.t - b.t; });
   const oldT = new Map<string, number>(), newT = new Map<string, number>(), out: Shot[] = shots.map(s => ({ ...s }));
   for (const i of order) {
     const s = shots[i]!, x = s.x; if (!x) continue;
@@ -428,6 +429,15 @@ export function fallenOf(shots: Shot[]): string | null {
   for (const s of shots) { const r = m.get(s.d) || { usd: 0, n: 0 }; r.usd += usdOf(s); r.n++; m.set(s.d, r); }
   const top = [...m.entries()].sort((a, b) => b[1].usd - a[1].usd || b[1].n - a[1].n || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))[0];
   return top ? top[0] : null;
+}
+
+/** The order the cities fire in on one night (cal-product-fair-battle-order-v1). A shot does less to a target that was already
+ *  hit, so the first cities in the list get the fresh targets. Each city's key comes from its own stream of the night and its
+ *  id: no city is first every night, and the night's other dice stay as they are. Fair on average over the nights, not inside
+ *  one night. */
+export function firingOrder(night: number): (a: string, b: string) => number {
+  const keys = new Map<string, number>(), key = (id: string) => { let k = keys.get(id); if (k === undefined) keys.set(id, k = rng(`order:${night}:${id}`)()); return k; };
+  return (a, b) => key(a) - key(b) || (a < b ? -1 : a > b ? 1 : 0);
 }
 
 /** Resolve one night. Deterministic for the same input. Raiders stand in for a missing fair rival, with the night's median
@@ -472,7 +482,8 @@ export function resolveNight(o: NightIn): { shots: Shot[]; raiders: string[]; fi
   };
   const raided: string[] = [], rArs: number[] = F.map(f => f.ars.usd).filter(x => x > 0).sort((a, b) => a - b), armed = rArs.length;
   const med = Math.max(500_000, rArs.length ? rArs[Math.floor(rArs.length / 2)]! : 500_000);
-  for (const a of F) {
+  const first = firingOrder(o.night);   // F stays sorted by id for everything else
+  for (const a of [...F].sort((x, y) => first(x.id, y.id))) {
     const pc = 1 / Math.max(1, a.heads), rivals = rivalsOf(a);
     const ok = (t: Fighter | undefined): t is Fighter => !!t && t.id !== a.id && targetable(t) && !o.lastPairs?.has(a.id + ">" + t.id);
     const aimed = (o.aims?.get(a.id) || []).map(id => byId.get(id)).filter(ok).slice(0, WAR.manualCap);

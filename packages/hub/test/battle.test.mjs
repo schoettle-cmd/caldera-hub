@@ -209,6 +209,31 @@ test("fairness: never the same rival two nights running, quiet plots untargetabl
   assert.equal(sc.get("old"), 7_500_000, "a night from before 11-14 scores its facades at $5M each");
 });
 
+test("fair order: the cities fire in a new order each night, so over 1,000 nights equal cities deal the same damage whatever their id", () => {
+  const ids = [..."abcdefgh"], put = l => l.map(i => F(i));
+  const one = B.resolveNight({ night: D, fighters: put(ids) });
+  assert.deepEqual(B.resolveNight({ night: D, fighters: put(ids) }), one, "same input, same night");
+  assert.deepEqual(B.resolveNight({ night: D, fighters: put([...ids].reverse()) }), one, "the order of the input list changes nothing");
+  assert.deepEqual(B.resolveNight({ night: D, fighters: put([..."dhbfaceg"]) }), one);
+  const sum = new Map(ids.map(i => [i, 0])), firsts = new Map();
+  for (let k = 0; k < 1000; k++) {
+    for (const s of B.resolveNight({ night: D + k, fighters: put(ids) }).shots) sum.set(s.a, sum.get(s.a) + B.usdOf(s));
+    const f = [...ids].sort(B.firingOrder(D + k))[0]; firsts.set(f, (firsts.get(f) || 0) + 1);
+  }
+  const mean = [...sum.values()].reduce((a, b) => a + b) / ids.length;
+  for (const [i, v] of sum) assert.ok(Math.abs(v / mean - 1) < 0.03, `${i}: ${((v / mean - 1) * 100).toFixed(1)}% from the mean`);   // by id it was +38% for a and -28% for h
+  for (const i of ids) assert.ok(firsts.get(i) > 80 && firsts.get(i) < 170, `${i} fires first on ${firsts.get(i)} of 1,000 nights`);
+});
+
+test("restrike: a night of the mixed order is rebuilt in that order, an older night by id", () => {
+  const ids = [..."abcdefgh"], off = [0, 0];
+  for (let k = 0; k < 60; k++) {
+    const r = B.resolveNight({ night: D + k, fighters: ids.map(i => F(i)) });
+    [B.restrike(r.shots, B.firingOrder(D + k)), B.restrike(r.shots)].forEach((x, j) => x.forEach((s, i) => { off[j] += Math.abs(s.x.cd - r.shots[i].x.cd); }));
+  }
+  assert.ok(off[0] < off[1] / 2, `civil defence is closer to the stored night in its own order: ${off.map(x => x.toFixed(1))}`);
+});
+
 test("manual fire: up to 3 aimed shots go where aimed, invalid aims are ignored, the rest auto-fire", () => {
   const fs3 = [F("a", { usd: 2_400_000, best: "shell" }), F("b", { side: 2, out7: 1 }), F("c", { side: 4 }), F("p", { idle: 30 })];
   const r = B.resolveNight({ night: D, fighters: fs3, aims: new Map([["a", ["b", "b", "b", "b", "p", "zz"]]]) });
@@ -345,6 +370,7 @@ test("live: Battle is one more view (Now stays the default); every city is in un
     const shots = h.db.prepare("SELECT * FROM battle_shots WHERE night=?").all(n);
     assert.ok(shots.length > 0 && shots.every(x => x.a !== ids.pat.id && x.d !== ids.pat.id), "no shots in or out of a peaceful zone");
     assert.deepEqual(B2.resolve(n), meta, "a night resolves once");
+    assert.equal(meta.mix, 1, "the night says which firing order it used (restrike reads it)");
     s = await (await fetch(base + "/v1/world/battle")).json();
     assert.ok(s.shots.length === shots.length && s.shots.every(x => ["@rae", "@sam"].includes(x[0]) && ["@rae", "@sam"].includes(x[1])));
     assert.ok(["@rae", "@sam"].includes(s.fallen), "the night names the city that falls (most damage taken): " + s.fallen);
