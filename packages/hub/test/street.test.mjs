@@ -175,3 +175,16 @@ test("the street list reads each member's city at most once a minute, not once p
     } finally { fs.readFileSync = real; }
   });
 });
+
+test("street: a redirect keeps ref and utm tags of 80 characters or less, encoded, and nothing else (cal-product-crews-fix-v1)", async () => {
+  await withHub(AFTERNOON, async s => {
+    const t = "ref=rae&utm_source=x&utm_campaign=a%26b%0d%0ac", loc = async p => { const r = await s.get(p); assert.equal(r.status, 302, p); return r.loc; }, login = "rae-on-git"; s.db.prepare("INSERT INTO gh_accounts (gh_id, login, profile_id, handle) VALUES (991, ?, ?, 'rae')").run(login, s.ids.rae.id);
+    const keep = "ref=rae&utm_source=x&utm_campaign=a%26b%0D%0Ac", junk = "&next=//evil.example&utm_evil=1&utm_medium=" + "m".repeat(81) + "&utm_content=";
+    assert.equal(await loc(`/street/${login}?${t}${junk}`), `/street/@rae?${keep}`);
+    assert.equal(await loc(`/street/${login}?v=battle&${t}`), `/street/@rae?v=battle&${keep}`);
+    assert.equal(await loc(`/v1/street/${login}?v=build&${t}`), `/v1/street/@rae?v=build&${keep}`);
+    assert.equal(await loc(`/street/${login}?v=other`), "/street/@rae");
+    s.clock.t += 4 * 24 * H;   // no event in 48 hours: the city page
+    assert.equal(await loc(`/street/@rae?${t}`), `/@rae/city.html?${keep}`); assert.equal(await loc("/street/@rae"), "/@rae/city.html");
+  });
+});

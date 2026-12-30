@@ -271,7 +271,7 @@ const maxInc=INC.reduce((a,s)=>Math.max(a,s.f),0),others=BIG?OUT.filter(s=>s!==B
 const inN=INC.length&&INC.every(s=>s.w==='rocket')?'rocket':'shot';
 const PAPER_MORN={head:'Morning paper',date:dateStr(1),lines:[
  !OUT.length?'No launches from @'+DATA.handle+"'s block.":pl(OUT.length,'launch')+' from @'+DATA.handle+"'s block. "+(BIG?'Biggest hit: a '+(WNAME[BIG.w]||'shot').toLowerCase()+' took '+pct(BIG.f)+'% of a tower in @'+BIG.who+"'s city.":'No damage done.'),
- !INC.length?(DATA.omit?'':'No rockets came in.'):pl(INC.length,inN)+' came in. '+(HELD===INC.length?'The '+Math.round(SHIELD*100)+'% shield held each '+(maxInc<.001?'under 0.1%':'to '+pct(maxInc)+'% or less')+'.':maxInc>0?'Largest: '+pct(maxInc)+'% of a tower.':'No damage done.'),
+ !INC.length?(DATA.omit?'':'No shots came in.'):pl(INC.length,inN)+' came in. '+(HELD===INC.length?'The '+Math.round(SHIELD*100)+'% shield held each '+(maxInc<.001?'under 0.1%':'to '+pct(maxInc)+'% or less')+'.':maxInc>0?'Largest: '+pct(maxInc)+'% of a tower.':'No damage done.'),
  others.length?'Also hit, largest per city: '+others.map(s=>'@'+s.who+' '+pct(s.f)+'%').join(', ')+'.':'',
  DATA.omit?pl(DATA.omit,'more shot')+' not shown here.':''].filter(Boolean)};
 const CREW={day:['built on '+pl(SITES.length,'site'),'on watch','on watch'],

@@ -179,3 +179,7 @@ test("street: on the World card the link stands directly under the city's name",
   assert.deepEqual(await card("h3"), [["name", "afterend", "/street/@rae"]]); assert.deepEqual(await card("h2.uc-n"), [["name", "afterend", "/street/@rae"]]);
   assert.deepEqual(await card(null), [["button", "beforebegin"]], "a card with no name keeps the old place");
 });
+
+test("street scene: a night with nothing incoming says no shots came in, not no rockets (cal-product-crews-fix-v1)", () => {
+  const p = film(data("battle", DAY, [shot(true, "sam", 14, .05)])).paper(68).join("\n"); assert.match(p, /No shots came in\./); assert.doesNotMatch(p, /rocket[s]? came in/);
+});

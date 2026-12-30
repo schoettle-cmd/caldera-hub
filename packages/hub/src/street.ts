@@ -217,7 +217,8 @@ export function streetHub(c: StreetCtx) {
     const secs = () => Math.max(0, Math.min(60, Math.floor((nextEdge(now()) - now()) / 1000))), fresh = () => secs() ? `public, max-age=${secs()}` : "no-store";
     if (p === "/v1/streets") { res.setHeader("cache-control", fresh()); c.json(res, 200, active()); return true; }
     const m = /^\/(v1\/)?street\/(@[a-z0-9_-]{1,40}|[a-z0-9](?:[a-z0-9-]{0,38}))\/?$/i.exec(p); if (!m) return false;
-    const api = !!m[1], who = m[2]!, want = url.searchParams.get("v"), go = (to: string) => { res.writeHead(302, { location: to, "cache-control": "no-store" }); res.end(); return true; };
+    const api = !!m[1], who = m[2]!, want = url.searchParams.get("v"), tags = new URLSearchParams([...new Set(url.searchParams.keys())].filter(k => /^(ref|utm_(source|medium|campaign|content|term|id))$/.test(k)).map(k => [k, url.searchParams.get(k)!]).filter(([, x]) => x && x.length <= 80)).toString(),
+      go = (to: string) => { res.writeHead(302, { location: to + (tags ? (to.includes("?") ? "&" : "?") + tags : ""), "cache-control": "no-store" }); res.end(); return true; };   // a redirect keeps the link's own tags, nothing else
     if (!who.startsWith("@")) { const h = c.memberOfLogin(who); if (h) return go(`/${api ? "v1/" : ""}street/@${h}${want === "build" || want === "battle" ? "?v=" + want : ""}`); }   // a member's login: the member's own street
     const w = find(who), d = w ? data(who, want) : null;
     if (api) { res.setHeader("cache-control", d ? fresh() : "no-store"); res.setHeader("x-robots-tag", "noindex"); c.json(res, d ? 200 : 404, d || { error: "no street" }); return true; }
