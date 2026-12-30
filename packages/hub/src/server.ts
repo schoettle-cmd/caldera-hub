@@ -111,6 +111,7 @@ import { optOuts } from "./optout";
 import { campaigns } from "./campaign";
 import { landLog, LANDLOG } from "./landlog";
 import { streetHub } from "./street";
+import { pickHub } from "./pick";
 import { landSeeder, type LandSeeder } from "./landseed";
 export { profileMeta } from "./seometa";
 
@@ -2122,9 +2123,9 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
   function worldRender(embed: boolean, viewer: string | null): string {
     return worldPage(worldNow(), { embed, frontier: FR ? (() => { try { return { districts: FR.districts(), meta: FR.meta(), fs: FR.claimedSlots() }; } catch (e: any) { console.error("frontier", e?.message); return null; } })() : null, hub: opts.publicUrl || "https://caldera.social", nav: embed ? "" : worldNav(), tools: TOOLS ? TOOLS.mapData() : [], growth: GROWTH ? (() => { try { return GROWTH.worldState("day"); } catch (e: any) { console.error("growth state", e?.message); return null; } })() : null,
       battle: BATTLE ? (() => { try { return BATTLE.state(); } catch (e: any) { console.error("battle state", e?.message); return null; } })() : null,
-      fleet: fleetPublic(), viewer, split: (k, b) => WORLD_FILES.put(k, b) });
+      fleet: fleetPublic(), viewer, pick: !embed && PICK.has(), split: (k, b) => WORLD_FILES.put(k, b) });
   }
-  const WORLD_FILES = worldAssets({ current: () => { worldRender(true, null); worldRender(false, null); STREET.asset(); } });
+  const WORLD_FILES = worldAssets({ current: () => { worldRender(true, null); worldRender(false, null); STREET.asset(); PICK.asset(); } });
   const WORLD_WATCH = worldWatch({ q, ipOf });   // how long people watch /world: counts only (cal-day-night-v1)
   const OPT = optOuts({ q, dataDir: opts.dataDir, now: opts.now, alarm: t => opts.onAlarm?.(t, false) });   // the one "may we show or fetch this login?" check (cal-product-public-cities-v1)
   const CAMP = campaigns({ q, now: opts.now, vid: (r, d) => FUNNEL.vidOn(r, d), pageVid: (r, d) => FUNNEL.pageVidOn(r, d),
@@ -2147,6 +2148,7 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
   (admin as any).countExclude = (times: string[], why: string) => excludeCreatedAt(q, times, why, id => { const e = memberEmail(id); return !!e && isTestAddress(e); });   // admin.js count-exclude
   (admin as any).worldWatch = (days?: number) => WORLD_WATCH.report(days);   // admin.js world-watch
   (admin as any).streetWatch = (days?: number) => STREET.report(days);   // admin.js street-watch
+  (admin as any).pickWatch = (days?: number) => PICK.report(days);   // the day counts of /pick
   (admin as any).refStats = (days?: number) => REFS.stats(days);   // admin.js ref-stats
   /** the server's AGENT_BATTLES state: this process's env when set, else what the running hub wrote at start, else "unknown" */
   const agentBattlesFlag = (): string => {
@@ -2918,7 +2920,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
 
   const emailPage = (res: http.ServerResponse, status: number, title: string, body: string) => { res.writeHead(status, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" });
     res.end(navify(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title} - Caldera</title><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono&display=swap"></head><body>${body}</body></html>`)); };
-  JOIN = joinModule({ world: (r, b) => STREET.take(r, b) || WORLD_WATCH.take(r, b), listedHandle: h => { const p = byHandle(h); return p?.handle && listed(p) && !modOf(p.handle, p.id) ? p.handle : null; }, preview: from => joinPreviewPool(from), googleFirst: (u) => !!EMP?.googleFirst(u), googleOn: () => !!EMP?.googleOn(), q, ipOf, page: emailPage, memberOf, byHandle, track: (req, step, detail) => FUNNEL.track(req, step as any, detail), devArm: (req) => { const v = FUNNEL.vid(req); return v ? devArm(v) : null; } });
+  JOIN = joinModule({ world: (r, b) => STREET.take(r, b) || PICK.take(r, b) || WORLD_WATCH.take(r, b), listedHandle: h => { const p = byHandle(h); return p?.handle && listed(p) && !modOf(p.handle, p.id) ? p.handle : null; }, preview: from => joinPreviewPool(from), googleFirst: (u) => !!EMP?.googleFirst(u), googleOn: () => !!EMP?.googleOn(), q, ipOf, page: emailPage, memberOf, byHandle, track: (req, step, detail) => FUNNEL.track(req, step as any, detail), devArm: (req) => { const v = FUNNEL.vid(req); return v ? devArm(v) : null; } });
   EMP = emailPages({ cityPref: { form: (o: string) => { const pr = profile(o), st = pr?.handle ? ppState(o) : null; return cityForm(CITY_PREF.get(o), "/settings/page") + (pr?.handle && st ? ppSettings(ppData(pr), st.on, st.show, PUB()) : ""); }, set: CITY_PREF.set }, tie: () => "",   // tie card off (test caldera_orpheus_tie ended 12-09, order cal-product-tie-card-off-v1)
     orpheus: o => { const pr = profile(o); if (!pr?.handle) return null; const f = ORPH.fleetOf(o); return { handle: pr.handle, fleet: f ? { founding: f.founding } : null }; }, asRemember: (r, e) => AS.remember(r, e), flows: { start: (r, m, d) => FLOWS.start(r, m, d), fail: (r, m) => FLOWS.fail(r, m), ok: (r, m, o, cr) => { if (m === "google") AUTHO.note(r, { outcome: cr ? "new" : "returning", member: o }); return FLOWS.ok(r, m, o, cr); }, firstValue: (o) => FLOWS.firstValue(o), door: (r, u) => doorOf(r, u) }, googleFetch: (opts.githubFetch || fetch) as typeof fetch, ghRead: (l, r) => GHP.get(l, r ?? null) as any, ghMember: (l) => memberOfLogin(l), ghVerified: (id) => !!q("SELECT 1 FROM gh_links WHERE profile_id=?").get(id), q, seal, unseal, accept, dataDir: opts.dataDir, publicUrl: opts.publicUrl || "https://caldera.social", reserved: TAKEN, byHandle, profile,
     startOwner, memberOf, sameOrigin, allowNewProfile, browserLimit: BROWSER, tooMany, note: (m) => mail.note(m),
@@ -3060,13 +3062,19 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
   const LANDS = landLog({ q, now: opts.now, fetch: (u, i) => (opts.githubFetch || fetch)(u, i), pause: opts.githubFetch ? 0 : 250, ready: () => process.env.CALDERA_LAND_POLL !== "0" && noticeLive(),
     auth: () => { try { const j = JSON.parse(fs.readFileSync(path.join(opts.dataDir, "github-oauth.json"), "utf8")); return j.client_id && j.client_secret ? "Basic " + Buffer.from(j.client_id + ":" + j.client_secret).toString("base64") : null; } catch { return null; } },
     lands: () => FR?.store.followed() || [], out: (l, id) => OPT.out(l, id) || !!memberOfLogin(l), refresh: (l, r) => FR?.refresh(l, r) });
+  /** our own team and test accounts: their page views are not counted */
+  const ownTeam = (r: http.IncomingMessage) => { const id = memberOf(r); if (!id) return false; if (q("SELECT 1 FROM count_excluded WHERE profile_id=?").get(id)) return true; const e = memberEmail(id); return !!e && isTestAddress(e); };
   // the street view: one city as an animated street (street.ts, cal-product-street-view-v1)
   const STREET = streetHub({ q, now: () => (opts.now || Date.now)(), dataDir: opts.dataDir, hub: opts.publicUrl || "https://caldera.social", ipOf, json, put: (k, t) => WORLD_FILES.put(k, t),
     events: () => GROWTH?.sim().events || [], battle: () => BATTLE?.state() || null, crew: (id, film) => BATTLE?.crewOf(id, film) || null,
     member: h => { const pr = byHandle(h); return pr?.handle && listed(pr) ? { id: pr.id, handle: pr.handle } : null; }, logins: id => { const pr = profile(id); return pr ? loginsOf(pr) : []; }, modeOf: id => PM.modeFor(profile(id)),
     land: l => { const x = FR?.store.get(l); return x?.state === "live" && !FR!.store.blocked(x.login, x.gh_id) ? { lc: x.lc, login: x.login, gh_id: x.gh_id } : null; }, out: (l, id) => OPT.out(l, id ?? undefined), memberOfLogin,
-    team: r => { const id = memberOf(r); if (!id) return false; if (q("SELECT 1 FROM count_excluded WHERE profile_id=?").get(id)) return true; const e = memberEmail(id); return !!e && isTestAddress(e); } });
+    team: ownTeam, pick: () => PICK.has() });
   OPT.onForget(() => STREET.drop());
+  // "pick the winner": a duel of a settled battle (pick.ts, cal-product-pick-winner-v1). Off switch: CALDERA_PICK=0
+  const PICK = pickHub({ q, now: () => (opts.now || Date.now)(), hub: opts.publicUrl || "https://caldera.social", on: () => process.env.CALDERA_PICK !== "0", ipOf, team: ownTeam, visitor: r => FUNNEL.pageVid(r),
+    store: () => BATTLE?.store || null, handleOf: id => profile(id)?.handle || null, member: h => { const pr = byHandle(h); return pr?.handle && listed(pr) ? { id: pr.id, handle: pr.handle } : null; },
+    logins: id => { const pr = profile(id); return pr ? loginsOf(pr) : []; }, out: l => OPT.out(l), dayEv: (h, n) => STREET.dayEv(h, n), put: (k, t) => WORLD_FILES.put(k, t) });
   OPT.onForget(lc => LANDS.forget(lc)); GROWTH?.setLands((a, b) => LANDS.film(a, b)); (admin as any).landlog = LANDS;
   if (!opts.githubFetch && process.env.CALDERA_NO_TIMERS !== "1") setInterval(() => { LANDS.tick().catch(e => console.error("[landlog]", e?.message)); }, 60_000).unref();
 
@@ -3306,6 +3314,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
       if (req.method === "GET" && p === "/v1/world/land") { res.setHeader("cache-control", "public, max-age=120"); return json(res, 200, landNow()); }
       if (req.method === "GET" && p === "/v1/world/live") { res.setHeader("cache-control", "no-store"); return json(res, 200, worldLive(url.searchParams.get("since"))); }
       if ((p === "/v1/streets" || p.startsWith("/street/") || p.startsWith("/v1/street/")) && STREET.route(req, res, p, url)) return;
+      if (p.startsWith("/pick") && PICK.route(req, res, p, url)) return;
       if (req.method === "GET" && (p === "/world" || p === "/world/")) {
         // embed=1 (LOOP.md b.6): only the map, for the homepage block's muted in-place replay; framed by our own pages only, sandboxed, not indexed
         const embed = url.searchParams.get("embed") === "1" && url.searchParams.get("view") === "battle";
