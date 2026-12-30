@@ -159,6 +159,7 @@ button{background:var(--btn)}button:hover{background:var(--btnh)}
 #crew span{color:inherit}
 #plan{margin:8px 0 10px;padding-left:10px;border-left:3px solid var(--acc)}
 #plK{font:12px var(--mono);color:var(--acc)!important}
+#plL,#plW,#cast li>span{overflow-wrap:anywhere}
 #plL{font-size:17px;line-height:1.25;font-weight:600;margin:2px 0 3px;text-wrap:balance}
 #plW{font-size:12.5px;line-height:1.4;color:var(--dim)}
 #crew #cast{gap:6px}
@@ -189,8 +190,9 @@ button{background:var(--btn)}button:hover{background:var(--btnh)}
  #crewT:hover{background:none}
  #crewT1{font:11px var(--mono);color:var(--acc)!important;grid-row:1}#crewT2{grid-row:2;grid-column:1;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
  #crewT svg{grid-column:2;grid-row:1/3;width:12px;height:12px;stroke:var(--dim);stroke-width:1.5;fill:none;stroke-linecap:round;stroke-linejoin:round}
- #crew.open #crewT svg{transform:rotate(180deg)}
- #crew:not(.open) #crewB{display:none}
+ #crew.open #crewT svg{transform:rotate(180deg)}#crew.open #crewT1{grid-row:1/3}
+ #crew:not(.open) #crewB,#crew.open #crewT2,body.crewo #paper{display:none}
+ #crew.open #crewH{display:block}
  #crew #cast{grid-template-columns:repeat(3,1fr);gap:6px}
  #crew #cast li{grid-template:auto 1fr/21px 1fr;gap:0 6px;font-size:12px;align-items:start;min-height:30px}
  #cast canvas{width:21px;height:30px}

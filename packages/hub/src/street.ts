@@ -35,7 +35,7 @@ export interface StreetCtx {
   q: (sql: string) => any; now: () => number; dataDir: string; hub: string;
   /** the growth event log, up to date */ events: () => GEvent[];
   /** the public battle state; null = battles are off */ battle: () => any | null;
-  /** the crew's stored plan and the public nights it is about (battlehub.ts crewOf); null = the crews are off */ crew?: (id: string, film?: number) => { off: boolean; phase: "day" | "lock" | "night" | "morning"; plan: CrewPlan | null | undefined; ready: boolean; lastPlan: CrewPlan | null | undefined; hasLast: boolean; shots: Shot[]; before: Shot[] } | null;
+  /** the crew's stored plan and the public nights it is about (battlehub.ts crewOf); null = the crews are off */ crew?: (id: string, film?: number) => { off: boolean; phase: "day" | "lock" | "night" | "morning"; plan: CrewPlan | null | undefined; ready: boolean; lastPlan: CrewPlan | null | undefined; hasLast: boolean; shots: Shot[]; before: Shot[]; /** the coming or running night, and the newest public one */ night: number; last: number } | null;
   /** a listed member who is not taken down */ member: (handle: string) => { id: string; handle: string } | null;
   logins: (id: string) => string[];
   modeOf: (id: string) => PrivateMode;
@@ -49,6 +49,8 @@ export interface StreetCtx {
 
 const DN = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], MN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const wall = (t: number) => new Date(t + ptOff(t)), dayStr = (t: number) => { const d = wall(t); return `${DN[d.getUTCDay()]} ${MN[d.getUTCMonth()]} ${d.getUTCDate()}`; };
+/** the PT date of battle night n, "Dec 30" */
+const dateOf = (n: number) => dayStr(battleAt(n)).slice(4);
 const KINDS: Record<string, [StreetEv["k"], StreetEv["x"]?]> = { commit: ["c"], private: ["p"], pr: ["r"], agent: ["a"], release: ["x", "rel"], ci_green: ["x", "ci_green"], ci_red: ["x", "ci_red"], newrepo: ["x", "newrepo"] };
 const LAND_KINDS: Record<string, [StreetEv["k"], StreetEv["x"]?]> = { push: ["c"], pr: ["r"], release: ["x", "rel"], newrepo: ["x", "newrepo"], issue: ["x", "issue"] };
 const WEAPONS = new Set(["shell", "rocket", "tactical", "cruise"]);
@@ -141,7 +143,8 @@ export function streetHub(c: StreetCtx) {
       const v = c.crew(w.id, nt?.N); if (!v) return undefined; const no = blocked(w.id), at = now(), mine = (s: Shot) => s.a === w.id || s.d === w.id;
       const name = (id: string) => { if (no.has(id)) return null; const h = (q("SELECT handle FROM profiles WHERE id=?").get(id) as any)?.handle, o = h ? memberWho(h) : null; return o && !o.land && o.id === id ? o.handle : null; };
       return crewViews({ me: w.id, handle: w.handle, film: nt ? "battle" : "build", off: v.off, phase: v.phase, plan: v.plan, ready: v.ready, last: v.hasLast ? { plan: v.lastPlan, shots: v.shots } : null, before: v.before,
-        quiet: !v.shots.some(mine) && !v.before.some(mine) && !rawOf(w, at - 24 * HOUR, at).length, counted: !!nt && !nt.omit, name });
+        quiet: !v.shots.some(mine) && !v.before.some(mine) && !rawOf(w, at - 24 * HOUR, at).length, counted: !!nt && !nt.omit, name,
+        dates: ((n: number) => ({ night: dateOf(n), last: dateOf(n - 1), shown: dateOf(v.last) }))(nt ? nt.N : v.night) });
     } catch (e: any) { console.error("[crew] panel", e?.message); return undefined; }
   }
 

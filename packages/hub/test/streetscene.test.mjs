@@ -16,6 +16,7 @@ function film(d, size = [1346, 800]) {
       if (k === "canvas") return cv; if (k in o) return o[k];
       if (k === "fillRect") return (x, y, w, h) => { if (cv.live) log.push(["rect", o.fillStyle, x, y, w, h]); else put(x, y, w, h, o.fillStyle); };
       if (k === "clearRect") return (x, y, w, h) => { if (!cv.live) put(x, y, w, h, null); };
+      if (k === "setTransform") return (...a) => { if (cv.live) log.push(["tf", ...a]); };
       if (k === "drawImage") return (img, ...a) => { log.push(["img", img, ...a]); };
       if (/^create.*Gradient$|^createPattern$/.test(k)) return () => grad;
       if (k === "getImageData" || k === "createImageData") return (...a) => ({ data: new Uint8ClampedArray(4 * (a[2] || a[0]) * (a[3] || a[1])) });
@@ -77,7 +78,7 @@ test("street scene: through the chase the clock and the caption show the same ti
     const f = film(data("battle", DAY, [shot(true, "sam", h, .034), shot(false, "pat", Math.min(20, h + .3), .01)])); let seen = 0, last = -1;
     for (let t = 46.5; t < 55.5; t += .1) { f.seek(t); const m = /^(\d\d:\d\d) · .*@sam/.exec(f.text("cap0")); if (m) { seen++; assert.equal(f.text("tm"), m[1], `h ${h}, film second ${t.toFixed(1)}`); } }
     assert.ok(seen > 40, `${seen} frames with the caption`);
-    for (let t = 31; t < 72; t += .1) { f.seek(t); const [a, b] = f.text("tm").split(":").map(Number), m = ((a + 16) % 24) * 60 + b; assert.ok(m >= last || t > 71.9, `the clock never runs back (h ${h}, ${t.toFixed(1)})`); last = m; }
+    for (let t = 31; t < 72; t += .1) { f.seek(t); const [a, b] = f.text("tm").split(":").map(Number), m = ((a + 16) % 24 || (t > 60 ? 24 : 0)) * 60 + b; assert.ok(m >= last, `the clock never runs back (h ${h}, ${t.toFixed(1)})`); last = m; }
   }
 });
 
@@ -111,6 +112,38 @@ test("street scene: the crew's count calls a shell a shot, as the paper does", (
   const run = w => { const f = film(data("battle", DAY, [shot(true, "sam", 14, .05), shot(false, "pat", 13, .01, { w })], { crew: { off: false, views: [view] } })); f.seek(64); return f.text("plW"); };
   assert.match(run("shell"), /1 launch away\. 1 shot in\./); assert.match(run("rocket"), /1 rocket in\./);
 });
+
+const NIGHT = [{ h: 0, st: "plan", k: "Night of Dec 30 · plan locked 19:45 PT", l: "The general answers @a-b-c.", w: "Why.", q: "Dec 30: does the answer reach @a-b-c?", lead: 0, rows: ["", "plans", "tracks @a-b-c"] }, { h: 12, st: "battle", k: "Night of Dec 30 · battle runs", l: "Battle.", w: "Result at 08:00 PT.", q: "Dec 30: does the answer reach @a-b-c?", lead: 1, rows: ["rests until 08:00 PT", "on watch", "waits"] }, { h: 24, st: "result", k: "Night of Dec 30 · result 08:00 PT", l: "1 launch landed in 1 city.", w: "Here.", q: "Dec 30: 1 launch landed in 1 city.", lead: 0, rows: ["opens", "on watch", "looks"] }];
+const night = (evs = DAY, views = NIGHT, v = "battle", size = undefined) => film(data(v, evs, [shot(true, "sam", 14, .05), shot(false, "pat", 13, .01)], { crew: { views } }), size);
+/** the screen height of the general (its belt) or the mayor (the hard hat), from the draw log */
+const stands = (log, r) => { let y = null; for (const [i, e] of log.entries()) if (e[0] === "rect" && r.every((n, j) => e[2 + j] === n)) for (let j = i; j >= 0; j--) if (log[j][0] === "tf") { y = log[j][6]; break; } return y; }, BELT = [-3, -6, 7, 1], HAT = [-4, -12, 9, 1];
+
+test("fix S2: the general leads until 08:00 PT on the film clock, then the result is there and the clock holds", () => {
+  const f = night(); let result = 0;
+  for (let t = 36; t < 72; t += .1) { f.seek(t); const am = f.text("tm") === "08:00"; assert.match(f.text("crewT1"), am ? /^Mayor/ : /^General/, `${f.text("tm")} at ${t.toFixed(1)}`); assert.equal(f.text("plL"), am ? NIGHT[2].l : NIGHT[1].l); if (am) result++; }
+  assert.ok(result > 50, `${result} frames at 08:00`); f.seek(71.9); assert.equal(f.text("tm"), "08:00");
+});
+test("fix S3: at night the general stands on a roof, also in a city with no public repo that day", () => {
+  for (const [evs, size] of [...[[1346, 900], [669, 951], [466, 678], [390, 844]].map(z => [[ev("p", 3, 1, 5)], z]), [DAY, [1346, 900]]]) {
+    const f = night(evs, NIGHT, "battle", size); let up = 0, all = 0; for (const t of [36, 40, 44, 48, 52, 56, 60, 64]) { const log = f.seek(t), g = stands(log, BELT), m = stands(log, HAT); if (g === null || m === null) continue; all++; if (g < m - 20) up++; }
+    assert.ok(all > 0 && up === all, `${evs.length} events, ${size}: on a roof in ${up} of ${all}`);
+  }
+});
+test("fix M2: the closed phone line is the question that the server chose, whole; with none, the headline", () => {
+  const f = night(); f.seek(20); assert.equal(f.text("crewT2").replace(/\u2060/g, ""), NIGHT[0].q); f.seek(70); assert.equal(f.text("crewT2"), NIGHT[2].q);
+  const g = film(data("build", DAY, [], { crew: { off: 1, views: [{ h: 0, st: "off", k: "Battles are off", l: "Battles are off for this city.", w: "No rival.", lead: 0, rows: ["", "off duty", "maps"] }] } })); g.seek(5); assert.equal(g.text("crewT2"), "Battles are off for this city.");
+});
+test("fix N3: the lead label says of what: the day, the night or the search", () => {
+  const f = night(); f.seek(20); assert.equal(f.text("crewT1"), "Mayor leads the day"); f.seek(50); assert.equal(f.text("crewT1"), "General leads the night");
+  const g = night(DAY, [{ ...NIGHT[0], lead: 2 }]); g.seek(5); assert.equal(g.text("crewT1"), "Scout leads the search");
+});
+test("fix N5: PT stays with its time and a handle has no break at its hyphens", () => {
+  const f = night(); f.seek(20); assert.equal(f.text("plK"), "Night of Dec 30 · plan locked 19:45\u00a0PT"); assert.equal(f.text("plL"), "The general answers @a-\u2060b-\u2060c."); assert.equal(f.text("cr2"), "tracks @a-\u2060b-\u2060c"); f.seek(50); assert.equal(f.text("cr0"), "rests until 08:00\u00a0PT");
+});
+const phoneCss = () => { const src = PAGE.streetPage(data("build", DAY, [], { crew: { views: NIGHT } }), { js: "/x.js", city: "/@rae", hub: "https://h" }), css = src.slice(0, src.indexOf("</style>")); return { css, none: [...css.matchAll(/([^{}]*)\{display:none(?:!important)?\}/g)].flatMap(m => m[1].split(",").map(x => x.trim())) }; };
+test("fix S4: the open phone panel hides the paper", () => { assert.ok(phoneCss().none.includes("body.crewo #paper")); });
+test("fix N1: the open phone panel shows its title on a low screen too", () => { assert.match(phoneCss().css, /#crew\.open #crewH\{display:block\}/); });
+test("fix N2: the open phone panel has one headline", () => { assert.ok(phoneCss().none.includes("#crew.open #crewT2")); });
 
 test("street page: a public land keeps its label on low screens", () => {
   const src = PAGE.streetPage(data("build", DAY, [], { land: true, handle: "orla" }), { js: "/x.js", city: "/gh/orla", hub: "https://h" });
