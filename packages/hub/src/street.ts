@@ -19,13 +19,15 @@ import path from "node:path";
 import { battleAt, wholeAt, lastNight, nextEdge, ptOff } from "./battle";
 import { BOT_UA, funnelDay } from "./funnel";
 import { streetPage, streetScript } from "./streetpage";
+import { crewViews, type CrewData, type CrewPlan } from "./crew";
+import type { Shot } from "./battle";
 import type { GEvent } from "./growth";
 import type { PrivateMode } from "../../../../caldera/packages/plugin/src/city";
 
 const HOUR = 3600_000, ACTIVE = 48 * HOUR, KEEP = 60_000, MAX_EV = 1500, MAX_SHOTS = 400, CAP = 100;
 export type StreetEv = { /** p private, c commits, r merged pull requests, a agent events, x other */ k: "p" | "c" | "r" | "a" | "x"; /** a site number for p, "owner/repo" for the rest */ s: string | number; h: number; n: number; x?: "rel" | "ci_green" | "ci_red" | "newrepo" | "issue" };
 export type StreetShot = { out: boolean; who: string; w: string; f: number; h: number; sh: number; lot: number; floors?: number };
-export type StreetData = { v: "build" | "battle"; handle: string; land: boolean; live: boolean; hEnd: number; d: [string, string]; ev: StreetEv[]; shots: StreetShot[]; omit: number; links: { build?: string; battle?: string }; buildLabel: string; battleLabel: string };
+export type StreetData = { v: "build" | "battle"; handle: string; land: boolean; live: boolean; hEnd: number; d: [string, string]; ev: StreetEv[]; shots: StreetShot[]; omit: number; links: { build?: string; battle?: string }; buildLabel: string; battleLabel: string; /** the city's crew and its plan (crew.ts); never on a public land */ crew?: CrewData };
 type Who = { land: false; id: string; handle: string; mode: PrivateMode } | { land: true; lc: string; login: string };
 type Raw = { ts: number; k: StreetEv["k"]; s: string; n: number; x?: StreetEv["x"] };
 
@@ -33,6 +35,7 @@ export interface StreetCtx {
   q: (sql: string) => any; now: () => number; dataDir: string; hub: string;
   /** the growth event log, up to date */ events: () => GEvent[];
   /** the public battle state; null = battles are off */ battle: () => any | null;
+  /** the crew's stored plan and the public nights it is about (battlehub.ts crewOf); null = the crews are off */ crew?: (id: string, film?: number) => { off: boolean; phase: "day" | "lock" | "night" | "morning"; plan: CrewPlan | null | undefined; ready: boolean; lastPlan: CrewPlan | null | undefined; hasLast: boolean; shots: Shot[]; before: Shot[] } | null;
   /** a listed member who is not taken down */ member: (handle: string) => { id: string; handle: string } | null;
   logins: (id: string) => string[];
   modeOf: (id: string) => PrivateMode;
@@ -131,6 +134,17 @@ export function streetHub(c: StreetCtx) {
     return shots.length ? { N, shots: shots.sort((a, b) => a.h - b.h), omit } : null;
   }
 
+  /** the crew's panel: a member's city only. It names a rival only when this page may name that city. */
+  function crewFor(w: Who, nt: { N: number; omit: number } | null): CrewData | undefined {
+    if (w.land || !c.crew) return undefined;
+    try {
+      const v = c.crew(w.id, nt?.N); if (!v) return undefined; const no = blocked(w.id), at = now(), mine = (s: Shot) => s.a === w.id || s.d === w.id;
+      const name = (id: string) => { if (no.has(id)) return null; const h = (q("SELECT handle FROM profiles WHERE id=?").get(id) as any)?.handle, o = h ? memberWho(h) : null; return o && !o.land && o.id === id ? o.handle : null; };
+      return crewViews({ me: w.id, handle: w.handle, film: nt ? "battle" : "build", off: v.off, phase: v.phase, plan: v.plan, ready: v.ready, last: v.hasLast ? { plan: v.lastPlan, shots: v.shots } : null, before: v.before,
+        quiet: !v.shots.some(mine) && !v.before.some(mine) && !rawOf(w, at - 24 * HOUR, at).length, counted: !!nt && !nt.omit, name });
+    } catch (e: any) { console.error("[crew] panel", e?.message); return undefined; }
+  }
+
   // ---- one film
   const seenIn = (w: Who, from: number, to: number) => rawOf(w, from, to).length > 0;
   function make(w: Who, want: "" | "build" | "battle"): StreetData | null {
@@ -140,17 +154,17 @@ export function streetHub(c: StreetCtx) {
     const base = "/street/" + (w.land ? w.login : "@" + w.handle), sameDay = (t: number) => dayStr(t) === dayStr(at);
     const useNight = !!nt && (want === "battle" || (want === "" && !today.length)), useP = !useNight && hasPrev;
     const from = useNight ? wholeAt(nt!.N - 1) : useP ? prevFrom : b.from, end = useNight ? battleAt(nt!.N) : useP ? prevTo : b.end;
-    const live = !useNight && !useP && end < b.to, shown = useNight || !useP ? b.from : from;
+    const crew = crewFor(w, useNight ? nt : null), live = !useNight && !useP && end < b.to, shown = useNight || !useP ? b.from : from;
     return { v: useNight ? "battle" : "build", handle: w.land ? w.login : w.handle, land: w.land, live, hEnd: live ? Math.round((end - from) / 36) / 100000 : 12,
       d: [dayStr(from), dayStr(from + 24 * HOUR)], ev: evOf(useNight ? rawOf(w, from, wholeAt(nt!.N)) : useP ? rawOf(w, from, end) : today, from), shots: useNight ? nt!.shots : [], omit: useNight ? nt!.omit : 0,
       links: { build: base + "?v=build", ...(nt ? { battle: base + "?v=battle" } : {}) }, buildLabel: sameDay(shown) ? "Today's build" : "Yesterday's build",
-      battleLabel: !nt || sameDay(wholeAt(nt.N)) ? "Last night's battle" : "Battle of " + dayStr(battleAt(nt.N)).slice(4) };
+      battleLabel: !nt || sameDay(wholeAt(nt.N)) ? "Last night's battle" : "Battle of " + dayStr(battleAt(nt.N)).slice(4), ...(crew ? { crew } : {}) };
   }
   /** the film of one city, or null: unknown, not allowed or no event in 48 hours. The gates run on each request; only the drawing data is kept. */
   function data(who: string, want: string | null = ""): StreetData | null {
     const w = find(who); if (!w) return null; const v = want === "build" || want === "battle" ? want : "", at = now();
     const key = (w.land ? w.lc + "|land" : "@" + w.handle + "|" + w.mode + "|" + [...blocked(w.id)].sort().join(",")) + "|" + v, hit = cache.get(key);
-    if (hit && at < hit.until && at >= hit.until - KEEP && (!hit.d || hit.d.shots.every(s => memberWho(s.who)))) return hit.d;   // a name that left since then is not served from the cache
+    if (hit && at < hit.until && at >= hit.until - KEEP && (!hit.d || (hit.d.shots.every(s => memberWho(s.who)) && (hit.d.crew?.views || []).every(v => !v.rival || memberWho(v.rival[0]))))) return hit.d;   // a name that left since then is not served from the cache
     const d = make(w, v); if (cache.size > 500) cache.clear();
     cache.set(key, { until: Math.min(at + KEEP, nextEdge(at)), d }); return d;
   }
@@ -169,7 +183,7 @@ export function streetHub(c: StreetCtx) {
   let capDay = "", seen = new Map<string, number>();
   /** true: this was a street event (counted or left out on purpose) */
   function take(req: http.IncomingMessage, body: string): boolean {
-    const m = /^street_(view|watch20|watch60)$/.exec(String(body).trim()); if (!m) return false;
+    const m = /^street_(view|watch20|watch60|crew_(?:panel_seen|plan_seen(?:_(?:plan|lock|battle|good|bad|noshot|result|morning|norival|quiet|off|own))?|take_command_tap|watch60))$/.exec(String(body).trim()); if (!m) return false;
     const ev = m[0]!, ua = String(req.headers["user-agent"] || ""), site = req.headers["sec-fetch-site"];
     try {
       if (!ua || BOT_UA.test(ua) || (site && site !== "same-origin") || c.team(req)) return true;
@@ -182,8 +196,10 @@ export function streetHub(c: StreetCtx) {
   function report(days = 14) {
     const by = new Map<string, any>(), pct = (a: number, b: number) => b ? Math.round(1000 * a / b) / 10 : null;
     for (const r of q("SELECT day, ev, n FROM street_watch WHERE day>=? ORDER BY day DESC").all(funnelDay(now() - (days - 1) * 86_400_000)) as any[]) {
-      const o = by.get(r.day) || { day: r.day, street_view: 0, street_watch20: 0, street_watch60: 0 }; o[r.ev] = r.n; by.set(r.day, o); }
-    return [...by.values()].map(o => ({ ...o, watch20Pct: pct(o.street_watch20, o.street_view), watch60Pct: pct(o.street_watch60, o.street_view) }));
+      const o = by.get(r.day) || { day: r.day, street_view: 0, street_watch20: 0, street_watch60: 0 }; o[String(r.ev).replace(/^street_crew_(panel|plan|take)/, "crew_$1")] = r.n; by.set(r.day, o); }
+    return [...by.values()].map(o => ({ ...o, watch20Pct: pct(o.street_watch20, o.street_view), watch60Pct: pct(o.street_watch60, o.street_view),
+      // the crew's read: 60 seconds with the plan seen, beside all other views (a comparison, not a split test)
+      crewWatch60Pct: pct(o.street_crew_watch60 || 0, o.crew_plan_seen || 0), otherWatch60Pct: pct(o.street_watch60 - (o.street_crew_watch60 || 0), o.street_view - (o.crew_plan_seen || 0)) }));
   }
 
   // ---- routes
