@@ -105,6 +105,9 @@ export interface EmailCtx {
   rank?: { active(d: DigestData): boolean; subject(d: DigestData): string };
   /** the member's last signed-in day, "YYYY-MM-DD" (null: none on record); absent = no stop rule for the daily summary */
   lastSeen?: (owner: string) => string | null | undefined;
+  /** One morning mail per member (cal-product-daily-paper-v1): "sent" = the daily paper went to this member today, "wait" = it may
+   *  still go this morning, null = no paper today. The daily summary of a "wait" member is decided after the paper. */
+  paper?: (owner: string) => "sent" | "wait" | null;
 }
 
 /** Stop rule for the daily summary (2026-12-24). It went to every confirmed address on each active day and once a week on
@@ -606,17 +609,30 @@ ${tiles}<tr><td class="cd-pad" style="padding:16px 20px 0">${H.join("\n")}</td><
       headers: { "List-Unsubscribe": `<${unsub}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } };
   }
   /** One pass over every confirmed subscriber. `force` ignores the once-a-day guard (tests, manual runs). */
+  let digesting = false;
   async function runDigest(force = false): Promise<{ sent: number; skipped: number; errors: number }> {
     const today = new Date().toISOString().slice(0, 10);
     const last = (q("SELECT v FROM hub_meta WHERE k='digest_last'").get() as any)?.v;
-    if (!force && last === today) return { sent: 0, skipped: 0, errors: 0 };
+    // after the day's run: only the members who waited for the daily paper (digest_wait = "<day> <owner> <owner>...")
+    const wait = new Set(String((q("SELECT v FROM hub_meta WHERE k='digest_wait'").get() as any)?.v || "").split(" ")), late = !force && last === today;
+    if (!wait.delete(today)) wait.clear(); wait.delete("");
+    const keep = () => q("INSERT OR REPLACE INTO hub_meta VALUES ('digest_wait', ?)").run([today, ...wait].join(" "));
+    if (late && (!wait.size || digesting)) return { sent: 0, skipped: 0, errors: 0 };
+    digesting = true; try { return await digestPass(); } finally { digesting = false; }
+    async function digestPass() {
     q("INSERT OR REPLACE INTO hub_meta VALUES ('digest_last', ?)").run(today);
     let sent = 0, skipped = 0, errors = 0;
     try { q("DELETE FROM learn_sends WHERE ts < ?").run(new Date(Date.now() - 30 * DAY).toISOString()); } catch { /* best effort */ }
     try { q("DELETE FROM mail_tokens WHERE ts < ?").run(new Date(Date.now() - 35 * DAY).toISOString()); } catch { /* best effort */ }
     const news = ctx.news ? await ctx.news().catch((e: any) => { console.error("digest news", e?.message); return []; }) : [];
     for (const r of q("SELECT * FROM email_subs WHERE confirmed=1").all() as any[]) {
-      const to = addr(r); if (!to || suppressed(to)) { skipped++; continue; }
+      if (late && !wait.has(r.owner)) continue;
+      const to = addr(r); if (!to || suppressed(to)) { if (wait.delete(r.owner)) keep(); skipped++; continue; }
+      // the paper is this member's morning mail: last_sent stays, so the next summary covers the gap
+      const pap = force ? null : ctx.paper?.(r.owner) || null;
+      if (pap === "wait") { if (!wait.has(r.owner)) { wait.add(r.owner); keep(); } continue; }
+      if (wait.delete(r.owner)) keep();   // decided now, and never twice
+      if (pap === "sent") { skipped++; continue; }
       // stop rule (dailyMailDue): a member who stopped coming gets one mail a week, then none; last_sent stays, so the first mail after a visit covers the gap
       const idle = idleDays(lastSignDay(ctx.lastSeen ? ctx.lastSeen(r.owner) : undefined, r.created), Date.now());
       if (!dailyMailDue({ idle, sinceLast: r.last_sent && Date.parse(r.last_sent) ? (Date.now() - Date.parse(r.last_sent)) / DAY : null })) { skipped++; continue; }
@@ -654,6 +670,7 @@ ${tiles}<tr><td class="cd-pad" style="padding:16px 20px 0">${H.join("\n")}</td><
       } catch (e: any) { errors++; console.error("digest", r.owner, e?.message); }
     }
     return { sent, skipped, errors };
+    }
   }
   /** Daily at ~15:00 UTC; after a restart it catches up the same day. */
   function schedule() {
@@ -810,5 +827,5 @@ ${tiles}<tr><td class="cd-pad" style="padding:16px 20px 0">${H.join("\n")}</td><
     if (!m.to || suppressed(m.to)) return false;
     await send({ to: m.to, subject: ascii(m.subject), html: shell(esc(m.title), m.html), text: ascii(/450 S Melrose/.test(m.text) ? m.text : `${m.text}\n\n--\nCaldera is run by ${POSTAL}. Privacy: ${hub}/privacy`), headers: m.headers, src: m.src }); return true;
   }
-  return { messagePing, sendRaw: (m: Mail) => send(m), /** the mail frame (title, inner HTML) */ shell: (title: string, inner: string) => shell(title, inner), /** the address notification mail goes to ("" = none) */ notifAddr: (owner: string) => reconnectTo(owner) || "", /** the one-click unsubscribe-from-all link for a member (null: no email row) */ unsubUrlOf: (owner: string) => { const r = row(owner); return r ? unsubUrl(r.token) : null; }, learnClick, learnGoal, learnPending, tokenClick, tokenStats, reconnectCompose, obsReconnectCompose, sendObsReconnect, helloCompose, sendHello, kudosCompose, sendKudos, reconnectTo: (owner: string) => !!reconnectTo(owner), marketedToday: (owner: string) => { const to = reconnectTo(owner); return !!to && marketed(to); }, sendReconnect, note, subscribe, confirm, messageAlert, unsubToken, unsubscribe, status, runDigest, schedule, page, compose, isActive: (d: DigestData) => rank.active(d), hashOf, suggest, suggestion, promptFor, dismissPrompt, matches, hasConfirmed, sendSignin, sendInvite, inviteBlock, inviteUnsub, invitesToday: (inviter: string) => (q("SELECT COUNT(*) n FROM invites_sent WHERE inviter=? AND ts > ?").get(inviter, new Date(Date.now() - DAY).toISOString()) as any).n as number, inviteCap: INVITES_PER_DAY };
+  return { messagePing, sendRaw: (m: Mail) => send(m), /** the mail frame (title, inner HTML) */ shell: (title: string, inner: string) => shell(title, inner), /** the address notification mail goes to ("" = none) */ notifAddr: (owner: string) => reconnectTo(owner) || "", /** the one-click unsubscribe-from-all link for a member (null: no email row) */ unsubUrlOf: (owner: string) => { const r = row(owner); return r ? unsubUrl(r.token) : null; }, learnClick, learnGoal, learnPending, tokenClick, tokenStats, reconnectCompose, obsReconnectCompose, sendObsReconnect, helloCompose, sendHello, kudosCompose, sendKudos, reconnectTo: (owner: string) => !!reconnectTo(owner), marketedToday: (owner: string) => { const to = reconnectTo(owner); return !!to && (marketed(to) || !!ctx.paper?.(owner)); }, sendReconnect, note, subscribe, confirm, messageAlert, unsubToken, unsubscribe, status, runDigest, schedule, page, compose, isActive: (d: DigestData) => rank.active(d), hashOf, suggest, suggestion, promptFor, dismissPrompt, matches, hasConfirmed, sendSignin, sendInvite, inviteBlock, inviteUnsub, invitesToday: (inviter: string) => (q("SELECT COUNT(*) n FROM invites_sent WHERE inviter=? AND ts > ?").get(inviter, new Date(Date.now() - DAY).toISOString()) as any).n as number, inviteCap: INVITES_PER_DAY };
 }

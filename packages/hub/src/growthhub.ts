@@ -2,10 +2,13 @@
  * The growth simulation, wired into the hub: the 15-minute tick (ingest, poll GitHub, re-run the simulation), the state
  * API the World's renderer reads, the daily drop manifest, "today in your city", and the optional GitHub App webhook.
  * Kill switches (in the hub's environment, then restart it): CALDERA_GROWTH=0 turns the whole thing off (the World
- * shows the Current map only); CALDERA_GROWTH_POLL=0 stops GitHub polling and keeps everything else.
+ * shows the Current map only); CALDERA_GROWTH_POLL=0 stops GitHub polling and keeps everything else; CALDERA_PAPER=0
+ * takes the daily paper off /world and its lines out of the mail (paper.ts).
  */
 import { battleAt, lastNight, nextEdge, wholeAt } from "./battle";
 import type { Buy } from "./growth";
+import { editionAt, eveningLines, pick, forPage, publicRepo, type BuildDay, type BuildRow, type Paper, type PaperLine } from "./paper";
+import { buildDay } from "./landlog";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import type http from "node:http";
@@ -173,11 +176,13 @@ export function growthHub(c: GrowthHubCtx) {
   }
   /** the day's moving parts on top of the cached state: agent moves (counts by type), the latest night's battles and the damage
    *  still showing. Cached for a minute; never cached into the 15-minute views. */
-  function dyn(): { ag: Map<string, { n: number; t: Partial<Record<MoveType, number>> }>; byH: Map<string, string>; w: WorldDyn | null } {
+  function dyn(): { paper: Paper | null | undefined; ag: Map<string, { n: number; t: Partial<Record<MoveType, number>> }>; byH: Map<string, string>; w: WorldDyn | null } {
     if (dynC && now() >= dynC.at && now() < Math.min(dynC.at + 60_000, nextEdge(dynC.at))) return dynC.v;   // never past a wave (cal-day-night-v1)
     const ms = c.members(); let w: WorldDyn | null = null;
     try { w = dynFn ? dynFn() : null; } catch (e: any) { console.error("world dyn", e?.message); }
-    const v = { ag: agentToday(ms), byH: new Map(ms.map(m => [m.id, "@" + m.handle] as [string, string])), w };
+    let paper: Paper | null | undefined;   // undefined = switched off, null = failed (the page shows "Try again")
+    try { paper = paperOn() ? paperNow() : undefined; } catch (e: any) { paper = null; console.error("paper", e?.message); }
+    const v = { paper, ag: agentToday(ms), byH: new Map(ms.map(m => [m.id, "@" + m.handle] as [string, string])), w };
     dynC = { at: now(), v }; return v;
   }
   function withDyn(base: any) {
@@ -185,7 +190,7 @@ export function growthHub(c: GrowthHubCtx) {
     let am = 0; const agBy = new Map<string, { n: number; t: any }>(); for (const [p, a] of d.ag) { const h = d.byH.get(p); if (h && listed.has(h)) { agBy.set(h, a); am += a.n; } }
     for (const [h, mv] of Object.entries(base.members)) { const ag = agBy.get(h), dm = d.w?.dmg[h]; members[h] = ag || dm ? { ...(mv as any), ...(ag ? { ag } : {}), ...(dm && dm.length ? { dmg: dm } : {}) } : mv; }
     const battles = (d.w?.battles || []).filter(b => listed.has(b.a) && listed.has(b.d));
-    return { ...base, members, totals: { ...base.totals, am, b: battles.length }, night: d.w?.night || null, battles };
+    return { ...base, members, totals: { ...base.totals, am, b: battles.length }, night: d.w?.night || null, battles, ...(d.paper !== undefined ? { paper: d.paper } : {}) };
   }
 
   // ---------------------------------------------------------------- the time-lapse on arrival (cal-day-night-v1)
@@ -196,6 +201,43 @@ export function growthHub(c: GrowthHubCtx) {
     let k = side0; const l = Array.from({ length: k * k }, (_, i) => Number(l0[i]) || 0);
     for (const [ts, i, v] of sim.log) { if (ts < d * DAY || ts >= t) continue; if (i < 0) { k = v; while (l.length < k * k) l.push(0); } else l[i] = v; }
     return { k, l: l.join("") };
+  }
+  // ---------------------------------------------------------------- the daily paper (cal-product-daily-paper-v1, paper.ts)
+  let launchFn: () => number | null = () => null, paperFn: (() => { n: number; lines: PaperLine[] } | null) | null = null, pushFn: ((from: number, end: number) => { login: string; repo: string; n: number } | null) | null = null;
+  /** What was built from `from` to `end`, by member, from the real growth events and each plot's build log. A private repo is
+   *  counted, never named: only public "owner/name" repos leave this function (paper.ts publicRepo). */
+  function buildRaw(from: number, end: number): BuildDay {
+    fresh();
+    const byId = new Map(seeds.map(s => [s.p, s] as [string, Seed])), out: BuildDay = { rows: [], c: 0, z: 0, up: 0, push: null };
+    const evs = new Map<string, GEvent[]>(); for (const e of events) if (!e.v && e.seen >= from && e.seen < end) { if (!evs.has(e.p)) evs.set(e.p, []); evs.get(e.p)!.push(e); }
+    for (const m of c.members()) {
+      const sim = sims.get(m.id); if (!sim) continue;
+      const a = plotAt(sim, byId.get(m.id), from), b = plotAt(sim, byId.get(m.id), end), row: BuildRow = { h: m.handle, lots: 0, rel: [], pr: [], priv: 0, sites: 0, fresh: [] };
+      // a wider plot adds its new lots at the end, so a lot keeps its number; 0 = empty
+      for (let i = 0; i < b.l.length; i++) { const x = Number(a.l[i]) || 0, y = Number(b.l[i]) || 0; if (y > x) { if (x) out.up++; else row.lots++; } }
+      const pr = new Map<string, number>(), sites = new Set<string>();
+      for (const e of evs.get(m.id) || []) {
+        if (e.k === "private") { row.priv += e.n; sites.add(e.repo); out.c += e.n; continue; }
+        const r = publicRepo(e.repo);
+        if (e.k === "commit") out.c += e.n;
+        else if (e.k === "pr" && r) pr.set(r, (pr.get(r) || 0) + 1);
+        else if (e.k === "release" && r && !row.rel.includes(r)) row.rel.push(r);
+        else if (e.k === "newrepo" && r && !row.fresh.includes(r)) row.fresh.push(r);
+      }
+      row.pr = [...pr]; row.sites = sites.size; out.z += row.lots;
+      if (row.lots || row.rel.length || row.pr.length || row.priv || row.fresh.length) out.rows.push(row);
+    }
+    try { out.push = pushFn ? pushFn(from, end) : null; } catch (e: any) { console.error("paper pushes", e?.message); }
+    return out;
+  }
+  const paperOn = () => process.env.CALDERA_PAPER !== "0";
+  /** the edition on sale now. The morning lines come from the battles' newest PUBLIC night (battlehub.paperMorning); in the
+   *  evening edition the battles are not asked at all, so nothing of the running night can be in it. */
+  function paperNow(): Paper | null {
+    if (!paperOn()) return null;
+    const at = now(), e = editionAt(at), am = e.ed === "am" ? (paperFn ? paperFn() : null) : null, first = launchFn();
+    const lines = e.ed === "am" ? (am && am.n === e.n ? am.lines : []) : ((): PaperLine[] => { const d = buildDay(at); return eveningLines(buildRaw(d.from, d.end)); })();
+    return { ed: e.ed, date: e.date, night: first == null || e.n < first ? 0 : e.n - first + 1, lines: forPage(pick(lines)) };
   }
   /** One half of the day for the film. build: the build day that runs now, or the one that ended at the last 20:00 PT, from the real
    *  growth events (times, counts and lot numbers). Public work by city and kind; private work only as a size, all cities together:
@@ -310,5 +352,6 @@ export function growthHub(c: GrowthHubCtx) {
   }
   /** the simulation as it stands (fresh within 15 minutes), for the battles: they read it, never change it */
   const sim = () => { fresh(); return { sims, events, ai: S.ai() }; };
-  return { route, tick, schedule, recompute, state, worldState: (w: Window) => withDyn(state(w)), setDyn: (fn: () => WorldDyn | null) => { dynFn = fn; dynC = null; }, setFilm: (fn: () => FilmNight | null) => { filmFn = fn; }, setLands: (fn: (from: number, end: number) => any[]) => { landFn = fn; }, film, drops, today, store: S, poller: POLL, sim, onTick: (fn: () => void | Promise<void>) => { after.push(fn); }, erase: (id: string) => { S.erase(id); views.clear(); simAt = 0; } };
+  return { route, tick, schedule, recompute, state, worldState: (w: Window) => withDyn(state(w)), setDyn: (fn: () => WorldDyn | null) => { dynFn = fn; dynC = null; }, setFilm: (fn: () => FilmNight | null) => { filmFn = fn; },
+    setPaper: (fn: typeof paperFn, first?: () => number) => { paperFn = fn; if (first) launchFn = first; dynC = null; }, setPushes: (fn: typeof pushFn) => { pushFn = fn; dynC = null; }, buildRaw, setLands: (fn: (from: number, end: number) => any[]) => { landFn = fn; }, film, drops, today, store: S, poller: POLL, sim, onTick: (fn: () => void | Promise<void>) => { after.push(fn); }, erase: (id: string) => { S.erase(id); views.clear(); simAt = 0; } };
 }

@@ -55,38 +55,40 @@ const R = { night: "2026-11-24", h: "sam", peace: false, raids: [{ from: "@lumen
 const O = { name: "Sam Lee", hub: "https://caldera.social/", unsub: "https://caldera.social/u/battle?t=x", postal: "mjonesone, LLC, 450 S Melrose Dr, Vista, CA 92081", card: "https://caldera.social/v1/world/battle/card/2026-11-24/sam.png", alt: "Caldera battle, Nov 24.", rank: 12, move: 3, winner: "@novak", date: "Nov 24" };
 test("subject for each result (LOOP.md a.2), ASCII, the winner's own subject, weekly", () => {
   const subj = (res, extra = {}) => B.battleEmail(R, W, { ...O, res, ...extra }).subject;
-  assert.equal(subj("WON"), "Last night: @novak won, your city won too");
-  assert.equal(subj("HELD"), "Last night: @novak won, your city held");
-  assert.equal(subj("LOST"), "Last night: @novak won, your city lost");
-  assert.equal(subj("FELL"), "Last night: @novak won, your city fell");
-  assert.equal(subj("WON", { mine: true }), "Last night: your city won the battle");
+  assert.equal(subj("WON"), "Last night: novak won, your city won too");
+  assert.equal(subj("HELD"), "Last night: novak won, your city held");
+  assert.equal(subj("LOST"), "Last night: novak won, your city lost");
+  assert.equal(subj("FELL"), "Last night: novak won, your city fell");
+  assert.equal(subj("WON", { mine: true }), "Last night: your city won the night");
   const world = { range: "Nov 18-24", battles: 5, hits: 40, usd: 2e8, tops: [{ h: "@novak", usd: 9e7 }], hard: [], leaders: [] };
   assert.equal(B.battleEmail(R, W, { ...O, res: "WON", weekly: true, week: { n: 5, w: 3, fought: 4, lots: 14, dealt: 31e6, took: 9e6, move: null }, world }).subject, "Last week: @novak won, your city won 3 of 4 nights");
   for (const r of ["WON", "HELD", "LOST", "FELL"]) assert.ok(/^[\x20-\x7e]+$/.test(subj(r)));
 });
-test("the mail: picture and two buttons first, the report, rank line, preheader, footer; tables and inline styles; light only", () => {
-  const m = B.battleEmail(R, W, { ...O, res: "WON" });
-  assert.equal(m.preheader, "Dealt $14M, took $4M, shield held $9M. Season rank 12. Next battle tonight at 20:00 PT.");
-  const h = m.html, at = s => { const i = h.indexOf(s); assert.ok(i >= 0, "html has: " + s); return i; };
-  assert.ok(at('<meta name="color-scheme" content="light only">') < at("Nightly battle, Nov 24"));
-  assert.ok(at('<img src="https://caldera.social/v1/world/battle/card/2026-11-24/sam.png" width="560" height="294" alt="Caldera battle, Nov 24."') < at(">Watch the replay</a>"));
-  assert.ok(at(">Watch the replay</a>") < at(">Set tonight&#39;s defenses</a>".replace("&#39;", "'")) && at(">Set tonight's defenses</a>") < at("Hey Sam,") && at("Hey Sam,") < at("YOUR CITY") && at("YOUR CITY") < at("TODAY IN THE WORLD"));
-  at('href="https://caldera.social/world?view=battle&amp;replay=1"'); at('href="https://caldera.social/world?view=battle#tonight"');
-  at("Armed by 19:45 PT: 9 missiles bought with a $1.1M budget (the day's work)."); at("Salvo at 20:00 PT: 9 fired, 6 landed on @harbor, $14M of damage."); at("Season rank 12, up 3."); at("Shield 80% (12-day streak).");
-  at("Season 1, week 3."); at("You get this because your city is in the Caldera battle."); at(">Daily, weekly or off</a>"); at(">Unsubscribe</a>"); at("Vista, CA 92081");
-  assert.ok(!/<style|class=/.test(h), "inline styles only"); assert.ok((h.match(/<table role="presentation"/g) || []).length >= 3, "layout tables are presentation");
+test("the mail: one hero, the picture, one button, two halves, then the footer; light inline, dark in the style block; no dollars, no @", () => {
+  const F = { ...R, on: ["@harbor", "@lumen"], raids: [{ from: "@lumen", t: 0, shots: 3, landed: 1, f: 0.1 }] };
+  const m = B.battleEmail(F, W, { ...O, res: "WON" }), h = m.html, at = s => { const i = h.indexOf(s); assert.ok(i >= 0, "html has: " + s); return i; };
+  assert.equal(m.preheader, "6 of 9 of your shots landed. You built 2 lots yesterday. Next battle tonight at 20:00 PT.");
+  const order = ['<meta name="color-scheme" content="light dark">', "prefers-color-scheme:dark", "Morning paper", "Your city won too: it dealt more than it took. 6 of 9 shots landed.</h1>", "Nov 24 - season rank 12, up 3",
+    '<img src="https://caldera.social/v1/world/battle/card/2026-11-24/sam.png" width="512" alt="Caldera battle, Nov 24."', ">Watch the replay</a>", "Last night's battle</p>", "Yesterday's build</p>", "Next battle tonight at 20:00 PT.",
+    "Season 1, week 3.", "You get this because your city is in the Caldera battle.", ">Daily, weekly or off</a>", ">Unsubscribe</a>", "Vista, CA 92081"].map(at => h.lastIndexOf(at));
+  assert.ok(order.every((x, i) => x >= 0 && (!i || x > order[i - 1])), order.join(","));
+  assert.equal((h.match(/class="p-a"/g) || []).length, 1, "one button");
+  at('href="https://caldera.social/world?view=battle&amp;replay=1&amp;night=2026-11-24&amp;city=sam&amp;utm_source=paper&amp;utm_medium=email&amp;utm_content=btn"'); at("utm_content=card"); at("utm_content=also#tonight");
+  at('<a class="p-m" href="https://caldera.social/u/battle?t=x"');   // the unsubscribe link itself is never tagged or changed
+  assert.ok([...h.matchAll(/<table[^>]*>/g)].every(t => t[0].includes('role="presentation"')), "layout tables are presentation");
   assert.ok(!h.includes("BUILT BY THE FLEET") && !h.includes("FINAL"), "no promotion, no podium: no empty boxes");
-  assert.ok(B.battleEmail(R, W, { ...O, res: "LOST", move: -2 }).text.includes("Season rank 12, down 2."));
-  assert.ok(B.battleEmail(R, W, { ...O, res: "HELD", move: 0 }).text.includes("Season rank 12, no change."));
-  assert.ok(B.battleEmail(R, W, { ...O, res: "FELL" }).text.includes("Your shield took $9M off. Your city fell. Cranes rebuild overnight"));
-  assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(m.text), "text is ASCII");
-  const nr = B.battleEmail({ ...R, fired: 0 }, W, { ...O, res: "HELD" }).text; assert.ok(nr.includes("Nothing armed by 19:45 PT: no work counted that day."));
+  const row = (res, move) => B.battleEmail(F, W, { ...O, res, move }).text;
+  assert.ok(row("LOST", -2).includes("Nov 24 - season rank 12, down 2\n")); assert.ok(row("HELD", 0).includes("Nov 24 - season rank 12\n"));
+  assert.ok(row("LOST", 0).includes("Your city lost the night. 1 of 3 shots landed.")); assert.ok(row("HELD", 0).includes("Your city held. 3 shots came in and the shield took most of the blast."));
+  assert.ok(row("FELL", 0).includes("Your city fell. It is whole again by 08:00 PT.")); assert.ok(row("WON", 0).includes("Your shield held 2 of 3 shots.") && row("LOST", 0).includes("Your shield held 2 of 3 shots."));
+  for (const res of ["WON", "HELD", "LOST", "FELL", "QUIET"]) { const x = B.battleEmail(F, W, { ...O, res }), own = x.subject + x.preheader + x.text;
+    assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(own), "ASCII " + res); assert.ok(!/[$@]|usd|streak/i.test(own), res + ": " + own); }
 });
 test("first-mail line only when o.first; the weekly mail has no daily report; podium and promoted card when given", () => {
   const line = "You get this after each nightly battle.";
   const f = B.battleEmail(R, W, { ...O, res: "WON", first: true });
-  assert.ok(f.text.startsWith(line + " Weekly or off: https://caldera.social/world?view=battle#reports"));
-  assert.ok(f.html.indexOf(line) >= 0 && f.html.indexOf(line) < f.html.indexOf("Nightly battle,"), "the grey line above the wordmark row");
+  assert.ok(f.text.includes(line + " Weekly or off: https://caldera.social/world?view=battle#reports"));
+  for (const x of [f.text, f.html]) assert.ok(x.indexOf(line) > x.indexOf("Watch the replay") && x.indexOf(line) < x.indexOf("You get this because"), "after the button, before the footer");
   assert.ok(!B.battleEmail(R, W, { ...O, res: "WON" }).html.includes(line) && !B.battleEmail(R, W, { ...O, res: "WON" }).text.includes(line));
   const wk = B.battleEmail(R, W, { ...O, res: "WON", weekly: true, week: { n: 5, w: 3, fought: 4, lots: 14, dealt: 31e6, took: 9e6, move: null }, world: { range: "Nov 18-24", battles: 5, hits: 40, usd: 2e8, tops: [], hard: [], leaders: [] } });
   assert.ok(wk.text.includes("Hey Sam,\n\nYOUR CITY, NOV 18-24\nYour city fought in 4 of 5 battles and won 3. It dealt $31M of damage and took $9M (all rebuilt on its own). 14 lots built.") && !wk.text.includes("This week:") && !wk.text.includes("Armed by"), wk.text);
@@ -216,7 +218,7 @@ test("live: default daily for members who never chose, the first-mail line one t
     let m = sent.filter(x => x.src === "battle-report");
     assert.equal(m.length, 1, JSON.stringify(r)); assert.equal(m[0].to, "ana@x.io");
     assert.ok(/^Last night: /.test(m[0].subject), m[0].subject);
-    assert.ok(m[0].text.startsWith("You get this after each nightly battle.") && m[0].html.includes(`/v1/world/battle/card/${day}/ana.png`), "first mail: the line and the picture");
+    assert.ok(m[0].text.includes("You get this after each nightly battle.") && m[0].html.includes(`/v1/world/battle/card/${day}/ana.png`), "first mail: the line and the picture");
     assert.equal(B2.store.opt(ids.ana.id).first, day);
     await B2.sendReports({ force: true }); m = sent.filter(x => x.src === "battle-report");
     assert.equal(m.length, 2); assert.ok(!m[1].text.includes("You get this after each nightly battle.") && !m[1].html.includes("You get this after each nightly battle."), "the line shows one time");

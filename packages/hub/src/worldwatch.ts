@@ -8,6 +8,8 @@
  * Why the time-lapse did not play by itself (cal-product-film-start-v1), at most one of these per page view: filmweak (under 4
  * cores or 4 GB), filmseen (it already played in this half of the day), filmnodata (no clock or no film to play), filmreduced
  * (reduced motion: still frames instead, so filmstart counts too), filmslow (it started, then stopped on slow frames).
+ * The daily paper (cal-product-daily-paper-v1): paperview (half of the block in view for 1 s), paperl1 to paperl3 (a tap on the link
+ * of a line), papermore (the phone strip opened), paperretry (Try again).
  * Stored: a number per Pacific day, version and event. No cookie, no visitor id, no address.
  */
 import http from "node:http";
@@ -16,7 +18,8 @@ import { BOT_UA, funnelDay } from "./funnel";
 /** 1 = before the new show (12-29), 2 = the Pacific clock and its time-lapse */
 export const WATCH_V = 2;
 const VERSIONS = [1, 2], EVS = ["view", "watch20", "watch60", "filmstart", "filmskip", "filmdone", "replaybuild", "replaynight",
-  "filmweak", "filmseen", "filmnodata", "filmreduced", "filmslow"] as const;
+  "filmweak", "filmseen", "filmnodata", "filmreduced", "filmslow",
+  "paperview", "paperl1", "paperl2", "paperl3", "papermore", "paperretry"] as const;
 /** one address and browser can add at most this many of one event a day, so a loop can't fill the counts (kept in memory only) */
 const CAP = 100;
 

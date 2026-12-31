@@ -30,6 +30,7 @@ const TEST_RE = /@(example\.|test\.)|\+caldtest/;
 
 export interface Edition { edition: string; sendFrom: number; expires: number; subject: string; html: string; text: string }
 export interface FeatureCtx {
+  /** this person got the daily paper today: not this run */ held?: (id: string) => boolean;
   q: (sql: string) => any; unseal: (s: string) => string; hub: string;
   /** the emailer's address hash (the suppression list's key) */
   hashOf: (email: string) => string;
@@ -123,6 +124,7 @@ export function featureMail(ctx: FeatureCtx) {
       const skip = (k: string) => { res.skipped[k] = (res.skipped[k] || 0) + 1; };
       for (const p of a.people) {
         if (now() >= ed.expires) { skip("expired"); continue; }
+        if (ed.expires - now() > 86_400_000 && ctx.held?.(p.id)) { skip("paper"); continue; }   // the daily paper went this morning: a later run
         // recorded first: a crash mid-send never leads to a second copy; a "no" or a failure frees the row for the next run
         if (!Number(q("INSERT OR IGNORE INTO feature_sends VALUES (?,?,?)").run(p.hash, ed.edition, new Date(now()).toISOString()).changes)) { skip("already_sent"); continue; }
         const un = unsubUrl(p.hash), body = fillSlots(ed, un);

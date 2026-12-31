@@ -2041,12 +2041,14 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
     return { boards, posts };
   }
   const learnUrl = opts.email?.learnUrl ?? (opts.email?.resendKey && !opts.email?.send ? process.env.LEARN_URL || undefined : undefined);
-  const mail = emailer({ q, seal, unseal, hub: opts.publicUrl || "https://caldera.social", pepper: PRIV_KEY, send: opts.email?.send, resendKey: opts.email?.resendKey, learnUrl, digest: digestFor, network: networkFor, news: opts.email?.schedule ? () => newsToday(q) : undefined, rank: { active: d => ext.digestActive(d), subject: d => ext.digestSubject(d) },
+  /** the daily paper and the other mails of a morning (battlehub.paperMail); bound when the battles are up */
+  let paperMail: (owner: string) => "sent" | "wait" | null = () => null;
+  const mail = emailer({ paper: owner => { try { return paperMail(owner); } catch { return null; } }, q, seal, unseal, hub: opts.publicUrl || "https://caldera.social", pepper: PRIV_KEY, send: opts.email?.send, resendKey: opts.email?.resendKey, learnUrl, digest: digestFor, network: networkFor, news: opts.email?.schedule ? () => newsToday(q) : undefined, rank: { active: d => ext.digestActive(d), subject: d => ext.digestSubject(d) },
     lastSeen: id => { try { return ((q("SELECT MAX(day) d FROM member_days WHERE owner=?").get(id) as any)?.d as string) || null; } catch { return undefined; } } });
   const CODES = signinCodes(q, e => mail.hashOf(e));   // "Email me a code" (sign-in standard, 2026-10-29)
   if (opts.email?.schedule) mail.schedule();
   // the weekly "What's new" feature email (Growth Engine writes it; featuremail.ts only sends it), on the same switch as the digest
-  const FEATURE = featureMail({ q, unseal, extra: () => NOTIF ? NOTIF.updatesOptIns().map(id => ({ id, to: mail.notifAddr(id) })).filter(x => x.to) : [], hub: opts.publicUrl || "https://caldera.social", hashOf: e => mail.hashOf(e), send: m => mail.sendRaw(m), page: (t, h) => mail.page(t, h) });
+  const FEATURE = featureMail({ q, unseal, held: id => !!paperMail(id), extra: () => NOTIF ? NOTIF.updatesOptIns().map(id => ({ id, to: mail.notifAddr(id) })).filter(x => x.to) : [], hub: opts.publicUrl || "https://caldera.social", hashOf: e => mail.hashOf(e), send: m => mail.sendRaw(m), page: (t, h) => mail.page(t, h) });
   if (opts.email?.schedule) FEATURE.schedule();
   // ---------------------------------------------------------------- the World's battles (battle.ts, battlehub.ts): opt-in, idle, overnight, on the growth tick
   // Kill switch CALDERA_BATTLE=0 (no Battle view, no nights). The battle-report email sends only with CALDERA_BATTLE_EMAIL=1.
@@ -2091,7 +2093,7 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
     promo: (): { title: string; line: string; handle: string; url: string; report: string } | null => { const r: { title: string; line: string; handle: string; href: string; report: string } | null | undefined = POINTS?.promoPick("mail"); return r ? { title: r.title, line: r.line, handle: r.handle, url: r.href, report: r.report } : null; },   // Caldera Points: one live card in the battle mail
     onNight: (n, sh, prior) => { const paid = POINTS?.points.awardNight(n, sh, prior) || []; if (paid.length) console.log(`[points] night ${n}: ${paid.length} awards`); },
     points: (): PointsStore | null => POINTS ? POINTS.points : null, founding: id => !!ORPH.fleetOf(id)?.founding });   // the daily battle summary on the feed (sysposts.ts, defined below; called from the tick, long after start)
-  if (GROWTH && BATTLE) { GROWTH.setDyn(() => BATTLE.worldDyn()); GROWTH.setFilm(() => BATTLE.filmNight()); }   // the world's day: last night's battles and damage (cal-product-world-dynamic-v1)
+  if (GROWTH && BATTLE) { GROWTH.setDyn(() => BATTLE.worldDyn()); GROWTH.setFilm(() => BATTLE.filmNight()); { GROWTH.setPaper(() => BATTLE.paperMorning(), () => BATTLE.launch()); paperMail = BATTLE.paperMail; } }   // the world's day: last night's battles and damage (cal-product-world-dynamic-v1)
 
   // ---------------------------------------------------------------- Caldera Points (points.ts, promote.ts; LOOP.md part d, phase 1)
   // Seasons are the battle's (battle.ts season(), from the stored launch night); with battles off, from the first battle night.
@@ -3076,7 +3078,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
   const PICK = pickHub({ q, now: () => (opts.now || Date.now)(), hub: opts.publicUrl || "https://caldera.social", on: () => process.env.CALDERA_PICK !== "0", ipOf, team: ownTeam, visitor: r => FUNNEL.pageVid(r),
     store: () => BATTLE?.store || null, handleOf: id => profile(id)?.handle || null, member: h => { const pr = byHandle(h); return pr?.handle && listed(pr) ? { id: pr.id, handle: pr.handle } : null; },
     logins: id => { const pr = profile(id); return pr ? loginsOf(pr) : []; }, out: l => OPT.out(l), dayEv: (h, n) => STREET.dayEv(h, n), put: (k, t) => WORLD_FILES.put(k, t) });
-  OPT.onForget(lc => LANDS.forget(lc)); GROWTH?.setLands((a, b) => LANDS.film(a, b)); (admin as any).landlog = LANDS;
+  OPT.onForget(lc => LANDS.forget(lc)); GROWTH?.setLands((a, b) => LANDS.film(a, b)); GROWTH?.setPushes((a, b) => LANDS.topPushes(a, b)); (admin as any).landlog = LANDS;
   if (!opts.githubFetch && process.env.CALDERA_NO_TIMERS !== "1") setInterval(() => { LANDS.tick().catch(e => console.error("[landlog]", e?.message)); }, 60_000).unref();
 
   // ---------------------------------------------------------------- the Frontier (frontier.ts): unclaimed GitHub lands on the world's edge
@@ -3327,7 +3329,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
         const wp = worldRender(embed, (me => me ? profile(me)?.handle || null : null)(memberOf(req)));
         // the replay link's share picture (LOOP.md a.6): /world?view=battle&replay=1 (&city=handle) shows last night's battle picture
         let og: { image: string; alt: string } | null = null;
-        if (BATTLE && url.searchParams.get("view") === "battle" && url.searchParams.get("replay") === "1") { try { og = BATTLE.og(url.searchParams.get("city")); } catch (e: any) { console.error("battle og", e?.message); } }
+        if (BATTLE && url.searchParams.get("view") === "battle" && url.searchParams.get("replay") === "1") { try { og = BATTLE.og(url.searchParams.get("city"), url.searchParams.get("night")); } catch (e: any) { console.error("battle og", e?.message); } }
         const ea = (t: string) => t.replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]!));
         // "From people you follow" (order caldera-follow-button, 12-04): a returning member sees what the people they follow added since their last session
         let wpo = wp; const wme = embed ? null : memberOf(req);
@@ -4578,7 +4580,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
       WHERE g.reconnect IS NOT NULL AND g.reconnect_mailed IS NULL AND g.claimed IS NULL AND p.handle IS NOT NULL LIMIT ?`).all(max) as any[];
     let n = 0;
     for (const r of rows) {
-      if (modOf(r.handle, r.profile_id)) continue;
+      if (modOf(r.handle, r.profile_id) || paperMail(r.profile_id)) continue;   // one morning mail: asked again next hour
       q("UPDATE gh_accounts SET reconnect_mailed=? WHERE gh_id=?").run(new Date().toISOString(), r.gh_id);   // before sending: never twice
       try { if (await mail.sendReconnect(r.profile_id, r.handle)) n++; } catch (e: any) { console.error("reconnect mail", r.handle, e?.message); }
     }

@@ -1,57 +1,83 @@
 // @ts-nocheck
 /**
- * "Today in the world" (cal-product-world-dynamic-v1; design caldera-studio/design/world-dynamic/spec.md part 1b, 1c):
- * the strip above the map (counts and kinds only, Pacific date, the battle chip), "Since your last visit" from a
- * client-side snapshot (localStorage, this hub page only; sandboxed city pages never run this), and the list
- * "Cities that changed today" under the map (the keyboard and screen-reader path to the same facts).
- *   - WORLD_SEEN_JS runs before the city renderer: it reads the snapshot and sets window.CALDERA_SEEN (the levels at the
- *     viewer's last visit before today) for the gold lot outlines, then stores today's snapshot.
- *   - worldDay() renders the strip and the list from window.CALDERA_GROWTH, and again on each "caldera:worldday" event
- *     (growthclient.ts refreshes the day state every 120 s on the Now view).
- * Phones (under 760 px): the strip is one line; a tap opens the counts.
+ * "Today in the world": the daily paper above the map (cal-product-daily-paper-v1; design caldera-studio/design/daily-paper), and the
+ * list "Cities that changed today" under it (cal-product-world-dynamic-v1; the keyboard and screen-reader path to the same facts).
+ *   - WORLD_SEEN_JS runs before the city renderer: it reads the snapshot of the last visit (localStorage) and sets
+ *     window.CALDERA_SEEN for the gold lot outlines, then stores today's snapshot.
+ *   - worldDay() draws the paper from window.CALDERA_GROWTH.paper (at most 3 lines, made on the server: paper.ts), and again on
+ *     each "caldera:worldday" event (growthclient.ts refreshes the day state every 120 s on the Now view).
+ *     No paper key = switched off (CALDERA_PAPER=0): the block hides. paper null = failed: "Try again".
+ * Phones (under 760 px): line 1 and a button for the other lines.
  */
 
 export const WORLD_DAY_CSS = `
-.w-today{margin:2px 0 8px;padding:8px 12px;border:1px solid rgba(255,255,255,.09);border-radius:10px;background:#0F1016;color:rgba(244,246,250,.78);font:400 13px/1.45 'IBM Plex Sans',sans-serif;min-width:0}
-.w-td-top{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;min-width:0}
-.w-td-tog{all:unset;display:flex;align-items:baseline;gap:10px;min-width:0;flex:1 1 auto;cursor:default}
-.w-td-tog h2{margin:0;font:600 13px/1.3 'IBM Plex Sans',sans-serif;color:#F4F6FA;white-space:nowrap}
-.w-td-date{color:rgba(244,246,250,.52);white-space:nowrap}
-.w-td-sum{display:none}
-.w-td-chev{display:none}
-.w-td-chip{margin-left:auto;font:500 12px/1.3 'IBM Plex Mono',ui-monospace,monospace;color:#FFB199;white-space:nowrap}
-.w-td-chip.live{color:#FF6A3D}
-.w-td-body p{margin:4px 0 0}
-.w-td-c b{color:#F4F6FA;font-weight:600}
-.w-td-since{display:flex;align-items:center;gap:10px;flex-wrap:wrap;color:rgba(244,246,250,.68)}
-.w-td-since[hidden],.w-today[hidden],.w-changed[hidden],.w-td-chip-m[hidden]{display:none!important}
-.w-td-since b{color:#FFC83D;font-weight:600}
-.w-td-next{font:600 12px/1 'IBM Plex Sans',sans-serif;min-height:28px;padding:0 10px;border-radius:999px;border:1px solid rgba(255,200,61,.45);background:transparent;color:#FFC83D;cursor:pointer}
-.w-td-next:focus-visible,.w-td-tog:focus-visible,.w-ch-go:focus-visible{outline:2px solid #B9A6FF;outline-offset:2px}
+.w-today{--pp-sheet:#f3ecdc;--pp-ink:#1b1a17;--pp-meta:#4a463d;--pp-rule:#b9b09a;--pp-hair:rgba(27,26,23,.16);--pp-link:#5A38D6;--pp-am:#17597a;--pp-pm:#8a4b00;--pp-btn:#1b1a17;--pp-btn-ink:#f3ecdc;--pp-focus:#5A38D6;--pp-skel:rgba(27,26,23,.10);--serif:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;--sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace}
+@media (prefers-color-scheme:dark){.w-today{--pp-sheet:#0F1016;--pp-ink:#f4efe6;--pp-meta:#c3c8d4;--pp-rule:rgba(244,239,230,.34);--pp-hair:rgba(255,255,255,.09);--pp-link:#C4B5FF;--pp-am:#8fd3ff;--pp-pm:#ffb057;--pp-btn:#f4efe6;--pp-btn-ink:#0F1016;--pp-focus:#B9A6FF;--pp-skel:rgba(244,239,230,.10)}}
+.w-today{background:var(--pp-sheet);color:var(--pp-ink);border:1px solid var(--pp-hair);border-radius:10px;padding:16px 20px 16px;max-width:720px;font:13px/1.45 var(--sans)}
+.w-today h2{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.pp-mast{display:flex;align-items:baseline;justify-content:space-between;gap:8px 16px;flex-wrap:wrap;padding-bottom:8px;border-bottom:2px solid var(--pp-ink)}
+.pp-ed{font:600 20px/1.2 var(--serif);margin:0;letter-spacing:-.005em}
+.pp-date{font:12px/1.4 var(--mono);color:var(--pp-meta);font-variant-numeric:tabular-nums;margin:0}
+.pp-sub{display:flex;justify-content:space-between;gap:4px 16px;flex-wrap:wrap;font:12px/1.4 var(--mono);color:var(--pp-meta);padding:8px 0;border-bottom:1px solid var(--pp-rule);font-variant-numeric:tabular-nums}
+.pp-sub .pp-chip{color:var(--pp-edc)}
+.pp-am{--pp-edc:var(--pp-am)} .pp-pm{--pp-edc:var(--pp-pm)}
+
+.pp-lines{list-style:none;margin:0;padding:0;counter-reset:l}
+.pp-line{display:grid;grid-template-columns:24px 1fr;column-gap:8px;padding:12px 0;border-bottom:1px solid var(--pp-hair);counter-increment:l}
+.pp-line::before{content:counter(l);font:500 12px/28px var(--mono);color:var(--pp-edc)}
+.pp-line:first-child::before{line-height:32px}
+.pp-t{margin:0;font:400 17px/1.4 var(--serif);text-wrap:pretty}
+.pp-line:first-child .pp-t{font-size:22px;line-height:1.28;text-wrap:balance}
+.pp-t b{font-weight:600;font-variant-numeric:tabular-nums}
+.pp-go{grid-column:2;justify-self:start;display:inline-flex;align-items:center;min-height:44px;margin:-4px 0 -12px;padding:0 8px 0 0;font:500 13px/1 var(--sans);color:var(--pp-link);text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px;cursor:pointer}
+.pp-go:hover{text-decoration-thickness:2px}
+.pp-go svg{width:14px;height:14px;margin-left:4px;flex:none}
+.w-today a:focus-visible,.w-today button:focus-visible,.w-today input:focus-visible{outline:2px solid var(--pp-focus);outline-offset:2px;border-radius:4px}
+
+.pp-quiet{margin:0;padding:20px 0 20px 32px;font:400 17px/1.4 var(--serif);border-bottom:1px solid var(--pp-hair)}
+.pp-foot{display:flex;justify-content:space-between;gap:4px 16px;flex-wrap:wrap;padding-top:12px;font:12px/1.4 var(--mono);color:var(--pp-meta)}
+.pp-more{display:none}
+
+/* first load */
+.pp-skel{padding:16px 0 4px 32px;border-bottom:1px solid var(--pp-hair)}
+.pp-skel i{display:block;height:14px;border-radius:3px;background:var(--pp-skel);margin:0 0 12px}
+.pp-skel i:nth-child(1){height:20px;width:92%} .pp-skel i:nth-child(2){height:20px;width:64%;margin-bottom:28px}
+.pp-skel i:nth-child(3){width:88%} .pp-skel i:nth-child(4){width:40%;margin-bottom:28px}
+.pp-skel i:nth-child(5){width:80%} .pp-skel i:nth-child(6){width:52%;margin-bottom:16px}
+@media (prefers-reduced-motion: no-preference){.pp-skel i{animation:ppk 1.4s ease-in-out infinite alternate}}
+@keyframes ppk{from{opacity:.55}to{opacity:1}}
+
+/* no data */
+.pp-fail{padding:20px 0 16px 32px;border-bottom:1px solid var(--pp-hair)}
+.pp-fail p{margin:0 0 12px;font:400 17px/1.4 var(--serif)}
+.pp-btn{appearance:none;border:0;border-radius:8px;min-height:44px;padding:0 16px;background:var(--pp-btn);color:var(--pp-btn-ink);font:500 14px/1 var(--sans);cursor:pointer}
+.pp-btn:hover{opacity:.88}
+.pp-btn.pp-ghost{background:transparent;color:var(--pp-ink);box-shadow:inset 0 0 0 1px var(--pp-rule)}
+.pp-btn[disabled]{opacity:.55;cursor:default}
+.w-today{margin:2px 0 8px}
+.w-today[hidden],.w-changed[hidden]{display:none!important}
+.w-ch-go:focus-visible{outline:2px solid #B9A6FF;outline-offset:2px}
 .w-changed{margin:10px 0 0;border:1px solid rgba(255,255,255,.09);border-radius:10px;color:rgba(244,246,250,.68);font:400 12.5px/1.45 'IBM Plex Sans',sans-serif}
 .w-changed summary{cursor:pointer;padding:9px 12px;font:600 12.5px/1.3 'IBM Plex Sans',sans-serif;color:#F4F6FA}
 .w-changed ul{list-style:none;margin:0;padding:0 12px 10px;display:grid;gap:4px;max-height:320px;overflow:auto}
 .w-ch-go{all:unset;cursor:pointer;color:#C4B5FF;font-weight:600;margin-right:6px}
 html.w-grow .w-today,html.w-battle .w-today{display:none}
 @media (max-width:759px){
- .w-today{padding:6px 10px;margin:0 0 6px}
- .w-td-tog{cursor:pointer;min-height:32px;align-items:center;overflow:hidden}
- .w-td-date{display:none}
- .w-td-sum{display:block;flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:rgba(244,246,250,.68)}
- .w-td-chev{display:block;flex:none;color:rgba(244,246,250,.52);transition:transform .15s}
- .w-td-tog[aria-expanded="true"] .w-td-chev{transform:rotate(180deg)}
- .w-td-chip{display:none}
- .w-today:not(.open) .w-td-body{display:none}
- .w-today.open .w-td-chip-m{display:block}
- .w-td-c{columns:2;column-gap:12px}.w-td-c span{display:block;break-inside:avoid}.w-td-c i{display:none}
+@media (max-width:759px){
+  .w-today{padding:12px 16px 12px;border-radius:10px}
+  .pp-ed{font-size:18px}
+  .pp-line:first-child .pp-t{font-size:20px}
+  .w-today[data-shut] .pp-line:nth-child(n+2),.w-today[data-shut] .pp-foot{display:none}
+  .w-today[data-shut] .pp-line:first-child{border-bottom:0;padding-bottom:4px}
+  .w-today[data-shut] .pp-more{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:44px;margin:4px 0 -8px;padding:0;border:0;border-top:1px solid var(--pp-hair);background:none;color:var(--pp-meta);font:12px/1 var(--mono);cursor:pointer}
+  .pp-more svg{width:16px;height:16px}
+ .w-today{margin:0 0 6px}
 }
-.w-td-chip-m{display:none;margin:4px 0 0;font:500 12px/1.3 'IBM Plex Mono',ui-monospace,monospace;color:#FFB199}
-@media (prefers-reduced-motion:reduce){.w-td-chev{transition:none}}
 `;
 
+/** First load: the client part fills it at once from the state in the page, so this shows only while the scripts load. */
 export function worldDayMarkup(): string {
-  return `<section class="w-today" id="w-today" aria-labelledby="w-td-h" hidden><div class="w-td-top"><button type="button" class="w-td-tog" aria-expanded="false" aria-controls="w-td-body"><h2 id="w-td-h">Today in the world</h2><span class="w-td-date"></span><span class="w-td-sum"></span><span class="w-td-chev" aria-hidden="true">&#9662;</span></button><span class="w-td-chip" aria-live="polite"></span></div>
-<div class="w-td-body" id="w-td-body"><p class="w-td-c"></p><p class="w-td-chip-m"></p><p class="w-td-since" hidden><span class="w-td-st"></span><button type="button" class="w-td-next">Show next change</button></p></div></section>`;
+  return `<section class="w-today" id="w-today" aria-labelledby="w-td-h" aria-busy="true"><h2 id="w-td-h">Today in the world</h2><div class="pp-skel" role="status"><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Loading the paper</span><i></i><i></i><i></i><i></i><i></i><i></i></div></section>`;
 }
 
 export function worldChangedMarkup(): string {
@@ -75,12 +101,11 @@ export function worldSeen() {
 
 export function worldDay() {
   'use strict';
-  var box = document.getElementById('w-today'), list = document.getElementById('w-changed'); if (!box || !window.CALDERA_GROWTH) return;
-  var FL = [0, 0, 0, 1, 3, 5, 8, 11], LV = [0, 0, 0, 1, 2, 3, 4, 5], BT = !!window.CALDERA_BATTLE_ON, nextIx = 0, per = [];
+  var box = document.getElementById('w-today'), list = document.getElementById('w-changed'); if (!box) return;
+  var BT = !!window.CALDERA_BATTLE_ON, shut = true, last = '', body = null, busy = false;
   var q = function (s) { return box.querySelector(s); };
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function pl(n, a, b) { return n === 1 ? a : b; }
-  function num(n) { return Number(n || 0).toLocaleString('en-US'); }
   var PT = null;
   function pt(ms) {
     try { if (!PT) PT = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hourCycle: 'h23', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: 'numeric' });
@@ -94,47 +119,44 @@ export function worldDay() {
     if (hrs < 8) return { t: 'Rebuilding, whole by 08:00 PT' };
     var m = Math.round((20 - hrs) * 60); return { t: 'Battle at 8 PM PT, in ' + Math.floor(m / 60) + ' h ' + (m % 60) + ' min' };
   }
-  function since(G) {
-    var S = window.CALDERA_SEEN; if (!S || !S.l) return null;
-    var out = { b: 0, f: 0, c: 0 }; per = [];
-    for (var h in G.members) {
-      var m = G.members[h], a = S.l[h], cur = String(m.l || ''), n = 0;
-      if (a == null) { out.c++; per.push(h); continue; }
-      for (var i = 0; i < cur.length; i++) { var p = +(a[i] || 0), x = +cur[i]; if (x > p) { if (!LV[p] && LV[x]) out.b++; out.f += FL[x] - FL[p]; n++; } }
-      if (n) per.push(h);
-    }
-    out.n = G.night && G.night.at > (S.at || 0) ? (G.totals && G.totals.b || 0) : 0;
-    var y = pt(hubNow() - 864e5), s = pt(S.at || 0);
-    out.label = s.mon === y.mon && s.day === y.day ? 'Since yesterday' : 'Since ' + s.wd + ', ' + s.mon + ' ' + s.day;
-    return out;
+  var ARROW = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg>', CHEV = ARROW.replace('M3 8h10M9 4l4 4-4 4', 'M4 6l4 4 4-4');
+  function wev(e, many) { if (window.CALDERA_WEV) window.CALDERA_WEV(e, many); }
+  /** the paper: lines from the server (paper.ts); odd parts of a line are bold; every part is escaped here */
+  function paperHtml(P, ch, bad) {
+    var am = P.ed === 'am', ls = (P.lines || []).slice(0, 3), more = ls.length - 1;
+    var h = '<div class="pp-mast"><p class="pp-ed">' + (am ? 'Morning' : 'Evening') + ' paper</p><p class="pp-date">' + esc(P.date) + (P.night > 0 ? ' · night ' + (+P.night) : '') + '</p></div>'
+      + '<div class="pp-sub"><span>' + (am ? 'Last night\'s battle' : 'Built today, 08:00 to 20:00 PT') + '</span>' + (ch ? '<span class="pp-chip"></span>' : '') + '</div>';
+    if (bad) h += bad; else
+    if (!ls.length) h += '<p class="pp-quiet">' + (am ? 'A quiet night. No city fired.' : 'A quiet day so far. Nothing built yet.') + '</p>';
+    else h += '<ol class="pp-lines">' + ls.map(function (l, i) {
+      return '<li class="pp-line"><p class="pp-t">' + (l.t || []).map(function (t, k) { return k % 2 ? '<b>' + esc(t) + '</b>' : esc(t); }).join('') + '</p>'
+        + (l.href && /^\/(?!\/)/.test(l.href) ? '<a class="pp-go" href="' + esc(l.href) + '" data-ev="paperl' + (i + 1) + '">' + esc(l.go) + ' ' + ARROW + '</a>' : '') + '</li>'; }).join('') + '</ol>'
+      + (more > 0 ? '<button class="pp-more" type="button" aria-expanded="false" data-ev="papermore"><span>' + more + pl(more, ' more line', ' more lines') + '</span>' + CHEV + '</button>' : '');
+    return h + '<div class="pp-foot"><span>Real events only</span><span>' + (am ? 'Next paper 20:00 PT: what was built today' : 'Next paper 08:00 PT: the battle result') + '</span></div>';
   }
   function render(G) {
-    if (!G || !G.members) return;
-    var t = G.totals || {}, now = hubNow(), p = pt(now), late = p.h >= 20 || p.h < 8;
-    var parts = [];
-    if (t.c) parts.push([t.c, pl(t.c, 'commit', 'commits')]);
-    if (t.z) parts.push([t.z, pl(t.z, 'lot broke ground', 'lots broke ground')]);
-    if (t.up) parts.push([t.up, pl(t.up, 'building grew', 'buildings grew')]);
-    if (t.b) parts.push([t.b, pl(t.b, 'battle', 'battles') + (late ? ' tonight' : ' last night')]);
-    if (t.am) parts.push([t.am, pl(t.am, 'agent move', 'agent moves')]);
-    if (t.rel) parts.push([t.rel, pl(t.rel, 'release', 'releases')]);
-    q('.w-td-date').textContent = p.wd + ', ' + p.mon + ' ' + p.day + ', Pacific time';
-    q('.w-td-c').innerHTML = parts.length ? parts.map(function (x) { return '<span><b>' + num(x[0]) + '</b> ' + esc(x[1]) + '</span>'; }).join('<i> &middot; </i>') : 'A quiet day so far. Nothing built yet.';
-    q('.w-td-sum').textContent = parts.length ? parts.slice(0, 3).map(function (x) { return num(x[0]) + ' ' + x[1]; }).join(' · ') : 'A quiet day so far.';
-    var ch = BT ? chip(p) : null, c1 = q('.w-td-chip'), c2 = q('.w-td-chip-m');
-    c1.textContent = ch ? ch.t : ''; c1.classList.toggle('live', !!(ch && ch.live)); c2.textContent = ch ? ch.t : ''; c2.hidden = !ch;
-    var sn = since(G), sl = q('.w-td-since');
-    if (sn && (sn.b || sn.f || sn.c || sn.n)) {
-      var bits = [];
-      if (sn.b) bits.push('+' + sn.b + ' ' + pl(sn.b, 'building', 'buildings'));
-      if (sn.f) bits.push('+' + sn.f + ' ' + pl(sn.f, 'floor', 'floors'));
-      if (sn.c) bits.push(sn.c + ' ' + pl(sn.c, 'new city', 'new cities'));
-      if (sn.n) bits.push(sn.n + ' ' + pl(sn.n, 'battle', 'battles'));
-      q('.w-td-st').innerHTML = esc(sn.label) + ' <b>' + esc(bits.join(' · ')) + '</b>';
-      q('.w-td-next').hidden = !per.length; sl.hidden = false;
-    } else sl.hidden = true;
-    box.hidden = false; if (window.innerWidth >= 760) q('.w-td-tog').setAttribute('aria-expanded', 'true');
+    var p = pt(hubNow()), late = p.h >= 20 || p.h < 8, ch = BT ? chip(p) : null; if (!G || !G.members) { if (last !== 'x') fail(late, ch); return; }
+    var P = G.paper;
     if (list) renderList(G, late);
+    if (P === undefined) { box.hidden = true; return; }   // switched off on the hub
+    box.hidden = false; if (!P) { if (last !== 'x') fail(late, ch); return; }
+    var h = paperHtml(P, ch);
+    if (h !== last) { last = h; put(h); edition(P.ed === 'am'); }
+    if (shut && (P.lines || []).length > 1) box.setAttribute('data-shut', ''); else box.removeAttribute('data-shut');
+    var c = q('.pp-chip'); if (c && ch) c.textContent = ch.t;
+  }
+  function put(h) { if (!body) { body = document.createElement('div'); while (box.children.length > 1) box.removeChild(box.lastElementChild); box.appendChild(body); } body.innerHTML = h; box.removeAttribute('aria-busy'); }
+  function edition(am) { box.classList.toggle('pp-am', am); box.classList.toggle('pp-pm', !am); }
+  /** no data: the head from the clock (the evening paper keeps the date of its build day until 08:00 PT), then "Try again" */
+  function fail(late, ch) {
+    var d = pt(hubNow() - 288e5); last = 'x'; box.removeAttribute('data-shut'); edition(!late);
+    put(paperHtml({ ed: late ? 'pm' : 'am', date: (d.wd ? d.wd + ', ' + d.mon + ' ' : '') + d.day }, ch, '<div class="pp-fail"><p>The paper did not load.</p><button class="pp-btn pp-ghost" type="button" data-ev="paperretry">Try again</button></div>'));
+    var c = q('.pp-chip'); if (c && ch) c.textContent = ch.t;
+  }
+  function retry(b) {
+    if (busy) return; busy = true; b.disabled = true;
+    fetch('/v1/world/state?window=day', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }).then(function (d) {
+      busy = false; b.disabled = false; if (d && d.members) { G = d; render(G); } });
   }
   function renderList(G, late) {
     var rows = [], bt = {};
@@ -155,8 +177,13 @@ export function worldDay() {
     list.hidden = !rows.length;
   }
   function fly(h) { var a = window.CALDERA_GROWTH_API; if (a && a.fly && a.fly(h)) { var st = document.getElementById('stage'); if (st && st.scrollIntoView) st.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); } }
-  q('.w-td-tog').addEventListener('click', function () { if (window.innerWidth >= 760) return; var o = !box.classList.contains('open'); box.classList.toggle('open', o); this.setAttribute('aria-expanded', String(o)); });
-  q('.w-td-next').addEventListener('click', function () { if (!per.length) return; fly(per[nextIx % per.length]); nextIx++; });
+  box.addEventListener('click', function (ev) {
+    var b = ev.target.closest && ev.target.closest('[data-ev]'); if (!b) return; var e = b.getAttribute('data-ev'); wev(e, true);
+    if (e === 'papermore') { shut = false; box.removeAttribute('data-shut'); var a = box.querySelectorAll('.pp-go')[1]; if (a) a.focus({ preventScroll: true }); }
+    else if (e === 'paperretry') retry(b);
+  });
+  if (window.IntersectionObserver) { var seenT = 0, io = new IntersectionObserver(function (es) {
+    clearTimeout(seenT); if (es[es.length - 1].intersectionRatio >= .5) seenT = setTimeout(function () { if (last && last !== 'x') { wev('paperview'); io.disconnect(); } }, 1000); }, { threshold: [0, .5] }); io.observe(box); }
   if (list) list.addEventListener('click', function (ev) { var b = ev.target.closest && ev.target.closest('[data-h]'); if (b) fly(b.getAttribute('data-h')); });
   var G = window.CALDERA_GROWTH; render(G);
   document.addEventListener('caldera:worldday', function (ev) { if (ev.detail && ev.detail.members) { G = ev.detail; render(G); } });

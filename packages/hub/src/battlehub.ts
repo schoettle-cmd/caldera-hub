@@ -10,6 +10,7 @@
  * Kill switches (in the hub's environment, then restart it): CALDERA_BATTLE=0 turns battles off (no view, no nights);
  * the report email only sends with CALDERA_BATTLE_EMAIL=1 (off until Mike approves sending).
  */
+import { eveningLines, morningLines, paperDate, type BuildDay } from "./paper";
 import { scoutRival, withCrews, type CrewPlan } from "./crew";
 import { cardDue } from "./agentcard.js";
 import crypto from "node:crypto";
@@ -48,7 +49,7 @@ export interface BattleHubCtx {
   challengeOn?: (id: string) => boolean;
   /** challenge links (challenge.ts forNight): duel aims for challenged people who claimed their city; mark = store claims, count joins */
   challenges?: (night: number, fighting: Set<string>, mark: boolean) => { duels: [string, string][] };
-  growth: { sim: () => { sims: Map<string, SimOut>; events: GEvent[]; ai: Map<string, Map<string, number>> }; onTick: (fn: () => void | Promise<void>) => void;
+  growth: { /** the daily paper: what was built in a span (growthhub.ts) */ buildRaw?: (from: number, end: number) => BuildDay; sim: () => { sims: Map<string, SimOut>; events: GEvent[]; ai: Map<string, Map<string, number>> }; onTick: (fn: () => void | Promise<void>) => void;
     /** the farm recount reads the event log and AI map directly */ store?: { events: (since?: number) => GEvent[]; ai: () => Map<string, Map<string, number>> } };
   members: () => GrowthMember[];
   memberOf: (req: http.IncomingMessage) => string | null; sameOrigin: (req: http.IncomingMessage) => boolean; readBody: (req: http.IncomingMessage) => Promise<any>;
@@ -125,6 +126,7 @@ export function battleHub(c: BattleHubCtx) {
   const G = giftMail({ q: c.q, hub: c.hub, now: () => now(), postal: c.postal, A, battleAt, ran: n => S.hasNight(n),
     summary: n => { const id = c.sysPosted?.("battle:" + dayKey(n)); if (!id) return null; const s = summaryNames(S.shots(n));
       return { postId: id, top: s.top, hit: s.hit.map(([k, h]) => [k, { f: h.f, towers: h.towers.size }] as [string, { f: number; towers: number }]) }; },
+    held: id => !!paperMail(id) && now() < wholeAt(lastNight(now())) + 7 * 3600_000,   // one morning mail: gift email 2 waits until 15:00 PT when the paper went
     emailOf: id => c.emailOf(id), prefs: id => { const p = PR.ensure(id); return { tz: p.tz, mail: !!p.mail, token: p.token }; },
     mailOn: () => !!c.armoryEmailOn?.(), handle: id => ctxFor().handle(id), nameOf: id => { const m = ctxFor().byId.get(id); return String(m?.name || m?.handle || ""); },
     send: m => c.send(m), unsubAll: id => c.unsubAll?.(id) || null, fmtUsd, png: c.png });
@@ -406,8 +408,8 @@ export function battleHub(c: BattleHubCtx) {
   }
   const cardUrl = (n: number, handle?: string | null) => `${c.hub.replace(/\/$/, "")}/v1/world/battle/card/${dayKey(n)}${handle ? "/" + handle : ""}.png`;
   /** og:image and og:image:alt of /world?view=battle&replay=1 (&city=handle: that member's picture), the newest resolved night */
-  function og(city?: string | null): { image: string; alt: string } | null {
-    const n = newest(); if (n === null) return null;
+  function og(city?: string | null, night?: string | null): { image: string; alt: string } | null {
+    const old = keptNight(night || ""), n = old ?? newest(); if (n === null) return null;   // ?night= of a mail's link: that night while it is kept
     const x = ctxFor(), sum = summaryOf(n, x); if (!sum) return null;
     const h = String(city || "").replace(/^@/, "").toLowerCase(), m = h ? x.ms.find(mm => mm.handle.toLowerCase() === h) : null, me = m ? cardMe(n, x, m.id) : null;
     return { image: cardUrl(n, me ? m!.handle : null), alt: battleCardAlt(cardNight(n, x, sum), me) };
@@ -495,6 +497,21 @@ export function battleHub(c: BattleHubCtx) {
     const v = { at: new Date(at).toISOString(), night: dayKey(n), t0: battleAt(n), next: battleAt(n + 1), lock: lockAt(n + 1), fallen: whole ? fall(night) : null, orders: ordersOf(n), live: live ? 1 : 0, all: whole ? 1 : 0, clock: clockOut(n), prev: { night: dayKey(n - 1), t0: battleAt(n - 1), shots: prevShots, fallen: fall(S.shots(n - 1)), orders: ordersOf(n - 1) },
       season: { n: se.n, week: se.week, left: Math.max(0, left), final: final ? 1 : 0, podium: board.slice(0, 3) }, members, shots, board, rules, usd: sum ? sum.usd : 0, held: sum ? sum.held : 0, fires: night.filter(s => s.x?.sp).length, raiders: (live ? [...new Set(flown.filter(s => s.a === RAIDERS).map(s => s.a))] : S.night(n)?.raiders || []).map((id: string) => x.handle(id)), cities: sum ? sum.cities : Object.keys(members).length, people: peopleOf(x) };
     cache = { at, v }; return v;
+  }
+
+  /** one older kept night for the replay link of a mail (?night=): null when it is not public yet or no longer kept */
+  /** the public night of a "YYYY-MM-DD" key while it is kept; never a night that still runs (pubNight) */
+  function keptNight(key: string): number | null {
+    const t = /^\d{4}-\d\d-\d\d$/.test(key) ? Date.parse(key + "T12:00:00Z") : NaN; if (isNaN(t)) return null;
+    const n = Math.floor(t / 86400_000); return dayKey(n) !== key || n > pubNight(now()) || !S.hasNight(n) ? null : n;
+  }
+  function nightState(key: string) {
+    const n = keptNight(key); if (n === null) return null;
+    const x = ctxFor(), sh = S.shots(n); if (!sh.length) return null;
+    const hid = A.hiddenIds(sh.map(s => s.x?.bid).filter((v): v is number => v != null)), L = launchTimes(n, sh), f = fallenOf(sh), orders: Record<string, string> = {};
+    for (const g of S.night(n)?.fighters || []) if (g.o || g.pl != null) orders[x.handle(g.id)] = (g.o || "bal") + (g.pl != null ? "*" : "");
+    const xOut = (s: any) => s.x && s.x.bid != null && hid.has(s.x.bid) ? { ...s.x, word: (bombOf(s.x.bk)?.name || "").toUpperCase(), hid: 1 } : s.x || null;
+    return { night: key, t0: battleAt(n), shots: sh.map(s => [x.handle(s.a), x.handle(s.d), s.w, s.f, launchOf(n, sh, L, s), s.lot, s.blocked, s.aim, xOut(s)]), fallen: f ? x.handle(f) : null, orders };
   }
 
   /** The world map's day (cal-product-world-dynamic-v1, growthhub.withDyn): the latest night's pairs of cities that fought (hits
@@ -763,6 +780,30 @@ var body={};body[b.dataset.k==='armory-open'?'armoryOpen':'armoryRemind']=on;fet
   const summaryAt = (n: number) => n < SWITCH_NIGHT ? battleAt(n) + 18.5 * 3600_000 : openAt(n) + 30 * 60_000;
   /** night n's battle ran on a Sunday, Pacific (WEEKLY.md 6.4): the day of the battle, not of the clock of the send */
   const sundayOf = sundayNight;
+  // ---------------------------------------------------------------- the daily paper (paper.ts, cal-product-daily-paper-v1)
+  /** CALDERA_PAPER=0: no lines on /world, no world lines in the mail, no first report after a quiet night, no mail held back */
+  const paperOn = () => process.env.CALDERA_PAPER !== "0";
+  const paperLines = (x: Ctx, n: number) => morningLines({ shotsOf: k => S.hasNight(n - k) ? S.shots(n - k) : [], who: id => x.byId.get(id)?.handle || null });
+  /** the morning's lines: the newest PUBLIC night only (S gives no other night) */
+  const paperMorning = () => { const n = pubNight(now()); return { n, lines: S.hasNight(n) ? paperLines(ctxFor(), n) : [] }; };
+  function paperData(x: Ctx, m: GrowthMember, n: number, first: boolean): MailOpts["paper"] {
+    if (!paperOn()) return null;
+    let day: BuildDay | null = null; try { day = c.growth.buildRaw?.(wholeAt(n - 1), battleAt(n)) || null; } catch (e: any) { console.error("[battle] paper build", e?.message); }
+    const at = new Map<string, number>(); for (const s of S.shots(n)) if (s.a === m.id && s.d !== RAIDERS) { const h = x.byId.get(s.d)?.handle; if (h) at.set(h, (at.get(h) || 0) + 1); }
+    return { night: n - launch() + 1, date: paperDate(wholeAt(n)), battle: paperLines(x, n), build: day ? eveningLines(day, true) : [], at: [...at].sort((a, b) => b[1] - a[1]).map(y => y[0]),
+      lots: day?.rows.find(r => r.h === m.handle)?.lots ?? 0, nightOne: !(first && S.hasNight(n - 1) && (S.night(n - 1)?.fighters || []).some((f: any) => f.id === m.id)) };
+  }
+  /** The one morning mail (server.ts asks before another mail of the morning goes): "sent" = this member got the paper of the
+   *  newest public night; "wait" = the paper may still go to them this morning; null = no paper for them today. */
+  const PAPER_BY = 50 * 60_000;   // 08:10 + the ticks after it: by 08:50 PT the pass is over
+  function paperMail(id: string): "sent" | "wait" | null {
+    if (!paperOn() || !c.emailOn()) return null;
+    const at = now(), n = lastNight(at), whole = wholeAt(n); if (at >= battleAt(n + 1) || n < CLOCK_NIGHT) return null;
+    const o = S.ensure(id); if (o.sent === dayKey(n) && at >= whole) return "sent";
+    if (freqOf(o) === "off" || !c.emailOf(id) || !warSet(Infinity, ctxFor()).has(id)) return null;
+    if (freqOf(o) === "weekly" && !sundayOf(n)) return null;
+    return at >= whole - 2 * 3600_000 && at < whole + PAPER_BY ? "wait" : null;
+  }
   function compose(x: Ctx, m: GrowthMember, night: number, weekly: boolean, o: { first?: boolean; why?: "quiet" | "chose" } = {}) {
     const r = { ...reportOf(x, m, night), ...lastBombs(x, m.id, night) }, opt = S.ensure(m.id), shots = S.shots(night), on = warSet(Infinity, x);
     const built = x.ms.map(o => [x.handle(o.id), x.sims.get(o.id)?.stats.find(s => s.d === night - 1)?.top || 0] as [string, number]).filter(y => y[1] > 0).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
@@ -784,12 +825,12 @@ var body={};body[b.dataset.k==='armory-open'?'armoryOpen':'armoryRemind']=on;fet
       return { r, mail, quiet: mine.res === "QUIET", res: mine.res, week, night: !!sum, weekly: true };
     }
     const mail = battleEmail(r, w, { ...base, card: cn ? cardUrl(night, cm ? m.handle : null) : null, alt: cn ? battleCardAlt(cn, cm) : undefined,
-      rank: rk.rank, move: rk.move, res: mine.res, winner: sum?.winner ? x.handle(sum.winner) : null, mine: !!sum && sum.winner === m.id, date: dateLong(dayKey(night)) });
+      paper: paperData(x, m, night, !!o.first), rank: rk.rank, move: rk.move, res: mine.res, winner: sum?.winner ? x.handle(sum.winner) : null, mine: !!sum && sum.winner === m.id, date: dateLong(dayKey(night)) });
     return { r, mail, quiet: mine.res === "QUIET", res: mine.res, week, night: !!sum, weekly: false };
   }
   /** One pass, once a night (WEEKLY.md 6.4): every city in the battles with a confirmed email gets one mail for the night.
    *  Daily: the daily mail when the city fought; a QUIET Sunday (also a Sunday with no shots in the world) gives the weekly
-   *  mail instead (why "quiet"); a quiet weekday gives nothing. Weekly: the weekly mail on Sunday (why "chose"), also on a quiet
+   *  mail instead (why "quiet"); a quiet weekday gives nothing, but a member who never got a report gets one, once (opt.first). Weekly: the weekly mail on Sunday (why "chose"), also on a quiet
    *  week. Off or no confirmed email: nothing. The weekly mail goes only when the week had a battle. Sunday = the battle of the
    *  night ran on a Sunday, Pacific. dry: compose only. force: skip the one-mail-a-night guard, the day test and the quiet test
    *  (operator). The shared mail guard and caps apply (c.send). */
@@ -807,7 +848,7 @@ var body={};body[b.dataset.k==='armory-open'?'armoryOpen':'armoryRemind']=on;fet
       // which mail: daily (the city fought), weekly (a weekly member on Sunday, or a daily member after a quiet Sunday), or none
       const why: "quiet" | "chose" | null = freq === "weekly" ? (sunday || o.force ? "chose" : null) : quietNight && sunday ? "quiet" : null;
       if (freq === "weekly" && !why) continue;
-      if (freq === "daily" && quietNight && !why && !o.force) { out.push({ h: m.handle, skip: "nothing to report" }); continue; }
+      if (freq === "daily" && quietNight && !why && !o.force && !(paperOn() && !opt.first)) { out.push({ h: m.handle, skip: "nothing to report" }); continue; }
       const to = c.emailOf(m.id); if (!to) { out.push({ h: m.handle, skip: "no confirmed email" }); continue; }
       // stop rule (GE 11-25): 4 weekly-quiet mails in a row with no open and no click stop that mail; the setting stays, and
       // the first night the city fights (a daily mail) ends the run, so the weekly-quiet mail comes back after it
@@ -984,6 +1025,9 @@ var body={};body[b.dataset.k==='armory-open'?'armoryOpen':'armoryRemind']=on;fet
     if (req.method === "GET" && p === "/v1/world/clock") {   // the hub's time and the city's clock: the page never trusts the device
       const at = now(); res.setHeader("cache-control", "no-store"); c.json(res, 200, { now: at, edge: nextEdge(at), ...clockOut(lastNight(at)) }); return true;
     }
+    if (req.method === "GET" && p === "/v1/world/battle" && url.searchParams.has("night")) {   // the night of a mail's replay link
+      const v = nightState(url.searchParams.get("night") || ""); res.setHeader("cache-control", v ? "public, max-age=300" : "no-store");
+      if (v) c.json(res, 200, v); else c.json(res, 404, { error: "This night is not kept" }); return true; }
     if (req.method === "GET" && p === "/v1/world/battle") { const v = state(), at = now(), s = Math.max(0, Math.min(60, Math.floor((nextEdge(at) - at) / 1000)));
       res.setHeader("cache-control", s ? `public, max-age=${s}` : "no-store"); c.json(res, 200, { ...v, now: at }); return true; }
     if (p === "/u/battle" && (req.method === "GET" || req.method === "POST")) {
@@ -1169,7 +1213,7 @@ var body={};body[b.dataset.k==='armory-open'?'armoryOpen':'armoryRemind']=on;fet
   const seasonStart = () => { const f = season(lastNight(now()) + 1, launch()).from; return f === SWITCH_NIGHT ? (SWITCH_NIGHT - 1) * DAY : f > SWITCH_NIGHT ? lockAt(f - 1) : battleAt(f - 1); };   // work of night f starts at the lock of night f-1 (bdOf)
   /** public agent battle pages for the sitemap: every agent with a night on record, its newest night (page /a/<handle>/<day>) */
   const agentPages = () => ctxFor().ms.map(m => { const n = AGB.nights(m.id).find(x => S.hasNight(x)); return n == null ? null : { id: m.id, handle: m.handle, day: dayKey(n), team: D.isTeam(m.id) }; }).filter(Boolean) as { id: string; handle: string; day: string; team: boolean }[];
-  return { agentPages, crewOf, seasonStart, standing, orderCheck, route, tick, release, resolve, restrikeNight, fairRecount, state, worldDyn, filmNight, home, me, postSummary, sendReports, mailTest, summaryOf, newest, cardFor, og, store: S, raw: S0, armory: A, prefs: PR, armoryAlerts, gift: G, settingsHtml, landGone, landBombsBack, leave, track: BT, agentBattles: { store: AGB, recent: agentRecent, on: (id: string) => agentBattlesOn(AGB, id), counts: () => AGB.counts(turnNight().night),
+  return { paperMorning, paperMail, launch, nightState, agentPages, crewOf, seasonStart, standing, orderCheck, route, tick, release, resolve, restrikeNight, fairRecount, state, worldDyn, filmNight, home, me, postSummary, sendReports, mailTest, summaryOf, newest, cardFor, og, store: S, raw: S0, armory: A, prefs: PR, armoryAlerts, gift: G, settingsHtml, landGone, landBombsBack, leave, track: BT, agentBattles: { store: AGB, recent: agentRecent, on: (id: string) => agentBattlesOn(AGB, id), counts: () => AGB.counts(turnNight().night),
     /** the switch on /settings/agents (cal-product-agent-switch-place-v1): null when agent battles are not open for this member */
     view: (id: string) => c.agent && agentBattlesOn(AGB, id) ? { on: AGB.assigned(id), names: c.agent.names(id), howto: agentHowTo(c.hub), ...doorView(id) } : null },
     /** admin battle-ai-stats <practice id | YYYY-MM-DD>: the moves with their source event kind; counts only, members as #1, #2 */
