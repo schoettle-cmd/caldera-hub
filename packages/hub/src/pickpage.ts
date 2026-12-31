@@ -215,7 +215,7 @@ let last=0;function frame(ms){const now=RM?3.55:ms/1000,raw=(ms-last)/1000,dt=Ma
  hud();const g=R.GY;R.GY=Math.round(g);drawScene(R,T,mode,mode==='film'&&RM?T:now);R.GY=g;requestAnimationFrame(frame)}
 // for the design pictures: hold the film at a time
 window.pickSeek=t=>{T=t;playing=false};
-setState(DATA.alt?'alt':'first');ev('pick_view');requestAnimationFrame(frame);
+setState(DATA.alt?'alt':'first');ev('pick_view:'+(new URLSearchParams(location.search).get('ref')||'').slice(0,20));requestAnimationFrame(frame);
 }
 let js: string | null = null;
 export const pickScript = () => js ||= `(${pickApp.toString()})(window.PICK,${pickScene.toString()});`;

@@ -112,6 +112,7 @@ import { campaigns } from "./campaign";
 import { landLog, LANDLOG } from "./landlog";
 import { streetHub } from "./street";
 import { pickHub } from "./pick";
+import { pickDoor } from "./pickdoor";
 import { landSeeder, type LandSeeder } from "./landseed";
 export { profileMeta } from "./seometa";
 
@@ -2907,7 +2908,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
                 FUNNEL.track(req, "card_shown", "home");
               }
             } } catch (e: any) { console.error("orpheus card", e?.message); } }
-          if ((pn === "/" || pn === "/index.html") && out.includes("<!--hb2-copy-->")) { FUNNEL.track(req, "cal_home_battle_v1_view", "v=2"); } if ((pn === "/" || pn === "/index.html") && out.includes("<!--home-battle-->")) out = homeBattle(out, BATTLE ? BATTLE.home() : null, memberOf(req), { challenge: chForm, promo: () => POINTS && !chLeft ? POINTS.promoCard("home", pointsViewer(req)) || null : null });
+          if ((pn === "/" || pn === "/index.html") && out.includes("<!--hb2-copy-->")) { FUNNEL.track(req, "cal_home_battle_v1_view", "v=2"); } if ((pn === "/" || pn === "/index.html") && out.includes("<!--home-battle-->")) out = homeBattle(out, BATTLE ? BATTLE.home() : null, memberOf(req), { challenge: chForm, pick: PICK.has(), promo: () => POINTS && !chLeft ? POINTS.promoCard("home", pointsViewer(req)) || null : null });
         } catch (e: any) { console.error("home battle", e?.message); out = homeStrip(out); }
         try { const gk = gateKindFor(req); if (gk && res.statusCode < 300 && !(held && held[0] >= 300)) out = out.replace(/<\/body>(?![\s\S]*<\/body>)/i, () => gateScript({ hub: PUB(), kind: gk }) + "</body>"); } catch { /* never break a page */ }
         chunk = out;
@@ -3048,7 +3049,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
     return ghMembers.map.get(login.toLowerCase()) || null;
   };
   OPT.onForget(lc => { CH?.store.forget(lc); WORLD_FILES.dropData(); worldPng = null; });
-  const GHP = ghPreview({ googleFirst: (u) => !!EMP?.googleFirst(u), dataDir: opts.dataDir, hub: () => hubUrl(), fetch: opts.githubFetch || fetch, token: () => GH.anyToken(), header: HEADER_MARK, tooMany, ipOf,
+  const GHP = ghPreview({ pick: () => PICK.has(), googleFirst: (u) => !!EMP?.googleFirst(u), dataDir: opts.dataDir, hub: () => hubUrl(), fetch: opts.githubFetch || fetch, token: () => GH.anyToken(), header: HEADER_MARK, tooMany, ipOf,
     saveArm: (req) => { const v = FUNNEL.vid(req); return v ? saveArm(v) : null; }, track: (req, step) => FUNNEL.track(req, step, SAVE_TEST),
     careerArm: (req) => { const v = FUNNEL.vid(req); return v ? careerArm(v) : null; }, trackCareer: (req, step) => { FUNNEL.track(req, step, CAREER_TEST); if (humanClick(req)) FUNNEL.track(req, step === "cg-b" ? "cg-b-h" : "cg-a-h", CAREER_TEST); },
     memberOf: memberOfLogin, memberCity: (h: string) => { const pr = byHandle(h); return pr && !modOf(pr.handle, pr.id) ? publicCityOf(h) : null; }, pause: opts.githubFetch ? 0 : 150,
@@ -3676,6 +3677,8 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
             // "Builds with a similar stack": people whose public repos share uncommon packages with this page's owner
             const stack = rel === "index.html" && prS ? B.stackCard(PUB(), prS) : "";
             html = html.replace(rowAt, h => h + socialRow(opts.publicUrl || "https://caldera.social", hd, soc, `/@${hd}/${rel === "index.html" ? "" : rel}`) + build + agentCta + card + stack); }   // agentCta above the sign-up gate cut
+          // cal-product-pick-door-v1: the link to /pick: on the city page above the table of districts, on the profile last on the page; for signed-out people the gate script puts it right under the "Create your profile" card
+          if ((rel === "index.html" || rel === "city.html") && prS && PICK.has()) { const tb = rel === "city.html" ? html.indexOf('<div class="c-table-wrap"') : -1, i = html.lastIndexOf("</main>"), at = tb > 0 ? tb : i < 0 ? html.lastIndexOf("</body>") : i; if (at > 0) html = html.slice(0, at) + pickDoor("member", PUB()) + html.slice(at); }
           // just claimed (from /settings?welcome=1): one short line on the city, nothing else competing with it
           const welcome = own && prS && (rel === "city.html" || rel === "index.html") && url.searchParams.get("welcome") ? welcomeBanner(m[1], rel === "city.html") : "";
           if (welcome) FUNNEL.track(req, "landed");

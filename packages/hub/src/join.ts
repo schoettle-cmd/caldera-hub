@@ -214,7 +214,8 @@ var typed=page.querySelector(':scope > .cal-typed-more');
 if(typed){cut=kids.indexOf(typed);kids.slice(0,cut).forEach(function(k){if(k.matches&&k.matches('.pc,.journal,.scoreboard,.module'))k.classList.add('cal-bl')})}
 else for(var i=0;i<kids.length;i++){var k=kids[i];if(k.matches&&k.matches('section,h2,.pc,.journal,.scoreboard,.module')){cut=i;break}}
 if(cut<0)return;for(var j=cut;j<kids.length;j++)kids[j].classList.add('cal-bl');
-var nm=C.nm||('@'+C.h);page.insertBefore(card('profile-blur','See the rest of '+nm+'\\u2019s page','Create your free profile to see their posts, activity and journal, and to follow or message them. It takes a minute.'),kids[cut])}
+var nm=C.nm||('@'+C.h);page.insertBefore(card('profile-blur','See the rest of '+nm+'\\u2019s page','Create your free profile to see their posts, activity and journal, and to follow or message them. It takes a minute.'),kids[cut]);
+var dr=document.querySelector('.cal-door');if(dr)page.insertBefore(dr,kids[cut])}
 function people(){var g=document.getElementById('grid');if(!g)return;var done=false;function go(){var cs=[].slice.call(g.children).filter(function(x){return !x.classList.contains('cal-gc')});if(cs.length<=12)return;
 cs.slice(12).forEach(function(x){x.classList.add('cal-bl')});if(!done){done=true;g.parentNode.insertBefore(card('people-blur','See everyone on Caldera','Create your profile to browse the whole directory, follow people and send messages.'),g.nextSibling)}}
 go();try{new MutationObserver(go).observe(g,{childList:true})}catch(x){}}

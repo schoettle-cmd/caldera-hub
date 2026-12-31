@@ -117,6 +117,28 @@ test("one quiet link on /world and on a street; CALDERA_PICK=0 closes the page a
   try { for (const p of ["/pick", `/pick/${N}-rae-sam`, `/pick/${N}-rae-sam.png`]) assert.equal((await s.get(p, UA)).status, 404, p); s.clock.t += 600_000; for (const p of ["/world", "/street/@rae"]) assert.ok(!(await s.get(p, UA)).text.includes('href="/pick'), p); }
   finally { delete process.env.CALDERA_PICK; }
 }));
+const ASK = "Which city took less damage? Pick one.", links = t => t.match(/<a [^>]*href="[^"]*\/pick\?ref=[^>]*>[^<]*/g) || [];
+test("cal-product-pick-door-v1: one link on the home, member and /gh pages, with no name and no result, and none without a duel", () => with_([["rae", "sam", .1], ["sam", "rae", .2]], async s => {
+  const at = [["/", "home"], ["/@rae/", "member"], ["/@rae/city.html", "member"], ["/gh/orla", "gh"]];
+  for (const [p, ref] of at) { const r = await s.get(p, UA), l = links(r.text); assert.equal(r.status, 200, p); assert.equal(l.length, 1, p);
+    assert.ok(l[0].endsWith(">" + ASK), p); assert.match(l[0], new RegExp(`href="[^"]*/pick\\?ref=${ref}"`)); assert.match(l[0], /min-height:44px/); }
+  const home = (await s.get("/", UA)).text, led = home.slice(home.indexOf('<section class="ledger"')); assert.ok(led.indexOf("ledger-foot") < led.indexOf("/pick?ref=home") && led.indexOf("/pick?ref=home") < led.indexOf("</section>"), "last line of the ledger");
+  const gh = (await s.get("/gh/orla", UA)).text, k = gh.indexOf("/pick?ref=gh"); assert.ok(k > gh.lastIndexOf("</main>"), "after the city and every text about it");
+  const city = (await s.get("/@rae/city.html", UA)).text, c = city.indexOf("/pick?ref=member"); assert.ok(c > city.indexOf('class="c-stage"') && c < city.indexOf('<div class="c-table-wrap"'), "under the map, above the table");
+  const mem = (await s.get("/@rae/", UA)).text; assert.match(mem, /querySelector\('\.cal-door'\);if\(dr\)page\.insertBefore\(dr,kids\[cut\]\)/, "under the join card, not blurred");
+  assert.equal((await s.get("/pick?ref=home", UA)).loc, `/pick/${N}-rae-sam?ref=home`, "the redirect keeps the door");
+  const pg = (await s.get(`/pick/${N}-rae-sam?ref=home`, UA)).text; assert.equal(dataIn(pg).url, `https://hub.test/pick/${N}-rae-sam`, "the share link has no door"); assert.doesNotMatch(pg, /ref=home/);
+  set(s, [["rae", "sam", .1]]); s.clock.t += 600_000; for (const [p] of at) assert.equal(links((await s.get(p, UA)).text).length, 0, p + " with no duel");
+}));
+test("cal-product-pick-door-v1: an open is counted per door, only from the list, with the filter of pick_view", () => with_([["rae", "sam", .1], ["sam", "rae", .2]], async s => {
+  const send = (ev, hd = UA) => fetch(s.base + "/v1/gate/ev", { method: "POST", headers: { ...hd }, body: ev });
+  for (const e of ["pick_view:home", "pick_view:home", "pick_view:member", "pick_view:gh", "pick_view:world", "pick_view:street", "pick_view:", "pick_view", "pick_view:rae", "pick_view:Home", "pick_view:a:b"]) await send(e);
+  await send("pick_view:home", { "user-agent": "Googlebot/2.1" }); await send("pick_view:home", { ...UA, "sec-fetch-site": "cross-site" }); await send("pick_made:home"); await send("pick_from_home");
+  const o = s.h.admin.pickWatch(1)[0]; assert.deepEqual(o.from, { home: 2, member: 1, gh: 1, world: 1, street: 1, none: 5 });
+  assert.equal(o.pick_view, 11); assert.equal(o.pick_made, 0); assert.ok(!s.db.prepare("SELECT ev FROM pick_watch").all().some(r => /rae|Home/.test(r.ev)), "no free text is stored");
+  // the page itself: its script sends the door from the address
+  assert.match(G.pickScript(), /ev\(["']pick_view:["'] ?\+ ?\(new URLSearchParams\(location\.search\)\.get\(["']ref["']\) ?\|\| ?["']["']\)\.slice\(0, ?20\)\)/);
+}));
 test("a tower's top breaks off only at a loss of 15% or more, as on the street; a smaller loss leaves marks", () => {
   const m = /const dm\s*=\s*(\{\s*brk:[\s\S]*?\})\s*;\s*d\.n1\s*=/.exec(G.pickScript()); assert.ok(m, "the scene sets the damage picture");
   const look = f => vm.runInNewContext(`(d=>(${m[1]}))({f:${f},fl:40})`);

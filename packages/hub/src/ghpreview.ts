@@ -12,6 +12,7 @@ import { PROFILE_CSS } from "../../../../caldera/packages/plugin/src/profile.css
 import { cityArt, cardSvg, toPng, ogTags } from "./cards";
 import { GOOGLE_ICON } from "./emailpages";
 import { careerEval } from "./career";
+import { pickDoor } from "./pickdoor";
 
 export interface GhPreviewCtx {
   /** Google-first sign-up on, or previewed with ?gf=1 */ googleFirst?: (url?: URL | null) => boolean;
@@ -26,6 +27,7 @@ export interface GhPreviewCtx {
   careerArm?: (req: http.IncomingMessage) => "a" | "b" | null;
   trackCareer?: (req: http.IncomingMessage, step: "cg-a" | "cg-b") => void;
   track?: (req: http.IncomingMessage, step: "save-a" | "save-b") => void;
+  /** a public duel exists: the link to /pick */ pick?: () => boolean;
   pause?: number;
   /** a Frontier land hidden by a removal request (or on the do-not-add list): no preview, like removed.txt */
   hidden?: (login: string, ghId?: number) => boolean;
@@ -244,7 +246,8 @@ ${tail}`}`;
       .replace(/(<div class="c-stats">(?:<div>.*?<\/div>){4}<\/div>)([\s\S]*?)(<div class="c-table-wrap")/, (_m, st, mid, tw) => `${mid}${below}${st}${tw}`)
       .replace(" The houses around each district are the Obsidian notes about that project.", " Here, districts are languages.")
       .replace("<div><b>0</b><span>notes in town</span></div>", `<div><b>${new Set(p.city.districts.flatMap(d => d.repos.map(r => r.language))).size}</b><span>languages</span></div>`)
-      .replace("</body>", `<script>${COPY_JS}</script><script src="/assets/site.js" defer></script></body>`);
+      // the last line of the page, right above the footer's "World map": these people did not join, so it stands beside no text about their city
+      .replace("</body>", `${c.pick?.() ? pickDoor("gh", "", "max-width:1080px;margin:14px auto;padding:0 clamp(16px,4vw,24px);box-sizing:border-box") : ""}<script>${COPY_JS}</script><script src="/assets/site.js" defer></script></body>`);
     return html;
   }
 

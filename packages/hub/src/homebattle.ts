@@ -5,6 +5,7 @@
  * (an iframe of /world?view=battle&embed=1&replay=1) on the stage. The frame posts {type:'caldera-strike', i, n, a, d, k} and
  * {type:'caldera-end'}; it takes caldera-pause and caldera-play.
  */
+import { PICK_ASK } from "./pickdoor";
 import { RAIDERS, usdOf, heldOf, fallenOf, fmtUsd, type Shot } from "./battle";
 
 /** LOOP.md b.6 `auto`: false = the stage stays the still picture until the viewer taps Play */
@@ -87,7 +88,7 @@ function copyOf(d: HomeBattle | null, viewer: string | null, gh: string, now: nu
 }
 
 /** the ledger, State A: the winner, the night, the figures, the top 3 of the night */
-function ledgerA(d: HomeBattle): string {
+function ledgerA(d: HomeBattle, pick = false): string {
   const date = esc(dateLabel(d.night));
   const win = d.winner ? `<a class="winner" href="${page(d.winner)}">${esc(d.winner)}</a>` : `<span class="winner">Raiders from the sea</span>`;
   const figs = [d.cities ? `<div><dt>cities fought</dt><dd>${d.cities}</dd></div>` : "", d.hits ? `<div><dt>hits landed</dt><dd>${d.hits}</dd></div>` : "", d.usd ? `<div><dt>damage</dt><dd>${esc(fmtUsd(d.usd))}</dd></div>` : ""].join("");
@@ -108,7 +109,8 @@ function ledgerA(d: HomeBattle): string {
           <ol class="top3 num">${tops}</ol>` : ""}
         </div>
       </div>
-      <p class="ledger-foot"><span id="ln-capt" data-night="${esc(d.night)}" data-date="${date}">${capt}</span><a class="link" href="${REPLAY}">Open the full replay</a></p>
+      <p class="ledger-foot"><span id="ln-capt" data-night="${esc(d.night)}" data-date="${date}">${capt}</span><a class="link" href="${REPLAY}">Open the full replay</a></p>${pick ? `
+      <p class="ledger-pick" style="margin:-8px 0 12px;font-size:15px"><a class="link" href="/pick?ref=home" style="display:inline-flex;align-items:center;min-height:44px">${PICK_ASK}</a></p>` : ""}
     </div>
   </section>`;
 }
@@ -142,7 +144,7 @@ function recordOf(d: HomeBattle): string {
 /** The homepage v2 (Fable design home-battle-v2, 12-11): State A (data: the newest real battle) or State B (null: the Season 1
  *  card, already static in index.html). viewer = the signed-in member: "Open tonight's battle", no join section. Member cards
  *  (Since you were here and others) were put before <!--home-battle--> by the server; that marker sits after the record. */
-export function homeBattle(html: string, data: HomeBattle | null, viewer: string | null, o: { promo?: () => string | null; now?: number; /** the challenge form (homechallenge.ts), a member's stage only */ challenge?: string } = {}): string {
+export function homeBattle(html: string, data: HomeBattle | null, viewer: string | null, o: { promo?: () => string | null; now?: number; /** the challenge form (homechallenge.ts), a member's stage only */ challenge?: string; /** a public duel exists: the link to /pick */ pick?: boolean } = {}): string {
   if (!html.includes("<!--hb2-copy-->")) return html.replace("<!--home-battle-->", "");
   const now = o.now ?? Date.now();
   let promo: string | null = null; try { promo = o.promo ? o.promo() : null; } catch { promo = null; }
@@ -150,7 +152,7 @@ export function homeBattle(html: string, data: HomeBattle | null, viewer: string
   let out = html.replace(/<main class="hb2" id="hb2" data-state="[ab]" data-viewer="(in|out)">/, `<main class="hb2" id="hb2" data-state="${data ? "a" : "b"}" data-viewer="${viewer ? "in" : "out"}">`)
     .replace(/<!--hb2-copy-->[\s\S]*?<!--\/hb2-copy-->/, () => copyOf(data, viewer, gh, now, o.challenge))
     .replace("<!--home-battle-->", "");
-  if (data) out = out.replace(/<!--hb2-ledger-->[\s\S]*?<!--\/hb2-ledger-->/, () => ledgerA(data))
+  if (data) out = out.replace(/<!--hb2-ledger-->[\s\S]*?<!--\/hb2-ledger-->/, () => ledgerA(data, o.pick))
     .replace("<!--hb2-record-->", () => recordOf(data) + (promo ? `<div class="wrap"><div class="hb-sec hb-promo">${promo}</div></div>` : ""));
   else out = out.replace("<!--hb2-ledger-->", "").replace("<!--/hb2-ledger-->", "")
     .replace("<!--hb2-record-->", () => promo ? `<div class="wrap"><div class="hb-sec hb-promo">${promo}</div></div>` : "");

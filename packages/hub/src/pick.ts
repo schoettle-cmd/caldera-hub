@@ -11,7 +11,7 @@
  *   - only listed members: an opt-out, a removal, a taken-down or unlisted profile, or a block between the two, is a 404, also for old links
  *   - every number comes from stored rows (battle_shots, the night's fighters). A value that is not stored is left out
  *   - the result is in the page's data for the last screen, never in the title, the description, the picture or the share text
- *   - read only, but for day counts (pick_watch): no visitor id, no cookie
+ *   - read only, but for day counts (pick_watch): no visitor id, no cookie. An open is also counted per door (?ref=, DOORS)
  * Off switch: CALDERA_PICK=0 (404, and the links to it go away).
  */
 import http from "node:http";
@@ -22,6 +22,8 @@ import { pickCard } from "./pickcard";
 import { oldBuildings } from "./oldcity";
 import type { StreetEv } from "./street";
 
+/** where an open came from; anything else counts as "none" */
+export const DOORS = ["home", "member", "gh", "world", "street"] as const;
 const LOOK_BACK = 14, SHOW = 4, CAP = 100, KEEP = 60_000;
 export type Side = "a" | "b";
 export type Building = { x: number; st: string; w: number; fl: number; seed: number; back?: 1; launch?: 1 };
@@ -178,9 +180,10 @@ export function pickHub(c: PickCtx) {
   }
   /** true: this was an event of this page (counted or left out on purpose) */
   function take(req: http.IncomingMessage, body: string): boolean {
-    const m = /^pick_(?:view|made|watched|share_tap)$/.exec(String(body).trim()); if (!m) return false;
+    const m = /^(pick_(?:view|made|watched|share_tap))(?::([^\n]*))?$/.exec(String(body).trim()); if (!m || (m[2] !== undefined && m[1] !== "pick_view")) return false;
     const ua = String(req.headers["user-agent"] || ""), site = req.headers["sec-fetch-site"];
-    try { if (!c.on() || !ua || BOT_UA.test(ua) || (site && site !== "same-origin") || c.team(req)) return true; count(m[0]!, c.ipOf(req) + "|" + ua, CAP); } catch { /* counting never breaks a page */ }
+    try { if (!c.on() || !ua || BOT_UA.test(ua) || (site && site !== "same-origin") || c.team(req)) return true; const who = c.ipOf(req) + "|" + ua; count(m[1]!, who, CAP);
+      if (m[1] === "pick_view") count("pick_from_" + ((DOORS as readonly string[]).includes(m[2]!) ? m[2] : "none"), who, CAP); } catch { /* counting never breaks a page */ }
     return true;
   }
   /** a person opened a friend's link: once per visitor and day (the hub's one-day visitor hash, kept in memory only) */
@@ -189,7 +192,8 @@ export function pickHub(c: PickCtx) {
   function report(days = 14) {
     const by = new Map<string, any>(), pct = (a: number, b: number) => b ? Math.round(1000 * a / b) / 10 : null;
     for (const r of c.q("SELECT day, ev, n FROM pick_watch WHERE day>=? ORDER BY day DESC").all(funnelDay(c.now() - (days - 1) * 86_400_000)) as any[]) {
-      const o = by.get(r.day) || { day: r.day, pick_view: 0, pick_made: 0, pick_watched: 0, pick_share_tap: 0, pick_link_visit: 0 }; o[r.ev] = r.n; by.set(r.day, o); }
+      const o = by.get(r.day) || { day: r.day, pick_view: 0, pick_made: 0, pick_watched: 0, pick_share_tap: 0, pick_link_visit: 0, from: Object.fromEntries([...DOORS, "none"].map(k => [k, 0])) };
+      if (String(r.ev).startsWith("pick_from_")) o.from[r.ev.slice(10)] = r.n; else o[r.ev] = r.n; by.set(r.day, o); }
     return [...by.values()].map(o => ({ ...o, madePct: pct(o.pick_made, o.pick_view), watchedPct: pct(o.pick_watched, o.pick_made), sharePct: pct(o.pick_share_tap, o.pick_made) }));
   }
 
