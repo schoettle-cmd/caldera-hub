@@ -18,7 +18,7 @@ import { isOwnAddress } from "./own";
 
 export const tieHref = (medium: string, campaign = "tie") => `https://useorpheus.com/?utm_source=caldera&utm_medium=${medium}&utm_campaign=${campaign}`;
 export interface TieWords { h: string; body: string; btn: string; small: string }
-export const TIE_WORDS: TieWords = { h: "Show your agents on your profile", body: "Run Claude agents? Orpheus puts every account on one board and moves idle agents to the one with the most room. Connect it and your profile shows your fleet.", btn: "Try Orpheus free", small: "7 days free. No card to start." };
+export const TIE_WORDS: TieWords = { h: "Show your agents on your profile", body: "Run Claude agents? Orpheus puts every account on one board and moves idle agents to the one with the most room. Connect it and your profile shows your fleet.", btn: "Try Orpheus free", small: "7 days free. $0 today, card required." };
 /** Founding Fleet window words (Growth Engine 11-24, spec 2026-11-22-orpheus-founding-fleet.md section 5); `left` only from the live /api/fleet answer */
 export const fleetWords = (left: number | null): TieWords => ({ h: "Founding Fleet: half off your first Orpheus year",
   body: "Run Claude agents? Orpheus puts every account on one board and moves idle agents to the one with the most room. The first 100 yearly members get half off their first year and a gold pin on the Caldera dev map." + (left !== null ? ` ${left} of 100 spots left.` : ""),

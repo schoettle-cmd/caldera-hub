@@ -98,7 +98,7 @@ test("Founding Fleet window words (Growth Engine 11-24): only in the window and 
   assert.ok(tieCard(tieHref("first_value"), true).includes("Try Orpheus free"), "default words unchanged");
 });
 
-test("Founding Fleet window on the /world Extras line; the battle explainer says 7 days free, no card", async () => {
+test("Founding Fleet window on the /world Extras line; the battle explainer says 7 days free, $0 today, card required", async () => {
   const { build } = await import("esbuild");
   const out = await build({ entryPoints: [new URL("../src/tie.ts", import.meta.url).pathname], bundle: true, platform: "node", format: "esm", packages: "external", write: false });
   const { worldOffer, fleetWords } = await import("data:text/javascript;base64," + Buffer.from(out.outputFiles[0].text).toString("base64"));
@@ -109,5 +109,5 @@ test("Founding Fleet window on the /world Extras line; the battle explainer says
   assert.ok(wx.includes("<b>Founding Fleet: half off your first Orpheus year.</b>") && wx.includes("utm_medium=world&amp;utm_campaign=founding_fleet") && wx.includes(">Claim a Founding Fleet spot</a>"));
   assert.equal(worldOffer(ex, null), ex);
   const bc = fs.readFileSync(new URL("../src/battleclient.ts", import.meta.url), "utf8");
-  assert.ok(!/14-day/.test(bc) && bc.includes(">Try Orpheus free</a> 7 days free. No card to start.</p>"));
+  assert.ok(!/14-day/.test(bc) && bc.includes(">Try Orpheus free</a> 7 days free. $0 today, card required.</p>"));
 });
