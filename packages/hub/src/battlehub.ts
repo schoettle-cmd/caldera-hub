@@ -11,7 +11,7 @@
  * the report email only sends with CALDERA_BATTLE_EMAIL=1 (off until Mike approves sending).
  */
 import { eveningLines, morningLines, paperDate, type BuildDay } from "./paper";
-import { scoutRival, withCrews, type CrewPlan } from "./crew";
+import { keepRival, scoutRival, withCrews, type CrewPlan } from "./crew";
 import { cardDue } from "./agentcard.js";
 import crypto from "node:crypto";
 import type http from "node:http";
@@ -247,11 +247,12 @@ export function battleHub(c: BattleHubCtx) {
     const m = raw(() => {
       const x = ctxFor(), on = warSet(battleAt(night), x), prev = S.shots(night - 1), hit = new Set(prev.filter(s => s.f > 0).map(s => s.a + ">" + s.d)), no = blockPairs(), turns = S.turns(night);
       const fit = new Map<string, Fighter | null>(), fighter = (id: string) => { let f = fit.get(id); if (f === undefined) { const g = x.byId.get(id); f = g && on.has(id) ? fighterOf(x, g, night - 1, !!S.opt(id)?.waive) : null; fit.set(id, f); } return f; };
-      const aims = own || (() => { const a = S.aims(night), ch = c.challenges?.(night, on, false); return ch?.duels.length ? withDuels(a, ch.duels) : a; })(), out = new Map<string, CrewPlan>();
+      const aims = own || (() => { const a = S.aims(night), ch = c.challenges?.(night, on, false); return ch?.duels.length ? withDuels(a, ch.duels) : a; })(), was = S0.crews(night - 1), out = new Map<string, CrewPlan>();
       for (const id of on) {
         if (aims.get(id)?.length || turns.get(id)?.strike) { out.set(id, { kind: "own", rival: null, reason: null, n: 0, w: "" }); continue; }
         // the same checks as a member's aim (aimAct) and as the night itself (not the city hit last night)
-        const p = scoutRival(id, prev, r => { if (hit.has(id + ">" + r) || no.has(id + ">" + r)) return false; const f = fighter(r); return !!f && targetable(f); });
+        const may = (r: string) => { if (hit.has(id + ">" + r) || no.has(id + ">" + r)) return false; const f = fighter(r); return !!f && targetable(f); };
+        const p = scoutRival(id, prev, may) || keepRival(id, was?.get(id), prev, may);   // a new attack wins; else the answer of last night waits, 3 nights in all
         if (p && fighter(id)) out.set(id, p);
       }
       return out;
@@ -268,8 +269,9 @@ export function battleHub(c: BattleHubCtx) {
     const at = now(), n = lastNight(at), running = at < wholeAt(n), night = running ? n : n + 1, last = film ?? (running ? n - 1 : n), on = warSet(Infinity, x).has(id);
     const stored = (k: number): CrewPlan | null | undefined => { const s = S0.crews(k); return s ? s.get(id) ?? null : undefined; };
     const f = on ? fighterOf(x, m, night - 1, !!S.opt(id)?.waive) : null;
-    return { off: !on, night, last, phase: (running ? "night" : at >= lockAt(night) ? "lock" : at < wholeAt(n) + 2 * 3600_000 ? "morning" : "day") as "night" | "lock" | "morning" | "day",
-      plan: !on ? null : running ? stored(night) : crewPlans(night, true).get(id) ?? null, ready: running && S0.hasNight(night) ? !!(S0.night(night)?.fighters || []).find((o: any) => o.id === id)?.shots : !!f?.ars.shots.length, lastPlan: stored(last), hasLast: S.hasNight(last), shots: S.shots(last), before: S.shots(last - 1) };
+    const plan = !on ? null : running ? stored(night) : crewPlans(night, true).get(id) ?? null;
+    return { off: !on, night, last, next: { plan: last + 1 === night ? plan : stored(last + 1), tonight: last + 1 === night }, phase: (running ? "night" : at >= lockAt(night) ? "lock" : at < wholeAt(n) + 2 * 3600_000 ? "morning" : "day") as "night" | "lock" | "morning" | "day",
+      plan, ready: running && S0.hasNight(night) ? !!(S0.night(night)?.fighters || []).find((o: any) => o.id === id)?.shots : !!f?.ars.shots.length, lastPlan: stored(last), hasLast: S.hasNight(last), shots: S.shots(last), before: S.shots(last - 1) };
   }
   /** The release check of LOOP.md c.2 (dry, writes nothing): run the last `nights` resolved nights again with each order for
    *  each member (the others on Balanced) and count, per member, the order with the best net (damage dealt minus damage

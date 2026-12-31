@@ -19,7 +19,7 @@ import path from "node:path";
 import { battleAt, wholeAt, lastNight, nextEdge, ptOff } from "./battle";
 import { BOT_UA, funnelDay } from "./funnel";
 import { streetPage, streetScript } from "./streetpage";
-import { crewViews, type CrewData, type CrewPlan } from "./crew";
+import { crewViews, waited, type CrewData, type CrewPlan } from "./crew";
 import type { Shot } from "./battle";
 import type { GEvent } from "./growth";
 import type { PrivateMode } from "../../../../caldera/packages/plugin/src/city";
@@ -35,7 +35,7 @@ export interface StreetCtx {
   q: (sql: string) => any; now: () => number; dataDir: string; hub: string;
   /** the growth event log, up to date */ events: () => GEvent[];
   /** the public battle state; null = battles are off */ battle: () => any | null;
-  /** the crew's stored plan and the public nights it is about (battlehub.ts crewOf); null = the crews are off */ crew?: (id: string, film?: number) => { off: boolean; phase: "day" | "lock" | "night" | "morning"; plan: CrewPlan | null | undefined; ready: boolean; lastPlan: CrewPlan | null | undefined; hasLast: boolean; shots: Shot[]; before: Shot[]; /** the coming or running night, and the newest public one */ night: number; last: number } | null;
+  /** the crew's stored plan and the public nights it is about (battlehub.ts crewOf); null = the crews are off */ crew?: (id: string, film?: number) => { off: boolean; phase: "day" | "lock" | "night" | "morning"; plan: CrewPlan | null | undefined; ready: boolean; lastPlan: CrewPlan | null | undefined; hasLast: boolean; shots: Shot[]; before: Shot[]; /** the coming or running night, and the newest public one */ night: number; last: number; /** the plan of the night after `last` */ next: { plan: CrewPlan | null | undefined; tonight: boolean } } | null;
   /** a listed member who is not taken down */ member: (handle: string) => { id: string; handle: string } | null;
   logins: (id: string) => string[];
   modeOf: (id: string) => PrivateMode;
@@ -148,8 +148,8 @@ export function streetHub(c: StreetCtx) {
       const v = c.crew(w.id, nt?.N); if (!v) return undefined; const no = blocked(w.id), at = now(), mine = (s: Shot) => s.a === w.id || s.d === w.id;
       const name = (id: string) => { if (no.has(id)) return null; const h = (q("SELECT handle FROM profiles WHERE id=?").get(id) as any)?.handle, o = h ? memberWho(h) : null; return o && !o.land && o.id === id ? o.handle : null; };
       return crewViews({ me: w.id, handle: w.handle, film: nt ? "battle" : "build", off: v.off, phase: v.phase, plan: v.plan, ready: v.ready, last: v.hasLast ? { plan: v.lastPlan, shots: v.shots } : null, before: v.before,
-        quiet: !v.shots.some(mine) && !v.before.some(mine) && !rawOf(w, at - 24 * HOUR, at).length, counted: !!nt && !nt.omit, name,
-        dates: ((n: number) => ({ night: dateOf(n), last: dateOf(n - 1), shown: dateOf(v.last) }))(nt ? nt.N : v.night) });
+        quiet: !v.shots.some(mine) && !v.before.some(mine) && !rawOf(w, at - 24 * HOUR, at).length, counted: !!nt && !nt.omit, name, next: v.next,
+        dates: ((n: number) => ({ night: dateOf(n), last: dateOf(n - 1), shown: dateOf(v.last), attack: dateOf(n - 1 - waited(nt ? v.lastPlan : v.plan)) }))(nt ? nt.N : v.night) });
     } catch (e: any) { console.error("[crew] panel", e?.message); return undefined; }
   }
 
