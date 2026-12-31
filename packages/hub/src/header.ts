@@ -327,3 +327,19 @@ let FOOTER = SITE_FOOTER;
 /** The site build writes the full footer (every Learn page, by topic) to assets/footer.html; the hub serves that one. */
 export function setSiteFooter(html: string | null) { FOOTER = html && /^<footer class="footer/.test(html.trim()) ? html.trim() : SITE_FOOTER; }
 export function swapFooter(html: string): string { return html.replace(/<footer class="footer[^"]*">[\s\S]*?<\/footer>/, () => FOOTER); }
+/** The footer's rules as in site.css, for pages that carry the footer but not that file (/gh/<login>, with its own profile.css). */
+export const FOOTER_CSS = `.footer{display:flex;flex-wrap:wrap;gap:10px 24px;justify-content:space-between;max-width:1080px;margin:0 auto;padding:28px 24px 48px;border-top:1px solid var(--line);font-size:13.5px;color:var(--text-muted)}
+.footer.footer-big{display:block;padding:36px 24px 44px}
+.footer-big .fgrid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:24px 28px}
+.footer-big .fcol{display:flex;flex-direction:column;gap:7px;min-width:0}
+.footer-big .fcol b{color:var(--text-strong);font-size:12px;letter-spacing:.08em;text-transform:uppercase;font-weight:600;margin-bottom:4px}
+.footer-big .fcol a{color:var(--text-muted);text-decoration:none;font-size:13.5px;line-height:1.35}
+.footer-big .fcol a:hover{color:var(--text-strong);text-decoration:underline}
+.footer-big .fbase{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px 24px;margin-top:28px;padding-top:18px;border-top:1px solid var(--line)}
+.footer-big .fbase a{color:var(--text-muted)}
+.footer-big .fmore{margin-top:26px;font-size:12.5px;line-height:1.7;color:var(--text-muted)}
+.footer-big .fmore a{color:var(--text-muted);text-decoration:underline;text-underline-offset:2px}
+.footer-big .fmore a:hover{color:var(--text-strong)}
+@media (max-width:900px){.footer-big .fgrid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:560px){.footer-big .fgrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 18px}}`;
+export function footerStyle(html: string): string { return !/<footer class="footer/.test(html) || /assets\/site\.css/.test(html) ? html : html.replace(/<\/head>/i, () => `<style>${FOOTER_CSS}</style></head>`); }

@@ -46,6 +46,8 @@ test("/gh/<login>: a preview city from public data, cached, never the email; bad
     const r = await S.get("/gh/Octo"); assert.equal(r.status, 200);
     const h = await r.text();
     assert.match(h, /@Octo's public GitHub as a city/); assert.match(h, /Claim it with GitHub/); assert.match(h, /og:image/);
+    assert.match(h, /<footer class="footer/); assert.equal(h.split(".footer-big .fgrid{display:grid").length, 2, "the footer brings its style, once: this page has no site.css");
+    const landing = await (await S.get("/gh")).text(); assert.match(landing, /site\.css/); assert.doesNotMatch(landing, /\.footer-big \.fgrid\{/, "a page with site.css does not get it again");
     assert.match(h, /"name":"agentkit"/); assert.doesNotMatch(h, /forked/, "forks are left out");
     assert.match(h, /\/gh\/Octo\/badge\.svg\?style=card/); assert.match(h, /href="\/claim\/[A-Za-z0-9-]+\/remove">Take me off<\/a>/);
     assert.doesNotMatch(h, /secret@example\.com/);

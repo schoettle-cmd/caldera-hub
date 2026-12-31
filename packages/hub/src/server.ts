@@ -34,7 +34,7 @@ import { connDots, type Conn } from "./settings";
 import { alertsStore, bellHtml, type PostAlert, type Audience } from "./alerts";
 import { agentCard as playCard } from "./agentcard";
 import { RV_PATH, withRvTag, rvForwardUrl, rvLimiter, rvForward } from "./relayvisits";
-import { appHeader, currentFor, swapHeader, swapFooter, setSiteFooter, HEADER_MARK, type HeaderItem, type HeaderViewer } from "./header";
+import { appHeader, currentFor, swapHeader, swapFooter, footerStyle, setSiteFooter, HEADER_MARK, type HeaderItem, type HeaderViewer } from "./header";
 import { loadExt, type Ext } from "./ext";
 export { fallbacks as publicExt, type Ext } from "./ext";
 export { effectiveTags, canonical, readmeSignal, depsOf } from "./tagkit";
@@ -2856,6 +2856,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
             if (swapped !== null) { out = withAppHead(swapFooter(swapped));
               // public pages built without a footer (Feed, GitHub city previews, groups) get THE footer too
               if (!/<footer class="footer/.test(out) && /^\/(feed|gh|g\/)/.test(String(req.url || ""))) out = out.replace(/<\/body>/i, () => swapFooter('<footer class="footer"></footer>') + "</body>");
+              out = footerStyle(out);
               const h0 = held ? held.find((x: any) => x && typeof x === "object" && !Array.isArray(x)) : null;
               if (r.signedIn) { if (h0) { h0["cache-control"] = "private, no-store"; h0["vary"] = "Cookie"; } else { res.setHeader("cache-control", "private, no-store"); res.setHeader("vary", "Cookie"); } }
               else if (h0) h0["vary"] = "Cookie"; else res.setHeader("vary", "Cookie"); }
