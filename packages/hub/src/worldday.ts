@@ -63,7 +63,6 @@ export const WORLD_DAY_CSS = `
 .w-ch-go{all:unset;cursor:pointer;color:#C4B5FF;font-weight:600;margin-right:6px}
 html.w-grow .w-today,html.w-battle .w-today{display:none}
 @media (max-width:759px){
-@media (max-width:759px){
   .w-today{padding:12px 16px 12px;border-radius:10px}
   .pp-ed{font-size:18px}
   .pp-line:first-child .pp-t{font-size:20px}

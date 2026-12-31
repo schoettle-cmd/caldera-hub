@@ -209,6 +209,14 @@ test("the first report after a quiet night goes in the morning pass only: at noo
   } finally { delete process.env.CALDERA_BATTLE_EMAIL; S.done(); }
 });
 
+test("the style of the world page closes every block, so the paper's phone rules do not take the desktop rules with them", async () => {
+  const S = await hubWith(["ana"], pt("2027-01-06T12:00:00"));
+  try {
+    const page = (await S.get("/world")).text, css = page.match(/\/assets\/w\/[0-9a-f]+\.css/g) || []; assert.ok(css.length, "the page links its style file");
+    for (const u of css) { const t = (await S.get(u)).text.replace(/\/\*[\s\S]*?\*\//g, ""); let d = 0, desk = false; for (let i = 0; i < t.length; i++) { if (d === 0 && t.startsWith(".w-addb{", i)) desk = true; if (t[i] === "{") d++; else if (t[i] === "}") d--; assert.ok(d >= 0, "a block closes twice"); } assert.ok(desk, "a desktop rule after the paper is outside every media block"); assert.equal(d, 0, "every block is closed"); }
+  } finally { S.done(); }
+});
+
 test("one morning mail: 'wait' before the paper, 'sent' after it, null for a member with no paper; the switches", async () => {
   const S = await hubWith(["ana", "bo", "cy"], pt("2027-01-06T07:30:00")); process.env.CALDERA_BATTLE_EMAIL = "1";
   try {
