@@ -21,7 +21,7 @@ test("/world: markup and meta in the HTML; script, style and data are cached fil
     assert.equal(r.status, 200);
     assert.doesNotMatch(html, /id="city-data"/); assert.doesNotMatch(html, /window\.CALDERA_BATTLE=\{/); assert.doesNotMatch(html, /window\.CALDERA_GROWTH=\{/);
     assert.match(html, /<title>The Caldera world/); assert.match(html, /<meta name="description"/); assert.match(html, /href="\/agents\?ref=world">Let yours play/);
-    const js = [...html.matchAll(/<link rel="preload" as="script" href="(\/assets\/w\/[0-9a-f]{16}\.js)">/g)].map(m => m[1]);
+    const js = [...html.matchAll(/<link rel="preload" as="script" href="(\/assets\/w\/[0-9a-f]{16}\.js)"(?: fetchpriority="low")?>/g)].map(m => m[1]);
     const css = /<link rel="stylesheet" href="(\/assets\/w\/[0-9a-f]{16}\.css)">/.exec(html)?.[1], data = /<link rel="preload" as="fetch" href="(\/world\/d\/[0-9a-f]{16}\.json)" crossorigin>/.exec(html)?.[1];
     assert.ok(js.length >= 4 && css && data, "preloads for every part");
     for (const u of js) assert.ok(html.includes(JSON.stringify(u).slice(1, -1)), "the loader runs each script");
@@ -32,7 +32,7 @@ test("/world: markup and meta in the HTML; script, style and data are cached fil
       assert.equal(a.status, 200); assert.equal(a.headers.get("cache-control"), "public, max-age=31536000, immutable");
       const t = await a.text(); big.push(t); if (u.endsWith(".js")) new Function(t);
     }
-    assert.match(big.at(-1), /\.c-main\{/); assert.ok(big.some(t => t.includes("JSON.parse(document.getElementById('city-data')")), "the city renderer");
+    assert.match(big.at(-1), /\.c-main\{/); assert.ok(big.some(t => /JSON\.parse\(document\.getElementById\(['"]city-data['"]\)/.test(t)), "the city renderer");
     const d = await (await fetch(b.base + data)).json(); assert.ok(d.c && Array.isArray(d.c.districts) && d.c.world, "the city data");
     // compressed on the wire, the same bytes after
     const raw = await new Promise((ok, no) => import("node:http").then(h => h.get(b.base + data, { headers: { "accept-encoding": "br" } }, res => { const c = []; res.on("data", x => c.push(x)); res.on("end", () => ok({ enc: res.headers["content-encoding"], body: Buffer.concat(c) })); }).on("error", no)));
@@ -51,4 +51,40 @@ test("/world: markup and meta in the HTML; script, style and data are cached fil
     // embed (the homepage replay frame) uses the same files
     const e = await (await fetch(b.base + "/world?view=battle&embed=1&replay=1")).text(); assert.doesNotMatch(e, /id="city-data"/);
   } finally { b.stop(); }
+});
+
+// cal-product-load-speed-v1: the scripts and the style go out in a small form made at build time; nothing on a third host stops the first paint
+test("/world: small scripts and style from the build, map engine first, fonts do not block", async () => {
+  const b = await boot(); try {
+    const html = await (await fetch(b.base + "/world")).text(), W = await mod("world.ts");
+    const pre = [...html.matchAll(/<link rel="preload" as="script" href="([^"]+)"( fetchpriority="low")?>/g)].map(m => ({ u: m[1], low: !!m[2] }));
+    const got = await Promise.all(pre.map(async p => ({ ...p, t: await (await fetch(b.base + p.u)).text() })));
+    const eng = got.findIndex(p => /getElementById\(['"]city-data['"]\)/.test(p.t));
+    assert.ok(eng >= 0 && eng <= 1); got.forEach((p, i) => assert.equal(p.low, i > eng, "only the scripts after the map engine wait"));
+    const src = W.WORLD_SCRIPTS.find(s => s.includes("JSON.parse(document.getElementById('city-data')"));
+    assert.ok(got[eng].t.length < src.length * .8, "the map engine is minified"); for (const p of got) assert.ok(p.t.length < 1100 || p.t.split("\n").length < 20, "every script over 1 KB is minified: " + p.t.slice(0, 60));
+    const css = /<link rel="stylesheet" href="(\/assets\/w\/[0-9a-f]{16}\.css)">/.exec(html)[1], ct = await (await fetch(b.base + css)).text();
+    assert.ok([true, false].some(embed => [true, false].some(fleet => ct.length < W.worldCss({ growth: true, battle: true, embed, fleet }).length)) && ct.split("\n").length < 5, "the style is minified");
+    const head = html.slice(0, html.indexOf("</head>")).replace(/<noscript>.*?<\/noscript>/g, ""), out = [...head.matchAll(/<link rel="stylesheet"[^>]*href="https:[^>]*>/g)].map(m => m[0]);
+    assert.equal(out.length, 1); assert.match(out[0], /media="print" onload="this\.onload=null;this\.media='all'"/);
+    assert.match(html, /<noscript><link rel="stylesheet" href="https:\/\/fonts\.googleapis\.com/);
+  } finally { b.stop(); }
+});
+test("a stored part: the small form when the build has one, its URL is the hash of the bytes sent; else the text as written", async () => {
+  const { worldAssets } = await mod("worldassets.ts"), { createHash } = await import("node:crypto"), h = (k, t) => createHash("sha256").update(k).update(t).digest("hex").slice(0, 16);
+  const src = "var a = 1; // note\n", min = "var a=1;", W = worldAssets({ current() {}, min: { [h("js", src)]: ["js", zlib.brotliCompressSync(Buffer.from(min)).toString("base64")] } });
+  const get = (u, ae) => { let head, body; assert.ok(W.route({ method: "GET", headers: { "accept-encoding": ae } }, { writeHead: (c, x) => { head = { c, ...x }; }, end: x => { body = x; } }, u)); return { head, body }; };
+  const u = W.put("js", src); assert.equal(u, `/assets/w/${h("js", min)}.js`); assert.equal(W.put("js", src), u); assert.equal(W.size(), 1);
+  assert.equal(get(u, "").body.toString(), min); assert.equal(zlib.brotliDecompressSync(get(u, "br").body).toString(), min); assert.equal(zlib.gunzipSync(get(u, "gzip").body).toString(), min);
+  assert.equal(W.put("css", src), `/assets/w/${h("css", src)}.css`, "the same text as another kind is not mixed up");
+  const o = W.put("js", "var b = 2;"); assert.equal(get(o, "").body.toString(), "var b = 2;"); assert.equal(get(`/assets/w/${h("js", src)}.js`, "").head.c, 404);
+});
+test("the loader: scripts run in order; the loading outline goes away when the map script ran, not when the last one did", async () => {
+  const W = await mod("world.ts"), added = [], cls = new Set(), el = () => ({}), win = {};
+  const document = { documentElement: { classList: { add: c => cls.add(c), remove: c => cls.delete(c) } }, createElement: el, body: { appendChild: e => added.push(e) } };
+  new Function("document", "window", "fetch", "console", W.worldLoader("/d.json", ["/a.js", "/map.js", "/c.js"], 1))(document, win, async () => ({ ok: true, json: async () => ({ c: { x: 1 }, g: 2, b: 3 }) }), console);
+  await new Promise(r => setTimeout(r, 20));
+  assert.deepEqual(added.map(e => e.src || e.id), ["city-data", "/a.js", "/map.js", "/c.js"]); assert.ok(added.slice(1).every(e => e.async === false)); assert.equal(win.CALDERA_BATTLE, 3);
+  assert.ok(cls.has("w-loading")); assert.ok(!added[1].onload && !added[3].onload); added[2].onload(); assert.ok(!cls.has("w-loading"));
+  assert.equal(added[2].onerror, added[2].onload, "a script that fails does not leave the outline there");
 });
