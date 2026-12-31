@@ -4671,3 +4671,5 @@ export { guideSteps, welcomeText } from "./setupguide";
 export { newsToday } from "./news";
 export { ORPHEUS_HANDLE, parseFeed } from "./orpheustie";
 export { closenessOrder, foldLive } from "./world";
+// build.mjs reads these from the built file
+export { WORLD_SCRIPTS, worldCss } from "./world";

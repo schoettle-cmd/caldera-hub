@@ -9,17 +9,28 @@ import crypto from "node:crypto";
 import zlib from "node:zlib";
 import type http from "node:http";
 
+/** the small form of the scripts and styles, made by build.mjs; not there in a build without that step */
+declare const WORLD_MIN_JSON: string;
+export type MinTable = Record<string, [string, string]>;
+const BUILT: MinTable = typeof WORLD_MIN_JSON === "undefined" ? {} : JSON.parse(WORLD_MIN_JSON);
+
 type Kind = "js" | "css" | "json";
 type File = { kind: Kind; body: Buffer; br: Buffer | null; gz: Buffer | null };
 const TYPE: Record<Kind, string> = { js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", json: "application/json; charset=utf-8" };
 const KEEP_DATA = 12;   // two files a render: the map, and the far lands
 
-export function worldAssets(o: { current: () => void }) {
-  const files = new Map<string, File>(), data: string[] = [];
+export function worldAssets(o: { current: () => void; min?: MinTable }) {
+  const files = new Map<string, File>(), data: string[] = [], min = o.min || BUILT, small = new Map<string, string>();
+  const hash = (kind: Kind, b: Buffer) => crypto.createHash("sha256").update(kind).update(b).digest("hex").slice(0, 16);
   const pack = (b: Buffer) => ({ br: zlib.brotliCompressSync(b, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 5, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: b.length } }), gz: zlib.gzipSync(b, { level: 6 }) });
   /** store a part; returns its URL */
   function put(kind: Kind, text: string): string {
-    const body = Buffer.from(text), h = crypto.createHash("sha256").update(kind).update(body).digest("hex").slice(0, 16), key = kind + ":" + h;
+    const body = Buffer.from(text), h = hash(kind, body), key = kind + ":" + h, m = kind === "json" ? undefined : min[h];
+    if (m && m[0] === kind) {   // the small form has its own hash: a URL always stands for the same bytes
+      let u = small.get(h);
+      if (!u) { const br = Buffer.from(m[1], "base64"), b = zlib.brotliDecompressSync(br), h2 = hash(kind, b); files.set(kind + ":" + h2, { kind, body: b, br, gz: zlib.gzipSync(b, { level: 9 }) }); small.set(h, u = `/assets/w/${h2}.${kind}`); }
+      return u;
+    }
     if (!files.has(key)) {
       files.set(key, { kind, body, ...(body.length > 1024 ? pack(body) : { br: null, gz: null }) });
       if (kind === "json") { data.push(key); while (data.length > KEEP_DATA) files.delete(data.shift()!); }
