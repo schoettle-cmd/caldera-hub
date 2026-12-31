@@ -270,7 +270,7 @@ test("report and email: what my city did last night, in dollars; subject formula
   const w = B.worldLines(shots, { handle, built: [["@mike", 11]], rebuilt: [["@nadia", 61]], pairsByNight: [], season: { n: 1, week: 1 } });
   const m = B.battleEmail(r, w, { name: "Nadia K", hub: "https://caldera.social", unsub: "https://caldera.social/u/battle?t=x", postal: "mjonesone, LLC, 450 S Melrose Dr, Vista, CA 92081" });
   assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(m.text) && /^[\x20-\x7e]*$/.test(m.subject), "plain ASCII");
-  for (const s of ["Hey Nadia,", "YOUR CITY", "Armed by 19:45 PT: 2 missiles bought with a $2M budget (the day's work).", "Salvo at 20:00 PT: 2 fired, 1 landed on @quinn, $5M of damage.", "Hits on your towers: $1.5M of damage from @oscar (1 tower hit, 1 caught fire). Cranes rebuild overnight, whole by 08:00 PT.", "MVP: build-bot, 38 bricks laid.", "Watch the replay: https://caldera.social/world?view=battle&replay=1", "TODAY IN THE WORLD", "Most ammo stacked: @nadia 2 missiles, @oscar 1 missile", "Built the most: @mike 11 lots", "Towers hit the hardest: @quinn ($5M), @nadia ($1.5M)", "Most hits landed: @nadia 1 hit", "Leaderboard: https://caldera.social/leaderboard", "Season 1, week 1", "Daily, weekly or off: https://caldera.social/world?view=battle#reports", "Unsubscribe: https://caldera.social/u/battle?t=x", "Vista, CA"]) assert.ok(m.text.includes(s), "email has: " + s + "\n" + m.text);
+  for (const s of ["Hey Nadia,", "Your city lost the night. 1 shot landed", "LAST NIGHT'S BATTLE", "You fired 2 shots at quinn. 1 landed.", "YESTERDAY'S BUILD", "Your city: 2 lots built. Most work went into build-bot, 38 bricks.", "Watch the replay: https://caldera.social/world?view=battle&replay=1&night=" + r.night + "&city=nadia", "Next battle tonight at 20:00 PT.", "Leaderboard: https://caldera.social/leaderboard", "Season 1, week 1", "Daily, weekly or off: https://caldera.social/world?view=battle#reports", "Unsubscribe: https://caldera.social/u/battle?t=x", "Vista, CA"]) assert.ok(m.text.includes(s), "email has: " + s + "\n" + m.text);
   // 11-30: a non-Latin name gave "Hey ," (the text is ASCII-only) and the mail guard held it: fall back to the handle, else no greeting
   for (const [name, h, want] of [["李 小龍", "@li", "Hey li,"], ["José Ruiz", "@x", "Hey Jose,"], ["", "@nadia", "Hey nadia,"], ["李", "@李", null]]) {
     const g = B.battleEmail({ ...r, h }, w, { name, hub: "https://h", unsub: "u", postal: "P" });
@@ -278,7 +278,7 @@ test("report and email: what my city did last night, in dollars; subject formula
     if (want) assert.ok(g.text.includes(want), want + "\n" + g.text.slice(0, 300)); else assert.ok(!/Hey/.test(g.text), "no greeting at all");
   }
   const peace = B.battleEmail({ ...r, peace: true, raids: [] }, w, { name: "Nadia", hub: "https://caldera.social", unsub: "u", postal: "P" });
-  assert.ok(!/attack|raid|hit|damage|salvo/i.test(peace.text.replace(/Hey Nadia[\s\S]*?YOUR CITY/, "")), "a peaceful zone never reads about attacks");
+  assert.ok(peace.text.includes("No missiles in or out") && !/attack|raid|\bhit\b|damage|salvo|fired|landed|shield/i.test(peace.text), "a peaceful zone never reads about attacks");
   const sum = B.battleSummary(shots, { night: "2026-11-08", handle, hub: "https://caldera.social/" });
   for (const t of ["Battle day, Nov 8.", "Most ammo stacked: @nadia 2 missiles, @oscar 1 missile.", "The 20:00 salvo: 3 missiles, 2 landed, $6.5M of damage (shields took $5M off).", "Towers hit: @quinn (1 tower, $5M); @nadia (1 tower, $1.5M).", "Cranes rebuild overnight", "Replay: https://caldera.social/world?view=battle&replay=1", "Leaderboard: https://caldera.social/leaderboard"]) assert.ok(sum.includes(t), "summary: " + t + "\n" + sum);
   assert.equal(B.battleSummary([], { night: "2026-11-08", handle, hub: "h" }), null, "no battle, no post");
@@ -498,7 +498,7 @@ test("restrike: a stored night from before 11-15 (shields held, $0) runs again t
   assert.ok(r.taken > 0 && r.heldUsd > r.takenUsd);
   assert.equal(B.battleSubject(r), "Your city today: hit by @m and @q, your shield cut it to " + B.fmtUsd(r.takenUsd));
   const m = B.battleEmail(r, { built: [], hit: [], attackers: [], rebuilds: [], rivalry: null, season: { n: 1, week: 1 } }, { name: "U", hub: "https://caldera.social", unsub: "x", postal: "P" });
-  assert.ok(m.text.includes(`Your shield took ${B.fmtUsd(r.heldUsd)} off.`) && !m.text.includes("nothing landed"), m.text);
+  assert.ok(/\d+ shots? landed/.test(m.text) && !m.text.includes("none landed") && !m.text.includes("$"), m.text);
 });
 
 test("fallen: the city that took the most damage in dollars falls at the end of the night (raiders count); ties: more hits, then id", () => {

@@ -33,6 +33,7 @@ export interface GiftCtx {
   emailOf: (id: string) => string | null;
   /** the Armory email switch and time zone of a member, and their unsubscribe token */ prefs: (id: string) => { tz: string; mail: boolean; token: string };
   mailOn: () => boolean;
+  /** the member got (or may still get) the daily paper this morning: email 2 waits (one morning mail per member) */ held?: (id: string) => boolean;
   handle: (id: string) => string; nameOf: (id: string) => string;
   send: (m: { to: string; subject: string; html: string; text: string; src: string; kind: string; headers: Record<string, string>; learnProgram?: string }) => Promise<unknown>;
   unsubAll?: (id: string) => string | null;
@@ -105,6 +106,7 @@ export function giftMail(c: GiftCtx) {
         // "the next day": after the city is whole and the result is public (08:00 PT), 09:00-21:00 local, for 2 days
         const start = c.battleAt(night); if (now < wholeAt(lastNight(start)) || now > start + 48 * H) continue;
         const hr = Number(new Date(now).toLocaleString("en-US", { timeZone: r.tz, hour: "numeric", hourCycle: "h23" })) || 0; if (hr < 9 || hr >= 21) continue;
+        if (c.held?.(rcpt)) continue;   // before the claim: asked again on the next tick
         const t = claim(`${night}::${rcpt}`, 2, night, "", rcpt); if (!t) continue;
         const u = unsubOf(rcpt, r.token);
         // the bombs aimed at this city that night by buyers whose gift email 1 went: named only when the buyer chose

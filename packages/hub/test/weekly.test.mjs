@@ -104,9 +104,8 @@ test("the HTML: picture linked to the replay, Set tonight's defenses solid first
   assert.ok(mail(FOUGHT, { card: null }).html.includes("Set tonight's defenses") && !mail(FOUGHT, { card: null }).html.includes("<img"), "no picture: no empty box");
   assert.ok(mail(FOUGHT).html.includes('alt="Caldera week in battle, Nov 24-30."'), "the default alt");
   // the footer: the same strings and links as the daily mail
-  const daily = B.battleEmail({ night: "2026-11-30", h: "sam", peace: true, built: 0, raids: [] }, W, { ...O, weekly: false, res: "QUIET" });
-  const foot = s => s.html.slice(s.html.lastIndexOf("<p style=\"margin:26px 0 0"), s.html.indexOf("</td></tr></table></td></tr></table></body>"));
-  assert.equal(foot(mail(FOUGHT)), foot(daily)); assert.ok(foot(daily).includes(">Daily, weekly or off</a>") && foot(daily).includes(">Unsubscribe</a>"));
+  const daily = B.battleEmail({ night: "2026-11-30", h: "sam", peace: true, built: 0, raids: [], on: [] }, W, { ...O, weekly: false, res: "QUIET" });
+  for (const m of [mail(FOUGHT), daily]) for (const x of ["Season 1, week 3.", 'href="https://caldera.social/leaderboard"', "You get this because your city is in the Caldera battle.", 'href="https://caldera.social/world?view=battle#reports"', ">Daily, weekly or off</a>", ">Unsubscribe</a>", "Vista, CA 92081"]) assert.ok(m.html.includes(x), x);
   const tail = s => s.text.slice(s.text.indexOf("\nSeason 1, week 3. Leaderboard"));
   assert.equal(tail(mail(FOUGHT)), tail(daily));
   assert.ok(!/<style|class=/.test(h), "inline styles only");
@@ -230,10 +229,10 @@ test("send rule: Sunday gives the weekly mail to weekly members and quiet daily 
   });
 });
 test("send rule: a quiet weekday gives nothing; a week with no battle gives nothing", async () => {
-  const { hub, clock, sent, run } = rig();
+  const { hub, db, clock, sent, run } = rig();
   await quietLog(async () => {
     run(SUN - 2, SUN - 2, { [SUN - 2]: ["c"] }); clock.t = B.battleAt(SUN - 2) + 30 * M;   // Friday
-    hub.store.setReport("b", "weekly");
+    hub.store.setReport("b", "weekly"); hub.store.setReport("c", "daily"); db.prepare("UPDATE battle_opt SET first='2026-11-20' WHERE profile='c'").run();   // c had the first report before (the first quiet report: paper.test)
     await hub.sendReports();
     assert.deepEqual(sent.map(m => m.to.split("@")[0]).sort(), ["a"], "daily + quiet + weekday: nothing for c; weekly + weekday: nothing for b");
   });

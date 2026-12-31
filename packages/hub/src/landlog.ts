@@ -81,6 +81,15 @@ export function landLog(c: { q: Q; now?: () => number; fetch: (url: string, init
       const login = on.get(r.lc); if (!login) continue; const s = W[r.kind]! * Math.min(r.n, 5), o = best.get(r.k); if (!o || s > o.s) best.set(r.k, { s, e: [r.t, "land", "@" + login, r.n, r.kind] }); }
     return [...best.values()].map(x => x.e).sort((a, b) => a[0] - b[0]);
   }
+  /** the daily paper: the public repository with the most pushes in a time span, on a land that is on the map today (paper.ts E5) */
+  function topPushes(from: number, end: number): { login: string; repo: string; n: number } | null {
+    if (!c.ready()) return null;
+    const on = new Map(c.lands().map(l => [l.lc, l.login] as [string, string]));
+    for (const r of q("SELECT lc, repo, COUNT(*) n FROM land_events WHERE kind='push' AND ts >= ? AND ts < ? GROUP BY 1,2 ORDER BY 3 DESC, 2 LIMIT 40").all(from, end) as any[]) {
+      const login = on.get(r.lc); if (login && !c.out(login)) return { login, repo: String(r.repo), n: Number(r.n) };
+    }
+    return null;
+  }
   /** a removal, a claim, or a land that left the map */
   function forget(lc: string) { q("DELETE FROM land_events WHERE lc=?").run(lc); q("DELETE FROM land_polls WHERE lc=?").run(lc); clear(); }
   let prunedAt = 0;
@@ -155,6 +164,6 @@ export function landLog(c: { q: Q; now?: () => number; fetch: (url: string, init
       organizations: c.lands().filter(l => l.org).length, lands_with_an_event_24h: one("SELECT COUNT(DISTINCT lc) n FROM land_events WHERE ts>=?", at - DAY), oldest_event: (q("SELECT MIN(ts) t FROM land_events").get() as any)?.t ? new Date((q("SELECT MIN(ts) t FROM land_events").get() as any).t).toISOString() : null,
       calls_today: d?.calls || 0, lowest_budget_today: d?.min_left ?? null, stops_today: d?.stops || 0 };
   }
-  return { on: () => c.ready() && !!c.auth(), gh, week, tick, pollOne, prune, forget, repoWork, counts, film, stats, holdUntil: () => holdUntil };
+  return { on: () => c.ready() && !!c.auth(), gh, week, tick, pollOne, prune, forget, repoWork, counts, film, topPushes, stats, holdUntil: () => holdUntil };
 }
 export type LandLog = ReturnType<typeof landLog>;

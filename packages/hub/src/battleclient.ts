@@ -358,7 +358,16 @@ export function battleClient() {
     return fetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
       .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j && j.error || r.status); return j; }); });
   }
-  function load(e) { return fetch('/v1/world/battle', { cache: e ? 'no-store' : 'default', credentials: 'same-origin' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) { if (d) { data = d; window.CALDERA_PEOPLE = d.people || null; if (api()) api().view(on, d); stats(); } return d; }).catch(function () {}); }
+  /** the night a mail's replay link names (?night=): its shots stand in for the last finished night until the replay stops */
+  var nightP = U && U.searchParams.get('night'), oldN = null, nowD = null;
+  function withOld(d) {
+    nowD = d; if (!oldN || !d) return d; var o = {}, k; for (k in d) o[k] = d[k];
+    if (d.live && d.prev) o.prev = oldN; else for (k in oldN) o[k] = oldN[k];
+    return o;
+  }
+  function oldOff() { if (!oldN) return; oldN = null; data = nowD || data; if (on && api()) api().view(true, data); stats(); }
+  function nightDay(n) { var m = /^\d{4}-(\d\d)-(\d\d)$/.exec(n || ''); return m ? ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][+m[1] - 1] + ' ' + +m[2] : ''; }
+  function load(e) { return fetch('/v1/world/battle', { cache: e ? 'no-store' : 'default', credentials: 'same-origin' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) { if (d) { data = withOld(d); window.CALDERA_PEOPLE = d.people || null; if (api()) api().view(on, data); stats(); } return d; }).catch(function () {}); }
   function stats() { lastRender(); lists(); setTab(tab); if (meLoaded && !me) render(); }
   // ---------------------------------------------------------------- the view: shown and hidden by the switcher (growthclient.ts)
   var chip = null, chipT = 0, pollT = 0;
@@ -374,7 +383,7 @@ export function battleClient() {
     if (!chip) { chip = document.createElement('div'); chip.className = 'b-chip'; chip.setAttribute('role', 'timer'); chip.setAttribute('aria-live', 'off'); chip.innerHTML = '<i></i><span class="b-ct"></span>'; if (stage) stage.appendChild(chip); }
     var ct = chip.querySelector('.b-ct'), t;
     if (ph.replay && ph.board && !ph.demo) scoutDone('replay');   // the Scout order: the replay reached the results board
-    if (ph.replay) { chip.classList.toggle('rebuild', ph.stage === 'rebuild'); t = '<b>' + (ph.demo ? 'Demo replay' : 'Replay') + '</b> ' + esc((ph.stage === 'beat' || ph.stage === 'pre' ? 'Strike ' + ph.beat + ' of ' + ph.beats + (ph.label ? ' · ' + ph.label : '') : ph.label || '') + (ph.paused ? ' · paused' : '')); if (ct.innerHTML !== t) ct.innerHTML = t; hud(ph); return; }
+    if (ph.replay) { chip.classList.toggle('rebuild', ph.stage === 'rebuild'); t = '<b>' + (ph.demo ? 'Demo replay' : 'Replay' + (nightP && nightDay(fin().night) ? ', ' + nightDay(fin().night) : '')) + '</b> ' + esc((ph.stage === 'beat' || ph.stage === 'pre' ? 'Strike ' + ph.beat + ' of ' + ph.beats + (ph.label ? ' · ' + ph.label : '') : ph.label || '') + (ph.paused ? ' · paused' : '')); if (ct.innerHTML !== t) ct.innerHTML = t; hud(ph); return; }
     var left = (startAt() || 0) - nowS(), reb = ph.seg === 'rebuild' && left > 0, n = ph.total || 0;
     if (reb) t = 'Cranes rebuild until <b>08:00 PT</b>';
     else if (left <= 0 || data.live) t = '<b>Battle running</b>';
@@ -560,13 +569,19 @@ export function battleClient() {
     on = true; if (bar) bar.hidden = false; document.documentElement.classList.add('w-battle');
     if (api()) { api().layers(layers); api().view(true, data); }
     stats(); load(); mine(); chipTick(); clearInterval(chipT); chipT = setInterval(chipTick, 1000); clearInterval(pollT); pollT = setInterval(function () { load(); }, 600000);
-    var shotP = U && U.searchParams.get('shot'), nightP = U && U.searchParams.get('night');
+    if (layers.replay && replayMode !== 'demo' && nightDay(nightP) && nightP !== fin().night) {
+      nowD = data; var go = function (d) { if (!on || !layers.replay) return; if (d && d.shots && d.shots.length) { oldN = d; data = withOld(nowD); if (api()) api().view(true, data); stats(); } start(); };   // not kept: the newest night, with its date
+      fetch('/v1/world/battle?night=' + nightP, { credentials: 'same-origin' }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }).then(go);
+    } else start();
+  }
+  function start() {
+    var shotP = U && U.searchParams.get('shot');
     if (layers.replay && shotP != null && /^\d+$/.test(shotP) && (fin().shots || [])[+shotP] && (!nightP || nightP === fin().night)) { rpGapsLoad(); rpStart([+shotP], null, true); }
     else if (layers.replay) play(replayMode, true); else maybeSummary();
   }
   function hide() {
     on = false; stopPlay(); closeHow(); popClose(false); if (bar) bar.hidden = true; document.documentElement.classList.remove('w-battle'); if (api()) api().view(false); clearInterval(chipT); clearInterval(pollT); if (chip) { chip.remove(); chip = null; }
-    try { var u = new URL(location.href); if (u.searchParams.has('layers') || u.searchParams.has('replay')) { u.searchParams.delete('layers'); u.searchParams.delete('replay'); history.replaceState(history.state, '', u.pathname + u.search + u.hash); } } catch (e) {}
+    try { var u = new URL(location.href); if (u.searchParams.has('layers') || u.searchParams.has('replay')) { u.searchParams.delete('layers'); u.searchParams.delete('replay'); u.searchParams.delete('night'); history.replaceState(history.state, '', u.pathname + u.search + u.hash); } } catch (e) {}
   }
   // the Armory yard on the map (plugin cityarmory.ts): a tap on your own yard opens the Armory panel in the Battle view; anyone
   // else's (or a signed-out viewer) gets the city card as before. Who you are is asked once, on the first tap of a yard.
@@ -686,7 +701,7 @@ export function battleClient() {
   addEventListener('hashchange', function () { var h = location.hash.slice(1); if (TABS.indexOf(h) >= 0) setTab(h); });
   // ---------------------------------------------------------------- replay: the cinematic strike-by-strike replay (or the demo)
   var cap = q('[data-b="cap"]'), hudT = 0;
-  function stopPlay() { var had = !!hudEl; try { if (api() && api().full && api().full()) api().full(false); } catch (e) {} setTimeout(fsSync, 60); if (playing) { clearTimeout(playing); playing = null; } clearInterval(hudT); hudT = 0; document.documentElement.classList.remove('w-replay'); document.documentElement.classList.remove('fb-hide'); if (api() && api().stop) api().stop(); hudOff(); if (cap) cap.textContent = ''; var b = q('[data-bl="replay"]'); if (b) b.setAttribute('aria-pressed', 'false'); var d = q('[data-bdemo]'); if (d) d.setAttribute('aria-pressed', 'false'); layers.replay = false; chipTick(); var wasRp = rpQ; rpQ = null; rpEndOff(); if (wasRp) markPlaying(); if (had) { var rb = mapReplay(); if (rb) try { rb.focus({ preventScroll: true }); } catch (e) {} } }
+  function stopPlay() { var had = !!hudEl; try { if (api() && api().full && api().full()) api().full(false); } catch (e) {} setTimeout(fsSync, 60); if (playing) { clearTimeout(playing); playing = null; } clearInterval(hudT); hudT = 0; document.documentElement.classList.remove('w-replay'); document.documentElement.classList.remove('fb-hide'); if (api() && api().stop) api().stop(); hudOff(); if (cap) cap.textContent = ''; var b = q('[data-bl="replay"]'); if (b) b.setAttribute('aria-pressed', 'false'); var d = q('[data-bdemo]'); if (d) d.setAttribute('aria-pressed', 'false'); layers.replay = false; chipTick(); var wasRp = rpQ; rpQ = null; rpEndOff(); if (wasRp) markPlaying(); oldOff(); if (had) { var rb = mapReplay(); if (rb) try { rb.focus({ preventScroll: true }); } catch (e) {} } }
   // ---------------------------------------------------------------- a replay for each shot (Mike 11-26: "see the exact hit of each one"; design reports/2026-11-26-shot-replay/DESIGN.md)
   var RLINK = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.8 9.2a2.6 2.6 0 0 0 3.7 0l2.2-2.2a2.6 2.6 0 0 0-3.7-3.7l-.9.9M9.2 6.8a2.6 2.6 0 0 0-3.7 0L3.3 9a2.6 2.6 0 0 0 3.7 3.7l.9-.9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
   var RAGAIN = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8a5 5 0 1 0 1.5-3.6M3 2.5v2.8h2.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';

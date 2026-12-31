@@ -35,6 +35,7 @@
  *    7 active days; streak shields (50% at 7 days, 95% at 30); per-capita strength and scoring; never hit by the same rival
  *    two nights running; quiet plots (14 days idle) can't be targeted. Manual fire: aim up to 3 of tonight's shots.
  */
+import { PAPER_MAX, PAPER_FILM, lineText, pick as pickLines, type PaperLine } from "./paper";
 import type { CrewPlan } from "./crew";
 import { DAY, dayOf, dayOf as dayOfUtc, dayKey, aiMult, streakMult, RULES, type GEvent, type SimOut } from "./growth";
 
@@ -695,6 +696,9 @@ export interface MailOpts {
   world?: { range: string; battles: number; hits: number; usd: number; tops: { h: string; usd: number }[]; hard: { h: string; usd: number; fell: number }[]; leaders: { h: string; usd: number }[] } | null;
   /** weekly: why this member gets it (a daily member after a quiet Sunday, or a member who chose weekly) */ why?: "quiet" | "chose";
   /** the day of the night, for the wordmark row ("Nov 24") */ date?: string;
+  /** the daily paper (paper.ts): the morning's date and night number, the lines of both halves, the cities this member fired at
+   *  (public handles), its own lots of that build day, and nightOne false when it was in a battle before without a mail */
+  paper?: { night: number; date: string; battle: PaperLine[]; build: PaperLine[]; at: string[]; lots: number; nightOne?: boolean } | null;
 }
 /** The battle mail: the picture and the two buttons first (Replay is easy to find), then the report as today, the podium at a
  *  season end, one promoted card, the footer. HTML: tables and inline styles only, light only. Text: the order of today.
@@ -777,49 +781,74 @@ ${H(`THE WORLD, ${esc(RANGE)}`)}${world.map(l => P(esc(l))).join("")}`;
     return { subject: subject.replace(/[^\x20-\x7e]/g, ""), text, html: shell(subject, preheader, firstHtml, `Week in battle, ${wd.range}`, body), preheader };
   }
 
-  const res = o.res || "LOST", mv = o.move || 0;
-  const rankLine = o.rank ? `Season rank ${o.rank}${mv > 0 ? `, up ${mv}` : mv < 0 ? `, down ${-mv}` : ", no change"}.` : null;
-  // YOUR CITY
-  const C: string[] = [];
-  if (r.peace) { C.push(`Peaceful zone: no missiles in or out.`, r.built ? `${n1(r.built, "lot")} built yesterday.` : "No new lots yesterday."); }
+  // ---------------------------------------------------------------- the daily mail: the morning paper (cal-product-daily-paper-v1;
+  // design/daily-paper/mail.html): one hero sentence, one button, two short halves. Two palettes: inline = light, classes = dark.
+  const res = o.res || "LOST", mv = o.move || 0, bare = (h: string) => String(h || "").replace(/^@/, ""), pp = o.paper, me = bare(r.h);
+  const clean = (x: string) => x.replace(/[^\x20-\x7e]/g, "");
+  const film = `${hub}/world?view=battle&replay=1&night=${r.night}${me ? `&city=${encodeURIComponent(me)}` : ""}`;   // an old mail plays its own night while it is kept
+  const tag = (u: string, c: string) => { const [a, h] = u.split("#") as [string, string?]; return `${a}${a.includes("?") ? "&" : "?"}utm_source=paper&utm_medium=email&utm_content=${c}${h ? "#" + h : ""}`; };
+  const quiet = res === "QUIET" || !!r.peace, inN = r.raids.reduce((t, x) => t + x.shots, 0), inHit = r.raids.reduce((t, x) => t + x.landed, 0), wn = o.winner ? bare(o.winner) : null;
+  const hits = (hit: number, n: number, on = "") => hit === n ? `${n1(n, "shot")} landed${on}.` : `${hit} of ${n1(n, "shot")} landed${on}.`;
+  const night1 = !!o.first && (!pp || pp.nightOne !== false);
+  const subject = clean(quiet ? (o.first ? `Your city is in the Caldera battle. ${night1 ? "Night one" : "Last night"} was quiet` : "Last night was quiet for your city")
+    : o.mine ? "Last night: your city won the night" : loopSubject({ res, winner: wn, mine: false }).replace(/@/g, ""));
+  const hero = quiet ? `A quiet ${night1 ? "first " : ""}night. No missiles in or out of your city.`
+    : res === "FELL" ? "Your city fell. It is whole again by 08:00 PT."
+    : res === "WON" ? `${o.mine || !wn ? "Your city won the night." : "Your city won too: it dealt more than it took."} ${hits(r.landed, r.fired)}`
+    : res === "HELD" ? `Your city held. ${n1(inN, "shot")} came in${inHit ? " and the shield took most of the blast." : ", none landed."}`
+    : `Your city lost the night. ${hits(inHit, inN)}`;
+  // the member's own lines first, then the paper's lines (the same ones as on /world), three in each half
+  const own: string[] = [], at = (pp?.at || r.on).map(bare).filter(Boolean);
+  if (quiet) own.push("Peaceful zone: no missiles in or out.");
   else {
-    C.push(r.fired ? `Armed by 19:45 PT: ${n1(r.fired, "missile")} bought with a ${fmtUsd(r.usd)} budget (the day's work).` : "Nothing armed by 19:45 PT: no work counted that day.");
-    if (r.fired) C.push(`Salvo at 20:00 PT: ${r.fired} fired, ${r.landed} landed${r.on.length ? " on " + r.on.slice(0, 3).join(", ") : ""}${r.dealtUsd > 0 ? `, ${fmtUsd(r.dealtUsd)} of damage` : ""}.`);
-    if (!r.raids.length) C.push("No missiles came your way.");
-    else C.push(r.taken > 0 ? `Hits on your towers: ${fmtUsd(r.takenUsd)} of damage from ${r.raids.map(x => x.from).join(", ")}${r.tiers ? ` (${n1(r.tiers, "tower")} hit${r.fires ? `, ${r.fires} caught fire` : ""})` : ""}.${r.heldUsd > 0 ? ` Your shield took ${fmtUsd(r.heldUsd)} off.` : ""}${res === "FELL" ? " Your city fell." : ""} Cranes rebuild overnight, whole by 08:00 PT.` : `Your shield held: ${r.raids.map(x => x.from).join(", ")} fired at you, nothing landed.`);
+    if (r.fired && res !== "WON") own.push(`You fired ${n1(r.fired, "shot")}${!at.length ? "" : at.length > 2 ? ` at ${at.length} cities` : ` at ${at.join(" and ")}`}. ${r.fired === 1 ? (r.landed ? "It landed." : "It did not land.") : r.landed === r.fired ? "All landed." : r.landed ? `${r.landed} landed.` : "None landed."}`);
+    if (inN && res !== "HELD" && inHit < inN) own.push(`Your shield held ${inN - inHit} of ${n1(inN, "shot")}. The city is whole again.`);
+    else if (inN && (res === "WON" || res === "FELL")) own.push(`${n1(inN, "shot")} landed on your city. It is whole again.`);
     const bs = r.bombs || [];
-    if (bs.length) C.push(`Custom bombs on you: ${bs.length}. ${bs.slice(0, 5).map(b => `${bq(b)} from ${b.from}`).join(", ")}${bs.length > 5 ? `, and ${bs.length - 5} more` : ""}.`);
-    if (r.mine) C.push(`Your bombs: ${r.mine.n} flew, ${r.mine.hit ? `${r.mine.hit} hit.${r.mine.top ? ` ${bq(r.mine.top)} hit ${r.mine.top.on}.` : ""}` : "none hit: shields held."}`);
-    if (bs.length || r.mine) C.push(`Armory for the next battle: ${hub}/world?view=battle#armory`);
-    C.push(`Shield ${Math.round(r.shield * 100)}%${r.streak ? ` (${r.streak}-day streak)` : ""}.`);
-    if (rankLine) C.push(rankLine);
-    if (r.mvp) C.push(`MVP: ${r.mvp.repo}, ${n1(r.mvp.bricks, "brick")} laid.`);
+    if (bs.length) own.push(`Custom bombs on you: ${bs.length}. ${bs.slice(0, 2).map(b => `${bq(b)} from ${bare(b.from)}`).join(", ")}${bs.length > 2 ? `, and ${bs.length - 2} more` : ""}.`);
+    else if (r.mine) own.push(`Your custom bombs: ${r.mine.n} flew, ${r.mine.hit ? `${r.mine.hit} hit` : "none hit"}.`);
   }
-  // TODAY IN THE WORLD
-  const W: string[] = [], list = (xs: [string, number][], f: (n: number) => string) => xs.map(([h, n]) => `${h} ${f(n)}`).join(", ");
-  if (w.stacked && w.stacked.length) W.push(`Most ammo stacked: ${list(w.stacked, n => n1(n, "missile"))}`);
-  if (w.built.length) W.push(`Built the most: ${list(w.built, n => n1(n, "lot"))}`);
-  if (!r.peace) {
-    if (w.hit.length) W.push(`Towers hit the hardest: ${list(w.hit, n => `(${fmtUsd(n)})`)}`);
-    if (w.attackers.length) W.push(`Most hits landed: ${list(w.attackers, n => n1(n, "hit"))}`);
-    if (w.rivalry) W.push(`Rivalry of the day: ${w.rivalry[0]} vs ${w.rivalry[1]}${w.rivalry[2] > 1 ? `, ${w.rivalry[2]} days running` : ""}`);
-    W.push("Cranes rebuild every tower overnight; by 08:00 PT the world stands as it did.");
-  }
-  // text: the order of today
-  const T: string[] = [];
-  if (o.first) T.push(`You get this after each nightly battle. Weekly or off: ${prefs}`, "");
-  T.push(...heyT);
-  T.push("YOUR CITY", ...C, `Watch the replay: ${replay}`, `Set tonight's defenses: ${tonight}`, "", "TODAY IN THE WORLD", ...W);
+  const lots = pp ? pp.lots : r.built, mvp = r.mvp && r.mvp.bricks > 0 && !/^private:|private repo/i.test(r.mvp.repo) ? r.mvp : null;
+  const mine = lots > 0 ? [`Your city: ${n1(lots, "lot")} built.${mvp ? ` Most work went into ${mvp.repo.split("/").pop()}, ${n1(mvp.bricks, "brick")}.` : ""}`] : [];
+  type L = { t: string; h: string; u: string | null }; let ln = 0;
+  const half = (mineL: string[], ls: PaperLine[], skip: { who?: string[]; k?: string[] }): L[] => { const a = mineL.slice(0, PAPER_MAX).map(t => ({ t: clean(t), h: esc(clean(t)), u: null as string | null }));
+    for (const l of pickLines(ls, PAPER_MAX - a.length, skip)) { const t = lineText(l); a.push({ t, h: esc(t), u: tag(hub + (l.href === PAPER_FILM ? film.slice(hub.length) : l.href), "l" + ++ln) }); } return a; };
+  const B = half(own, pp?.battle || [], { who: [me] }), Y = half(mine, pp?.build || [], { who: [me] });
+  const dateRow = [pp?.date || o.date || dateLong(r.night), pp && pp.night > 0 ? `night ${pp.night}` : "", o.rank ? `season rank ${o.rank}${mv > 0 ? `, up ${mv}` : mv < 0 ? `, down ${-mv}` : ""}` : ""].filter(Boolean).join(" - ");
+  const NEXT = "Next battle tonight at 20:00 PT.", builtS = lots > 0 ? ` You built ${n1(lots, "lot")} yesterday.` : "";
+  const preheader = clean(quiet ? `No missiles in or out of your city.${builtS} ${NEXT}`
+    : res === "WON" ? `${r.landed === r.fired ? `${n1(r.fired, "shot")} of yours landed.` : `${r.landed} of ${r.fired} of your shots landed.`}${builtS} ${NEXT}`
+    : res === "HELD" ? `${n1(inN, "shot")} came in${inHit ? ", the shield took most of the blast." : ", none landed."}${builtS} ${NEXT}`
+    : res === "FELL" ? `Your city fell${r.raids.length === 1 ? ` to ${bare(r.raids[0]!.from)}` : ""}. It is whole again by 08:00 PT. ${NEXT}`
+    : `${hits(inHit, inN, " on your city")}${inHit < inN ? ` The shield held ${inN - inHit}.` : ""} Whole again by 08:00 PT. ${NEXT}`);
+  const bt = quiet ? { u: tag(tonight, "btn"), t: "Set tonight's defenses" } : { u: tag(film, "btn"), t: "Watch the replay" };
+  const also = quiet ? { u: tag(film, "also"), t: "Watch last night's battle" } : { u: tag(tonight, "also"), t: "Set tonight's defenses" };
+  const T: string[] = [...heyT, hero, dateRow, "", `${bt.t}: ${bt.u}`];
+  if (B.length) T.push("", "LAST NIGHT'S BATTLE", ...B.map(l => l.t)); if (Y.length) T.push("", "YESTERDAY'S BUILD", ...Y.map(l => l.t));
+  T.push("", NEXT, `${also.t}: ${also.u}`); if (o.first) T.push("", `You get this after each nightly battle. Weekly or off: ${prefs}`);
   const text = tailText(T);
-  const subject = (o.res ? loopSubject({ res, winner: o.winner ?? null, mine: !!o.mine }) : battleSubject(r)).replace(/[^\x20-\x7e]/g, "");
-  const preheader = `Dealt ${fmtUsd(r.dealtUsd)}, took ${fmtUsd(r.takenUsd)}, shield held ${fmtUsd(r.heldUsd)}.${o.rank ? ` Season rank ${o.rank}.` : ""} Next battle tonight at 20:00 PT.`;
-  const firstHtml = o.first ? `<p style="margin:0 0 14px;font-size:13px;color:#6B6878">You get this after each nightly battle. ${A(prefs, "Weekly or off")}.</p>` : "";
-  const body = `${img("Caldera battle, last night.")}
-<div style="padding:16px 0 4px">${btn(replay, "Watch the replay", true)}${btn(tonight, "Set tonight's defenses", false)}</div>
-${first ? P(`Hey ${esc(first)},`) : ""}
-${H("YOUR CITY")}${C.map(l => P(linkify(l))).join("")}
-${H("TODAY IN THE WORLD")}${W.map(l => P(linkify(l))).join("")}`;
-  return { subject, text, html: shell(subject, preheader, firstHtml, `Nightly battle, ${o.date || dateLong(r.night)}`, body), preheader };
+  const SERIF = "Georgia,'Times New Roman',serif", MONO = "Menlo,Consolas,'Courier New',monospace";
+  const halfHtml = (title: string, a: L[]) => !a.length ? "" : `<tr><td style="padding:20px 24px 0"><p class="p-s p-i" style="margin:0 0 4px;font:700 15px/1.3 ${SERIF};color:#0D0D10;border-top:2px solid #24222B;padding-top:10px">${title}</p>
+${a.map((l, i) => `<p class="p-t${i ? " p-r" : ""}" style="margin:0;padding:8px 0;font:400 16px/1.5 ${FONT};color:#24222B;overflow-wrap:anywhere${i ? ";border-top:1px solid #EEECF4" : ""}">${l.u ? `<a class="p-t" href="${esc(l.u)}" style="color:#24222B;text-decoration:none">${l.h}</a>` : l.h}</p>`).join("\n")}</td></tr>`;
+  const link = (u: string, t: string) => `<a class="p-l" href="${esc(u)}" style="color:#6E4FE0">${t}</a>`, mut = (u: string, t: string) => `<a class="p-m" href="${esc(u)}" style="color:#6B6878">${t}</a>`;
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark"><title>${esc(subject)}</title>
+<style>:root{color-scheme:light dark;supported-color-schemes:light dark}@media (max-width:480px){.p-w{padding:0!important}.p-h{font-size:26px!important}}
+@media (prefers-color-scheme:dark){.p-b,.p-w{background:#17171A!important}.p-c{background:#1C1C1F!important}.p-t,.p-x p,.p-x td,.p-x a{color:#DADADF!important}.p-s{color:#F2F2F5!important}.p-m{color:#9A9AA3!important}.p-i{border-color:#F2F2F5!important}.p-r,.p-x td,.p-x table{border-color:#2A2A2E!important}.p-l{color:#B39DFA!important}.p-a{background:#8B6CF6!important;color:#0D0D10!important}}</style></head>
+<body class="p-b" style="margin:0;padding:0;background:#F6F6F7">
+<div style="display:none;max-height:0;overflow:hidden">${esc(preheader)}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td class="p-w" align="center" style="padding:20px 0;background:#F6F6F7">
+<table class="p-c" role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;margin:0 auto;background:#FFFFFF;border-collapse:collapse;text-align:left">
+<tr><td style="padding:20px 24px 0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td class="p-s" style="font:700 18px/1.2 ${SERIF};color:#0D0D10">Caldera</td><td class="p-m" align="right" style="font:400 13px/1.2 ${FONT};color:#6B6878">Morning paper</td></tr></table></td></tr>
+<tr><td style="padding:20px 24px 0"><h1 class="p-s p-h" style="margin:0;font:700 30px/1.2 ${SERIF};color:#0D0D10">${esc(hero)}</h1><p class="p-m" style="margin:10px 0 0;font:400 12px/1.5 ${MONO};color:#6B6878">${esc(dateRow)}</p></td></tr>
+${o.card ? `<tr><td style="padding:16px 24px 0"><a href="${esc(tag(film, "card"))}" style="display:block;background:#0B0D13;border-radius:8px;color:#F4F6FA;font-size:14px;text-decoration:none"><img src="${esc(o.card)}" width="512" alt="${esc(o.alt || "Caldera battle, last night.")}" style="display:block;width:100%;height:auto;border:0;border-radius:8px;color:#F4F6FA;background:#0B0D13;font:14px/1.4 sans-serif"></a></td></tr>` : ""}
+<tr><td style="padding:20px 24px 0"><a class="p-a" href="${esc(bt.u)}" style="display:inline-block;padding:13px 22px;border-radius:999px;background:#6D4AE8;color:#FFFFFF;font:600 15px/1.2 ${FONT};text-decoration:none">${esc(bt.t)}</a></td></tr>
+${halfHtml("Last night's battle", B)}${halfHtml("Yesterday's build", Y)}
+<tr><td class="p-t" style="padding:16px 24px 0;font:400 14px/1.5 ${FONT};color:#24222B">${NEXT} ${link(also.u, esc(also.t))}</td></tr>
+${o.first ? `<tr><td class="p-t" style="padding:12px 24px 0;font:400 14px/1.5 ${FONT};color:#24222B">You get this after each nightly battle. ${link(prefs, "Weekly or off.")}</td></tr>` : ""}
+${podHtml || adHtml ? `<tr><td class="p-x" style="padding:0 24px;font:400 15px/1.55 ${FONT};color:#24222B">${podHtml}${adHtml}</td></tr>` : ""}
+<tr><td style="padding:24px"><div class="p-m p-r" style="border-top:1px solid #EEECF4;padding-top:14px;font:400 12px/1.6 ${FONT};color:#6B6878">Season ${sn}, week ${w.season.week}. ${mut(hub + "/leaderboard", "Leaderboard")}<br>You get this because your city is in the Caldera battle. ${mut(prefs, "Daily, weekly or off")} - ${mut(o.unsub, "Unsubscribe")}<br>${esc(o.postal)}</div></td></tr>
+</table></td></tr></table></body></html>`;
+  return { subject, text, html, preheader };
 }
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 /** "2026-11-24" -> "Nov 24" */

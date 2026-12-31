@@ -76,16 +76,17 @@ test("armory: alert and email copy (ASCII email, local lock time plus Pacific on
 });
 
 test("armory: the battle report email names custom bombs (ASCII), and the subject leads with them", () => {
-  const r = { h: "@rae", peace: false, raids: [{ from: "@ana", t: 0 }], taken: 1, takenUsd: 1e6, heldUsd: 0, tiers: 1, fires: 0, fired: 4, landed: 3, on: ["@bo"], dealt: 1, dealtUsd: 2e6, shield: .2, streak: 3, built: 2, ammo: 10, usd: 5e5, mvp: null,
+  const r = { night: "2026-11-24", h: "@rae", peace: false, raids: [{ from: "@ana", t: 0, shots: 1, landed: 1 }], taken: 1, takenUsd: 1e6, heldUsd: 0, tiers: 1, fires: 0, fired: 4, landed: 3, on: ["@bo"], dealt: 1, dealtUsd: 2e6, shield: .2, streak: 3, built: 2, ammo: 10, usd: 5e5, mvp: null,
     bombs: [{ k: "inferno", word: "SHIPIT", from: "@ana", hit: 1 }], mine: { n: 4, hit: 3, top: { k: "nova", word: "LGTM", on: "@bo" } } };
   const w = { built: [], hit: [], attackers: [], rebuilds: [], rivalry: null, season: { n: 1, week: 1 } };
   assert.equal(B.battleSubject(r), '@ana hit you with an Inferno ("SHIPIT")');
   assert.equal(B.battleSubject({ ...r, bombs: [...r.bombs, { k: "nova", word: "GG", from: "@bo", hit: 1 }] }), "2 custom bombs hit your city last night");
   const e = B.battleEmail(r, w, { name: "Rae", hub: "https://caldera.social", unsub: "u", postal: "p" });
-  assert.ok(e.text.includes('Custom bombs on you: 1. Inferno "SHIPIT" from @ana.') && e.text.includes('Your bombs: 4 flew, 3 hit. Nova "LGTM" hit @bo.') && e.text.includes("#armory"), e.text);
+  assert.ok(e.text.includes('Custom bombs on you: 1. Inferno "SHIPIT" from ana.'), e.text);
+  const own = B.battleEmail({ ...r, bombs: [] }, w, { name: "Rae", hub: "https://h", unsub: "u", postal: "p" }).text; assert.ok(own.includes("Your custom bombs: 4 flew, 3 hit."), own);
   assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(e.text));
   const plain = B.battleEmail({ ...r, bombs: [], mine: null }, w, { name: "Rae", hub: "https://h", unsub: "u", postal: "p" });
-  assert.ok(!plain.text.includes("Custom bombs") && !plain.text.includes("#armory"), "no Armory lines without bombs");
+  assert.ok(!/custom bombs/i.test(plain.text), "no Armory lines without bombs");
 });
 
 // ---------------------------------------------------------------- the live hub

@@ -17,14 +17,14 @@ function rig(o = {}) {
   const night = Math.floor(clock / DAY) + 1;   // tonight's battle: 20:00 PT Nov 18
   const people = { s: { handle: "sender", name: "Sam Sender", email: "s@x.test" }, r: { handle: "rae", name: "Rae Lee", email: "r@x.test" }, k: { handle: "kai", name: "Kai", email: null }, t: { handle: "tok", name: "To", email: "t@x.test", tz: "Asia/Tokyo" } };
   const prefs = { r: { mail: true } };
-  let mailOn = true, summary = null, ran = false;
+  const held = new Set(); let mailOn = true, summary = null, ran = false;
   const G = GM.giftMail({ q, hub: "https://hub.test", now: () => clock, postal: "PO", A, battleAt: n => n * DAY + 4 * H, ran: () => ran, summary: () => summary,
     emailOf: id => people[id]?.email || null, prefs: id => ({ tz: people[id]?.tz || "America/Los_Angeles", mail: prefs[id]?.mail !== false, token: "tk-" + id }),
     mailOn: () => mailOn, handle: id => "@" + (people[id]?.handle || id), nameOf: id => people[id]?.name || "", send: async m => { sent.push(m); return true; },
-    unsubAll: id => "https://hub.test/v1/email/unsub?t=all-" + id, fmtUsd: n => "$" + Math.round(n / 1000) + "K" });
+    held: id => held.has(id), unsubAll: id => "https://hub.test/v1/email/unsub?t=all-" + id, fmtUsd: n => "$" + Math.round(n / 1000) + "K" });
   const buy = (p, items) => { const r = A.buy(p, night, items, clock); assert.ok(r.ok, JSON.stringify(r)); return r.ids.map(i => A.get(i)); };
   q("INSERT INTO ledger VALUES ('s', 1000, 'test', 'x', '2026-01-01')").run(); q("INSERT INTO ledger VALUES ('r', 1000, 'test', 'x', '2026-01-01')").run();
-  return { db, q, A, G, sent, night, buy, people, prefs, set: v => { if ("now" in v) clock = v.now; if ("mailOn" in v) mailOn = v.mailOn; if ("summary" in v) summary = v.summary; if ("ran" in v) ran = v.ran; }, now: () => clock };
+  return { db, q, A, G, sent, night, buy, held, people, prefs, set: v => { if ("now" in v) clock = v.now; if ("mailOn" in v) mailOn = v.mailOn; if ("summary" in v) summary = v.summary; if ("ran" in v) ran = v.ran; }, now: () => clock };
 }
 const res = () => { const r = { status: 0, headers: {}, body: null, writeHead(s, h) { r.status = s; r.headers = h || {}; }, end(b) { r.body = b; } }; return r; };
 const get = async (G, path) => { const u = new URL("https://hub.test" + path), r = res(); const hit = await G.route({ method: "GET" }, r, u.pathname, u); return { hit, ...r }; };
@@ -77,6 +77,14 @@ test("email 2: the next morning, only when the summary names them, once", async 
   assert.equal(m.subject, "Your city made the battle summary"); assert.match(m.text, /A Nova from someone, with the word GG/, "the gift bomb, unnamed");
   assert.ok(m.html.includes("/email/go?t=") && decodeURIComponent(m.html).includes("/feed/p/p123"), "links to the summary post through the click log");
   assert.equal(await R.G.tick(), 0, "once"); assert.equal(R.sent.filter(x => x.src === "armory-gift-2").length, 1);
+});
+
+test("email 2 waits while the daily paper is the member's morning mail, then goes once; email 1 never waits", async () => {
+  const R = rig(); R.held.add("r");
+  assert.equal(await R.G.afterBuy("s", R.night, R.buy("s", [{ kind: "nova", word: "GG", target: "r" }])), 1, "email 1 at once");
+  const salvo = R.night * DAY + 4 * H; R.set({ ran: true, summary: { postId: "p123", top: [], hit: [["r", { f: 41000, towers: 2 }]] } });
+  R.set({ now: salvo + 13 * H }); assert.equal(await R.G.tick(), 0, "held, not lost"); assert.equal(R.sent.filter(x => x.src === "armory-gift-2").length, 0);
+  R.held.clear(); R.set({ now: salvo + 19 * H }); assert.equal(await R.G.tick(), 1); assert.equal(await R.G.tick(), 0, "once");
 });
 
 test("tracking: the countdown opens, the pixel opens, clicks redirect only to our pages; stats per step", async () => {
