@@ -228,7 +228,7 @@ test("/world: the Orpheus fleet row (newest first, gold chips), the Layers toggl
   assert.match(h, /<button type="button" class="of-row-l" id="of-only" aria-pressed="false" title="Show only the Orpheus fleet on the map">.*Orpheus fleet<b>2<\/b><\/button>/);
   assert.ok(h.indexOf('data-h="bo"') < h.indexOf('data-h="ada"'), "newest link first");
   assert.match(h, /<a class="of-chip" role="listitem" href="\/world\?focus=bo" data-h="bo"><i>B<\/i>@bo<\/a>/);
-  assert.match(h, /<a class="of-chip gold" role="listitem" href="\/world\?focus=ada" data-h="ada" title="Founding Fleet"><i><img src="\/@ada\/img\/a\.png" alt=""><\/i>@ada<svg/);
+  assert.match(h, /<a class="of-chip gold" role="listitem" href="\/world\?focus=ada" data-h="ada" title="Founding Fleet"><i><img fetchpriority="low" decoding="async" loading="lazy" src="\/@ada\/img\/a\.png" alt=""><\/i>@ada<svg/);
   assert.doesNotMatch(h, /data-h="zed"/, "only members on this map");
   assert.match(h, /<a class="of-row-a" href="https:\/\/useorpheus\.com\/\?utm_source=caldera&amp;utm_medium=map&amp;utm_campaign=tie&amp;ref=cy" target="_blank" rel="noopener">Try Orpheus free<\/a>/);
   assert.match(h, /<button id="t-orph" aria-pressed="false" aria-label="Orpheus fleet" title="Show only members who run Orpheus">/);

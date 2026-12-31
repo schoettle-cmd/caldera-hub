@@ -142,7 +142,7 @@ export function fleetRow(list: FleetChip[], o: { world: boolean; viewer?: string
   if (!list.length) return "";
   const chip = (c: FleetChip) => {
     const href = o.world ? `/world?focus=${encodeURIComponent(c.handle)}` : `/@${encodeURIComponent(c.handle)}/`;
-    const av = c.avatar ? `<img src="${esc(c.avatar)}" alt="">` : esc((c.name || c.handle).replace(/^@/, "").charAt(0).toUpperCase());
+    const av = c.avatar ? `<img fetchpriority="low" decoding="async" loading="lazy" src="${esc(c.avatar)}" alt="">` : esc((c.name || c.handle).replace(/^@/, "").charAt(0).toUpperCase());
     return c.founding ? `<a class="of-chip gold" role="listitem" href="${esc(href)}" data-h="${esc(c.handle)}" title="Founding Fleet"><i>${av}</i>@${esc(c.handle)}${mark(12)}</a>`
       : `<a class="of-chip" role="listitem" href="${esc(href)}" data-h="${esc(c.handle)}"><i>${av}</i>@${esc(c.handle)}</a>`;
   };
