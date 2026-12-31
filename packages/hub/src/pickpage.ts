@@ -48,7 +48,7 @@ button:focus-visible,a:focus-visible,select:focus-visible{outline:2px solid var(
 .pick .pl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pick .fact{color:var(--dim);font:13px var(--mono);font-variant-numeric:tabular-nums}
 .pick .tag{position:absolute;left:10px;top:-24px;font:11px var(--mono);background:#f4efe6;color:#0a0e18;border-radius:6px;padding:2px 6px}
-html[data-theme=light] .pick .tag{background:#1b1a17;color:#f4efe6}
+html[data-theme=light] .pick .tag{background:#1b1a17;color:#f4efe6;box-shadow:0 0 0 1px #f4efe6}
 #truth{position:absolute;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 32px);bottom:max(16px,env(safe-area-inset-bottom));text-align:center;font:12px var(--mono);color:#dfe4ee;background:rgba(10,14,24,.78);border-radius:6px;padding:3px 8px}
 /* alternative first screen: the cities are the buttons */
 body[data-state=alt] #ask{padding:12px 16px}
@@ -209,7 +209,7 @@ $('next').onclick=()=>{if(still>=NS-1)return finish(true);still++;T=stillT(still
 $('share').onclick=async()=>{ev('pick_share_tap');const url=DATA.url+'?p='+pick,text='I picked '+at(pick)+'. Which city do you think took less damage?';
  try{if(navigator.share&&matchMedia('(pointer:coarse)').matches){await navigator.share({title:document.title,text,url});return}await navigator.clipboard.writeText(text+' '+url);copied=true;fill()}catch(e){if(!e||e.name!=='AbortError'){$('hint').textContent=url}}};
 addEventListener('resize',()=>layout(true));
-let last=0;function frame(ms){const now=RM?3.55:ms/1000,raw=(ms-last)/1000,dt=Math.min(.1,raw);last=ms;
+let last=0;function frame(ms){const now=RM?3.55:ms/1000,raw=(ms-last)/1000,dt=Math.min(.25,raw);last=ms;
  if(mode==='film'&&playing){T+=dt;if(fpsT<2){fpsT+=Math.min(.25,raw);fpsN++;if(fpsT>=2&&fpsN/fpsT<20)setState('stills')}if(T>=FILM){T=FILM;finish(true)}}
  R.GY+=(gyT-R.GY)*.14;if(Math.abs(gyT-R.GY)<.5)R.GY=gyT;
  hud();const g=R.GY;R.GY=Math.round(g);drawScene(R,T,mode,mode==='film'&&RM?T:now);R.GY=g;requestAnimationFrame(frame)}

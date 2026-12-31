@@ -188,7 +188,7 @@ test("2: a shield at 0 or with no value has no dome and no flash; above 0 the do
 });
 test("3 and 5: the friend's label and the result bars use neutral colours, the same for both cities", () => {
   const h = G.pickPage(duel([row("a", "shell", .1)]), { js: "x", hub: "http://x", friend: "b", alt: false });
-  assert.match(h, /\.pick \.tag\{[^}]*background:#f4efe6;color:#0a0e18/); assert.match(h, /html\[data-theme=light\] \.pick \.tag\{background:#1b1a17;color:#f4efe6\}/);
+  assert.match(h, /\.pick \.tag\{[^}]*background:#f4efe6;color:#0a0e18/); assert.match(h, /html\[data-theme=light\] \.pick \.tag\{background:#1b1a17;color:#f4efe6;box-shadow:0 0 0 1px #f4efe6\}/);
   assert.ok(!/\.dm\.less/.test(h)); assert.ok(!G.pickScript().includes("' less'"));
 });
 test("4: a shell is a round ball with no flame and no smoke; the other weapons keep theirs in their own colour", () => {
