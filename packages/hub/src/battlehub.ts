@@ -848,7 +848,9 @@ var body={};body[b.dataset.k==='armory-open'?'armoryOpen':'armoryRemind']=on;fet
       // which mail: daily (the city fought), weekly (a weekly member on Sunday, or a daily member after a quiet Sunday), or none
       const why: "quiet" | "chose" | null = freq === "weekly" ? (sunday || o.force ? "chose" : null) : quietNight && sunday ? "quiet" : null;
       if (freq === "weekly" && !why) continue;
-      if (freq === "daily" && quietNight && !why && !o.force && !(paperOn() && !opt.first)) { out.push({ h: m.handle, skip: "nothing to report" }); continue; }
+      // the first report goes in the morning pass only: not at noon after a restart or a sign-up
+      const firstNow = paperOn() && !opt.first && now() < wholeAt(n) + PAPER_BY;
+      if (freq === "daily" && quietNight && !why && !o.force && !firstNow) { out.push({ h: m.handle, skip: "nothing to report" }); continue; }
       const to = c.emailOf(m.id); if (!to) { out.push({ h: m.handle, skip: "no confirmed email" }); continue; }
       // stop rule (GE 11-25): 4 weekly-quiet mails in a row with no open and no click stop that mail; the setting stays, and
       // the first night the city fights (a daily mail) ends the run, so the weekly-quiet mail comes back after it

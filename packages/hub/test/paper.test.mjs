@@ -200,6 +200,15 @@ test("the first report after a quiet night: once, daily and confirmed only; off,
   } finally { delete process.env.CALDERA_BATTLE_EMAIL; S.done(); }
 });
 
+test("the first report after a quiet night goes in the morning pass only: at noon nothing, the next morning one", async () => {
+  const S = await hubWith(["ana"], pt("2027-01-06T12:00:00")); process.env.CALDERA_BATTLE_EMAIL = "1";
+  try {
+    const n = B.lastNight(S.clock.t); quiet(S, n); S.confirm("ana", "ana@x.io");
+    await S.BT.sendReports(); assert.equal(S.reports().length, 0, "noon");
+    S.clock.t = pt("2027-01-07T08:10:00"); quiet(S, n + 1); await S.BT.sendReports(); assert.deepEqual(S.reports().map(m => m.to), ["ana@x.io"]);
+  } finally { delete process.env.CALDERA_BATTLE_EMAIL; S.done(); }
+});
+
 test("one morning mail: 'wait' before the paper, 'sent' after it, null for a member with no paper; the switches", async () => {
   const S = await hubWith(["ana", "bo", "cy"], pt("2027-01-06T07:30:00")); process.env.CALDERA_BATTLE_EMAIL = "1";
   try {
