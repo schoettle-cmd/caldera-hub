@@ -5,6 +5,7 @@
 // works: the page then sends the scripts as they are written.
 import crypto from "node:crypto";
 import zlib from "node:zlib";
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import esbuild from "esbuild";
@@ -29,6 +30,21 @@ function worldMin(W) {
   return out;
 }
 
+/** The still pictures of /world. Each KB makes the live map later on a slow phone, so a picture over its limit stops the build. */
+function worldStills() {
+  const out = {};
+  for (const tone of ["night", "day"]) for (const [form, w, h, max] of [["portrait", 744, 1248, 40], ["wide", 1824, 864, 50]]) {
+    const f = `src/world-still/world-still-${tone}-${form}.webp`, b = fs.readFileSync(path.join(here, f));
+    if (b.toString("latin1", 0, 4) !== "RIFF" || b.toString("latin1", 8, 16) !== "WEBPVP8 ") throw new Error(f + ": not a lossy WebP");
+    const W = b.readUInt16LE(26) & 0x3fff, H = b.readUInt16LE(28) & 0x3fff;
+    if (W !== w || H !== h) throw new Error(`${f}: ${W}x${H}, must be ${w}x${h}`);
+    if (b.length > max * 1024) throw new Error(`${f}: ${b.length} bytes, limit ${max} KB`);
+    out[`${tone}-${form}`] = b.toString("base64");
+  }
+  return out;
+}
+
+const stills = JSON.stringify(JSON.stringify(worldStills()));
 await bundle(["server"], {});
 const min = worldMin(await import("./dist/server.js"));
-await bundle(["server", "admin", "images", "cityextra", "listings", "own"], { WORLD_MIN_JSON: JSON.stringify(JSON.stringify(min)) });
+await bundle(["server", "admin", "images", "cityextra", "listings", "own"], { WORLD_MIN_JSON: JSON.stringify(JSON.stringify(min)), WORLD_STILL_JSON: stills });

@@ -2126,7 +2126,7 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
   function worldRender(embed: boolean, viewer: string | null): string {
     return worldPage(worldNow(), { embed, frontier: FR ? (() => { try { return { districts: FR.districts(), meta: FR.meta(), fs: FR.claimedSlots() }; } catch (e: any) { console.error("frontier", e?.message); return null; } })() : null, hub: opts.publicUrl || "https://caldera.social", nav: embed ? "" : worldNav(), tools: TOOLS ? TOOLS.mapData() : [], growth: GROWTH ? (() => { try { return GROWTH.worldState("day"); } catch (e: any) { console.error("growth state", e?.message); return null; } })() : null,
       battle: BATTLE ? (() => { try { return BATTLE.state(); } catch (e: any) { console.error("battle state", e?.message); return null; } })() : null,
-      fleet: fleetPublic(), viewer, pick: !embed && PICK.has(), split: (k, b) => WORLD_FILES.put(k, b) });
+      fleet: fleetPublic(), viewer, pick: !embed && PICK.has(), split: (k, b) => WORLD_FILES.put(k, b), still: embed ? null : WORLD_FILES.still });
   }
   const WORLD_FILES = worldAssets({ current: () => { worldRender(true, null); worldRender(false, null); STREET.asset(); PICK.asset(); } });
   const WORLD_WATCH = worldWatch({ q, ipOf });   // how long people watch /world: counts only (cal-day-night-v1)

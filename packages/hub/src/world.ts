@@ -16,6 +16,7 @@ import { GROWTH_CSS, GROWTH_CLIENT_JS, GROWTH_HEAD_JS, growthMarkup } from "./gr
 import { BATTLE_CSS, BATTLE_CLIENT_JS, battleMarkup } from "./battleclient";
 import { WORLD_DAY_CSS, WORLD_DAY_JS, WORLD_SEEN_JS, worldDayMarkup, worldChangedMarkup } from "./worldday";
 import { CITY_CSS, CITY_JS, cleanSites, scrubSignHosts, type CityData, type CityRepo } from "../../../../caldera/packages/plugin/src/city";
+import type { StillUrls } from "./worldassets";
 
 export interface WorldMemberIn {
   handle: string; name: string; headline: string; created: string; groups: string[]; friends: number;
@@ -354,7 +355,7 @@ export const NEAR_LANDS = 130;
 export function worldPage(w: World, o: { hub: string; nav: string; tools?: unknown[]; growth?: unknown | null; battle?: unknown | null; frontier?: { districts: any[]; meta: Record<string, any>; fs?: Record<string, { slot: number; by: string | null }> } | null;
   /** the Orpheus fleet (fleet.ts), newest link first: listed members only; viewer = the signed-in handle (the ref on Try Orpheus free) */
   fleet?: FleetChip[]; viewer?: string | null; /** there is a settled duel to open (pick.ts) */ pick?: boolean;
-  /** LOOP.md b.6: the homepage block's muted in-place replay (/world?view=battle&embed=1&replay=1): only the map */ embed?: boolean; /** cal-product-world-weight-v1: store a part as a cached file, get its URL back */ split?: (kind: "js" | "css" | "json", body: string) => string }): string {
+  /** LOOP.md b.6: the homepage block's muted in-place replay (/world?view=battle&embed=1&replay=1): only the map */ embed?: boolean; /** cal-product-world-weight-v1: store a part as a cached file, get its URL back */ split?: (kind: "js" | "css" | "json", body: string) => string; /** cal-product-world-still-first-v1: the pictures to show until the live map is drawn */ still?: StillUrls | null }): string {
   const G = o.growth || null, BT = G ? o.battle || null : null;
   const hub = o.hub.replace(/\/$/, ""), n = w.members.length, b = w.city.districts.reduce((s, d) => s + d.repos.length, 0);
   // Frontier lands (frontier.ts) ride along as fogged districts on the world's edge (uc: 1), with their card facts in world.uc
@@ -370,10 +371,10 @@ export function worldPage(w: World, o: { hub: string; nav: string; tools?: unkno
   // cal-product-world-weight-v1: with o.split the big parts go to cached files (hash names) and the data to one JSON file;
   // without it (tests, old callers) the page is the same single document as before
   const css = worldCss({ growth: !!G, battle: !!BT, embed: EMB, fleet: FL.length > 0 });
-  const SP = o.split || null, cssTag = SP ? `<link rel="stylesheet" href="${SP("css", css)}">` : `<style>${css}</style>`;
+  const SP = o.split || null, STILL = SP && !EMB && o.still ? o.still : null, cssTag = SP ? `<link rel="stylesheet" href="${SP("css", css)}">` : `<style>${css}</style>`;
   const pieces: string[] = [...(G ? [WORLD_SEEN_JS] : []), CITY_JS, ...(BT ? [BATTLE_CLIENT_JS] : []), ...(G ? [GROWTH_CLIENT_JS, WORLD_DAY_JS, ...(EMB ? [] : [WORLD_FILM_JS])] : []), CARD_CLEAR_JS, ...(EMB ? [] : [STREET_CARD_JS]), WORLD_FIT_JS, ...(o.frontier ? [WADD_JS] : []), WORLD_UI_JS, ...(FL.length ? [FLEET_WORLD_JS] : [])];
   const jsUrls = SP ? pieces.map(x => SP("js", x)) : [], dataUrl = SP ? SP("json", JSON.stringify({ c: data, g: G, b: BT })) : "";
-  const tail = SP ? `<style>${WORLD_LOADING_CSS}</style>${o.frontier ? `<style>${WADD_CSS}</style>` : ""}<script>${worldLoader(dataUrl, jsUrls, pieces.indexOf(CITY_JS))}</script>`
+  const tail = SP ? `${STILL ? "" : `<style>${WORLD_LOADING_CSS}</style>`}${o.frontier ? `<style>${WADD_CSS}</style>` : ""}<script>${worldLoader(dataUrl, jsUrls, pieces.indexOf(CITY_JS), !!STILL)}</script>`
     : `<script type="application/json" id="city-data">${safeJson(data)}</script>
 ${G ? `<script>window.CALDERA_GROWTH=${safeJson(G)}</script><script>${WORLD_SEEN_JS}</script>` : ""}${BT ? `<script>window.CALDERA_BATTLE=${safeJson(BT)}</script>` : ""}
 <script>${CITY_JS}</script>${BT ? `<script>${BATTLE_CLIENT_JS}</script>` : ""}${G ? `<script>${GROWTH_CLIENT_JS}</script><script>${WORLD_DAY_JS}</script>${EMB ? "" : `<script>${WORLD_FILM_JS}</script>`}` : ""}<script>${CARD_CLEAR_JS}</script>${EMB ? "" : `<script>${STREET_CARD_JS}</script>`}<script>${WORLD_FIT_JS}</script>${o.frontier ? `<style>${WADD_CSS}</style><script>${WADD_JS}</script>` : ""}<script>${WORLD_UI_JS}</script>${FL.length ? `<script>${FLEET_WORLD_JS}</script>` : ""}`;
@@ -383,17 +384,17 @@ ${G ? `<script>window.CALDERA_GROWTH=${safeJson(G)}</script><script>${WORLD_SEEN
 <title>The Caldera world: every member's city on one map</title>${EMB ? `<meta name="robots" content="noindex"><script>window.CALDERA_EMBED=1</script><style>${EMBED_CSS}</style>` : ""}
 <meta name="description" content="Every Caldera member's GitHub and Obsidian city on one live map: ${n} neighborhoods, ${b} buildings, friendships as highways.">
 <meta property="og:title" content="The Caldera world"><meta property="og:description" content="Every member's city on one live map."><meta property="og:image" content="${esc(hub)}/og.jpg"><meta property="og:url" content="${esc(hub)}/world">
-<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="canonical" href="${esc(hub)}/world">${preload}
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="canonical" href="${esc(hub)}/world">${STILL ? `<style>${WORLD_STILL_CSS}</style><script>${worldStillHead(STILL)}</script>` : ""}${preload}
 ${lateFonts("https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400&display=swap")}
 ${BT ? `<script>window.CALDERA_BATTLE_ON=1</script>` : ""}${G ? `<script>${GROWTH_HEAD_JS}</script>` : ""}
 <link rel="stylesheet" href="/assets/theme.css"><link rel="stylesheet" href="/assets/site.css">${cssTag}</head><body>
 ${o.nav}
 <main class="w-main">
 <div class="w-head"><h1>The world</h1><p class="w-sent"><span class="w-s-txt"><span class="w-now-only">${n} cit${n === 1 ? "y" : "ies"} on one map.<span class="w-xl"> Tap a name to fly there.</span></span>${G ? `<span class="w-grow-only">Purple outlines are new in this window.</span>` : ""}${BT ? `<span class="w-battle-only">Every city fires at 20:00 PT.<span class="w-xl"> Cranes rebuild the hits by 08:00 PT.</span></span>` : ""}</span>${BT ? ` <a class="w-how-a" href="/world?view=battle&amp;how" data-whow>How battles work</a>` : ""}</p>${o.frontier ? `<div class="w-addw"><button type="button" class="w-addb" aria-label="Add a friend" title="Add a friend" aria-haspopup="dialog" aria-expanded="false" aria-controls="w-addp">${PLUS_SVG}<span>Add a friend</span></button><div class="w-addp" id="w-addp" role="dialog" aria-labelledby="w-addp-t" hidden><h2 id="w-addp-t">Add a friend's GitHub</h2>${WADD_HTML}</div></div>` : ""}</div>
-${fleetRow(FL, { world: true, viewer: o.viewer })}${G ? worldDayMarkup() : ""}${EMB ? "" : WORLD_AGENT_CTA}<div class="w-maps"><div class="c-stage" id="stage"><canvas id="city" aria-label="Isometric world map of ${n} member cities"></canvas>${BT ? MODE_HTML : ""}
+${fleetRow(FL, { world: true, viewer: o.viewer })}${G ? worldDayMarkup() : ""}${EMB ? "" : WORLD_AGENT_CTA}<div class="w-maps"><div class="c-stage" id="stage">${STILL ? WORLD_STILL_HTML : ""}<canvas id="city" aria-label="Isometric world map of ${n} member cities"></canvas>${BT ? MODE_HTML : ""}
 <div class="c-tools">${G ? TIME_HTML : ""}<button id="t-labels" aria-pressed="true">Labels</button><button id="t-fr" aria-pressed="false" aria-label="Friendships" title="Friendships between neighborhoods, drawn as rays of light">&#x2727;<span class="t-txt"> Friendships</span></button><button id="t-topics" aria-pressed="false" aria-label="Color by topic" title="Tint each neighborhood by what they're building"><span class="t-sw" aria-hidden="true"></span><span class="t-txt"> Topics</span></button>${FL.length ? `<button id="t-orph" aria-pressed="false" aria-label="Orpheus fleet" title="Show only members who run Orpheus">${mark(14)}<span class="t-txt"> Orpheus fleet</span></button>` : ""}<button id="t-sky">Auto</button><button id="t-wx" title="Weather">Weather</button><button id="t-snd" aria-pressed="false" title="Sound for arrivals (off)">&#x1F507;</button><button id="t-reset">Reset</button><button id="t-what" type="button" aria-haspopup="dialog" aria-controls="w-lgd" title="What am I looking at?">What am I looking at?</button><button id="t-full" aria-label="Full screen">&#x26F6;<span class="t-txt"> Full screen</span></button></div>
 <div class="c-toasts" aria-live="polite"></div><div class="c-mininame" aria-hidden="true"><i></i>Caldera world</div>
-<div class="c-card" id="card" hidden></div><div class="c-hint">Drag to move &middot; scroll or pinch to zoom &middot; click a name to fly there</div></div>
+<div class="c-card" id="card" hidden></div>${STILL ? WORLD_STILL_CAP : ""}<div class="c-hint">Drag to move &middot; scroll or pinch to zoom &middot; click a name to fly there</div></div>
 </div>${o.pick && !EMB ? WORLD_PICK : ""}${G ? growthMarkup() : ""}${BT ? battleMarkup() : ""}${G ? worldChangedMarkup() : ""}
 <section class="w-extras" aria-labelledby="w-ex-h"><h2 class="w-exh" id="w-ex-h">Extras</h2><div class="w-ex"><span><b>Power up your map.</b> One prompt for your AI: drones, live visitors, private repos.</span><button type="button" class="w-ex-a" data-wpu aria-controls="power-up" aria-expanded="false">Open</button></div><div class="w-ex"><span><b>Orpheus.</b> More agents, more commits, more missiles.</span><a class="w-ex-a" href="https://useorpheus.com/?utm_source=caldera&amp;utm_medium=world" target="_blank" rel="noopener">Try Orpheus free</a></div></section>
 ${mapPanel(hub, { extras: true })}${legendSheet(n, b, !!G)}
@@ -411,14 +412,52 @@ export const WORLD_AGENT_CSS = `.w-agent-cta{margin:0 0 8px;font:400 13px/1.45 '
 /** cal-product-world-weight-v1: the data file first (the city, growth and battle states the page used to carry inline), then the
  *  scripts in their old order (async=false keeps it). A data file that is gone (restart, new data) falls back to the current one.
  *  map: which script draws the map; when it ran, the outline of the loading state goes away (it lies over the lower third). */
-export function worldLoader(dataUrl: string, jsUrls: string[], map = jsUrls.length - 1): string {
-  return `(function(){var S=${safeJson(jsUrls)},done=0,R=document.documentElement;R.classList.add('w-loading');
-function ready(){R.classList.remove('w-loading')}
+export function worldLoader(dataUrl: string, jsUrls: string[], map = jsUrls.length - 1, still = false): string {
+  return `(function(){var S=${safeJson(jsUrls)},done=0,R=document.documentElement;
+${still ? `(${stillChange})();var ready=window.calderaStill.fail,ran=function(){},all=window.calderaStill.wait;` : `R.classList.add('w-loading');function ready(){R.classList.remove('w-loading')}var ran=ready,all=null;`}
 function go(d){if(done++)return;var e=document.createElement('script');e.type='application/json';e.id='city-data';e.textContent=JSON.stringify(d.c);document.body.appendChild(e);if(d.g)window.CALDERA_GROWTH=d.g;if(d.b)window.CALDERA_BATTLE=d.b;
-S.forEach(function(u,i){var s=document.createElement('script');s.src=u;s.async=false;if(i===${map}){s.onload=ready;s.onerror=ready}document.body.appendChild(s)})}
+S.forEach(function(u,i){var s=document.createElement('script');s.src=u;s.async=false;if(i===${map}){s.onload=ran;s.onerror=ready}if(all&&i===S.length-1){var f=s.onload;s.onload=function(){if(f)f();all()}}document.body.appendChild(s)})}
 function get(u){return fetch(u,{credentials:'same-origin'}).then(function(r){if(!r.ok)throw new Error('data '+r.status);return r.json()})}
 get(${safeJson(dataUrl)}).then(go)['catch'](function(){return get('/world/d/now.json').then(go)})['catch'](function(e){ready();console.error('world data',e)})})();`;
 }
+
+/** cal-product-world-still-first-v1 (design/world-still-first/NOTES.md): a real picture of the map until the first live frame.
+ *  Which of the two tones: the sky the person chose, else the time in California (day 07:30 to 18:10), as the map does. */
+export const STILL_TONE_JS = `function(saved,now){if(saved==='day'||saved==='dawn')return 'day';if(saved==='night'||saved==='evening'||saved==='dusk'||saved==='grid')return 'night';
+try{var p={};new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',hour:'numeric',minute:'numeric',hourCycle:'h23'}).formatToParts(now).forEach(function(x){p[x.type]=+x.value});var m=p.hour*60+p.minute;return m>=450&&m<1090?'day':'night'}catch(e){return 'night'}}`;
+function worldStillHead(u: StillUrls): string {
+  return `(function(){var U=${safeJson(u)},s='';try{s=localStorage.getItem('caldera-sky')||''}catch(e){}
+var R=document.documentElement,t=(${STILL_TONE_JS})(s,new Date());R.setAttribute('data-sky',t);R.classList.add('w-wait');
+var h=window.CALDERA_STILL=U[t][matchMedia('(max-width:500px)').matches?'p':'w'],l=document.createElement('link');l.rel='preload';l.as='image';l.setAttribute('fetchpriority','high');l.href=h;document.head.appendChild(l)})()`;
+}
+const WORLD_STILL_HTML = `<div class="w-still" id="w-still" aria-hidden="true"><img id="w-still-img" alt="" decoding="async" fetchpriority="high"></div><script>document.getElementById('w-still-img').src=window.CALDERA_STILL</script>`;
+const WORLD_STILL_CAP = `<div class="w-sweep" aria-hidden="true"></div><div class="w-cap" id="w-cap" role="status">Still picture &middot; live map loading</div>`;
+/** Runs in the page: change to the live map at its first drawn frame; say so when it does not come. A hidden tab draws no
+ *  frame, so the 20 s run only while the tab is visible. */
+const stillChange = `function(){var R=document.documentElement,D=document,done=0,T=0,on=0;
+function live(e){if(done)return;done=1;clearTimeout(T);var st=D.getElementById('w-still'),z=e&&e.detail&&e.detail.z;
+if(st&&z>.0801)st.style.setProperty('--w-still-s',z/.08);R.classList.remove('w-wait','w-fail');
+var rm=function(){[st,D.getElementById('w-cap'),D.querySelector('.w-sweep')].forEach(function(n){if(n)n.remove()})};
+if(matchMedia('(prefers-reduced-motion:reduce)').matches)rm();else setTimeout(rm,420)}
+function fail(){if(done)return;R.classList.add('w-fail');var c=D.getElementById('w-cap');if(c)c.innerHTML='Live map did not load.<a href="">Reload</a>'}
+function arm(){clearTimeout(T);if(on&&!done&&!D.hidden)T=setTimeout(fail,20000)}
+D.addEventListener('caldera:firstframe',live);D.addEventListener('visibilitychange',arm);
+window.calderaStill={fail:fail,wait:function(){on=1;arm()}}}`;
+export const WORLD_STILL_CSS = `.w-still{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:0;background:linear-gradient(180deg,#0B0E1C 0%,#121733 62%,#1A1F3D 100%)}
+html[data-sky=day] .w-still{background:linear-gradient(180deg,#1B2836 0%,#2F4556 60%,#3E5568 100%)}
+.w-still img{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) scale(var(--w-still-s,1));max-width:none;display:block;width:1824px;height:864px;-webkit-mask-image:linear-gradient(90deg,#0000,#000 32px,#000 calc(100% - 32px),#0000),linear-gradient(180deg,#0000,#000 32px,#000 calc(100% - 32px),#0000);mask-image:linear-gradient(90deg,#0000,#000 32px,#000 calc(100% - 32px),#0000),linear-gradient(180deg,#0000,#000 32px,#000 calc(100% - 32px),#0000);-webkit-mask-composite:source-in;mask-composite:intersect}
+@media (max-width:500px){.w-still img{width:496px;height:832px;-webkit-mask-image:none;mask-image:none}}
+.w-main .c-stage>canvas{position:relative;transition:opacity .36s cubic-bezier(.2,.7,.2,1)}
+html.w-wait .c-stage,html.w-wait .c-stage>canvas{touch-action:pan-y!important}
+html.w-wait .c-stage>canvas{opacity:0;cursor:default!important}
+html.w-wait .c-live,html.w-wait .c-today,html.w-wait .c-mininame{visibility:hidden}
+.w-cap{position:absolute;left:10px;bottom:10px;z-index:6;font:12px var(--font-sans,sans-serif);color:rgba(232,232,238,.86);background:rgba(14,19,32,.72);padding:4px 8px;border-radius:6px;pointer-events:none;opacity:0;transition:opacity .36s}
+html.w-wait .w-cap,html.w-fail .w-cap{opacity:1}.c-hint{transition:opacity .36s}html.w-wait .c-hint{opacity:0}
+.w-sweep{position:absolute;left:0;right:0;top:0;height:2px;z-index:6;overflow:hidden;pointer-events:none;opacity:0;transition:opacity .36s}html.w-wait:not(.w-fail) .w-sweep{opacity:1}
+.w-sweep::before{content:"";position:absolute;top:0;bottom:0;left:0;width:30%;background:linear-gradient(90deg,#3df2ff00,#3df2ffb3,#3df2ff00);animation:w-sweep 1.6s linear infinite}@keyframes w-sweep{from{transform:translateX(-100%)}to{transform:translateX(434%)}}
+html.w-fail .w-cap{pointer-events:auto;padding:8px 10px}html.w-fail .w-cap a{color:#bff8ff;text-decoration:underline;margin-left:6px;position:relative}html.w-fail .w-cap a::after{content:"";position:absolute;inset:-14px -10px}
+html.w-fail .w-mode,html.w-fail .c-tools{display:none!important}
+@media (prefers-reduced-motion:reduce){.w-main .c-stage>canvas,.w-cap,.c-hint,.w-sweep{transition:none}.w-sweep::before{animation:none;width:100%;background:#3df2ff40}}`;
 
 /** cal-product-world-weight-v1: while the data and scripts come, the map area shows a night sky and a faint skyline outline */
 const SKYLINE = "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 120" preserveAspectRatio="xMidYMax slice"><path d="M0 120V96h40V70h30v26h24V52h34v44h20V80h40v16h30V40h28v56h22V66h36v30h26V58h30v38h20V30h34v66h26V74h38v22h24V50h30v46h22V84h36v12h28V62h32v34h26V44h30v52h24V78h40v18h22V56h24v64z" fill="none" stroke="rgba(185,166,255,.28)" stroke-width="1.5"/></svg>`);
