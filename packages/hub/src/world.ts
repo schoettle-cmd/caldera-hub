@@ -450,12 +450,12 @@ html[data-sky=day] .w-still{background:linear-gradient(180deg,#1B2836 0%,#2F4556
 .w-main .c-stage>canvas{position:relative;transition:opacity .36s cubic-bezier(.2,.7,.2,1)}
 html.w-wait .c-stage,html.w-wait .c-stage>canvas{touch-action:pan-y!important}
 html.w-wait .c-stage>canvas{opacity:0;cursor:default!important}
-html.w-wait .c-live,html.w-wait .c-today,html.w-wait .c-mininame{visibility:hidden}
-.w-cap{position:absolute;left:10px;bottom:10px;z-index:6;font:12px var(--font-sans,sans-serif);color:rgba(232,232,238,.86);background:rgba(14,19,32,.72);padding:4px 8px;border-radius:6px;pointer-events:none;opacity:0;transition:opacity .36s}
+html.w-wait .c-live,html.w-wait .c-today,html.w-wait .c-mininame,html.w-wait .c-tools{visibility:hidden}
+.w-cap{position:absolute;left:10px;top:52px;z-index:6;font:12px var(--font-sans,sans-serif);color:rgba(232,232,238,.86);background:rgba(14,19,32,.72);padding:4px 8px;border-radius:6px;pointer-events:none;opacity:0;transition:opacity .36s}
 html.w-wait .w-cap,html.w-fail .w-cap{opacity:1}.c-hint{transition:opacity .36s}html.w-wait .c-hint{opacity:0}
 .w-sweep{position:absolute;left:0;right:0;top:0;height:2px;z-index:6;overflow:hidden;pointer-events:none;opacity:0;transition:opacity .36s}html.w-wait:not(.w-fail) .w-sweep{opacity:1}
 .w-sweep::before{content:"";position:absolute;top:0;bottom:0;left:0;width:30%;background:linear-gradient(90deg,#3df2ff00,#3df2ffb3,#3df2ff00);animation:w-sweep 1.6s linear infinite}@keyframes w-sweep{from{transform:translateX(-100%)}to{transform:translateX(434%)}}
-html.w-fail .w-cap{pointer-events:auto;padding:8px 10px}html.w-fail .w-cap a{color:#bff8ff;text-decoration:underline;margin-left:6px;position:relative}html.w-fail .w-cap a::after{content:"";position:absolute;inset:-14px -10px}
+html.w-fail .w-cap{top:10px;pointer-events:auto;padding:8px 10px}html.w-fail .w-cap a{color:#bff8ff;text-decoration:underline;margin-left:6px;position:relative}html.w-fail .w-cap a::after{content:"";position:absolute;inset:-14px -10px}
 html.w-fail .w-mode,html.w-fail .c-tools{display:none!important}
 @media (prefers-reduced-motion:reduce){.w-main .c-stage>canvas,.w-cap,.c-hint,.w-sweep{transition:none}.w-sweep::before{animation:none;width:100%;background:#3df2ff40}}`;
 

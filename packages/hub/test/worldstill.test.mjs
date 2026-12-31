@@ -73,3 +73,10 @@ test("the map engine tells the page about its first frame, one time, in both dra
   const js = (await mod("world.ts")).WORLD_SCRIPTS.find(s => s.includes("function firstFrame()"));
   assert.ok(js); assert.equal(js.split("firstFrame()").length - 1, 3); assert.match(js, /if\(FIRSTF\|\|LOST\)return;FIRSTF=true/);
 });
+
+test("while the map loads, the status line is at the top of the map and the tool buttons are hidden", async () => {
+  const src = await (await import("node:fs/promises")).readFile(new URL("../src/world.ts", import.meta.url), "utf8");
+  assert.match(src, /\.w-cap\{position:absolute;left:10px;top:52px;/, "below the World | Battle switch, on the first screen");
+  assert.match(src, /html\.w-fail \.w-cap\{top:10px;/, "the switch is hidden after a failure");
+  assert.match(src, /html\.w-wait \.c-tools\{visibility:hidden\}/);
+});
