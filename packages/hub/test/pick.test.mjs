@@ -136,8 +136,6 @@ test("cal-product-pick-door-v1: an open is counted per door, only from the list,
   await send("pick_view:home", { "user-agent": "Googlebot/2.1" }); await send("pick_view:home", { ...UA, "sec-fetch-site": "cross-site" }); await send("pick_made:home"); await send("pick_from_home");
   const o = s.h.admin.pickWatch(1)[0]; assert.deepEqual(o.from, { home: 2, member: 1, gh: 1, world: 1, street: 1, none: 5 });
   assert.equal(o.pick_view, 11); assert.equal(o.pick_made, 0); assert.ok(!s.db.prepare("SELECT ev FROM pick_watch").all().some(r => /rae|Home/.test(r.ev)), "no free text is stored");
-  // the page itself: its script sends the door from the address
-  assert.match(G.pickScript(), /ev\(["']pick_view:["'] ?\+ ?\(new URLSearchParams\(location\.search\)\.get\(["']ref["']\) ?\|\| ?["']["']\)\.slice\(0, ?20\)\)/);
 }));
 test("a tower's top breaks off only at a loss of 15% or more, as on the street; a smaller loss leaves marks", () => {
   const m = /const dm\s*=\s*(\{\s*brk:[\s\S]*?\})\s*;\s*d\.n1\s*=/.exec(G.pickScript()); assert.ok(m, "the scene sets the damage picture");
@@ -177,7 +175,7 @@ function page(d, o = {}) {
     querySelector: q => kids.get(q) || kids.set(q, node(id + q)).get(q), getBoundingClientRect: () => ({ top: 500, bottom: 200 }) }); };
   const get = id => els.get(id) || els.set(id, node(id)).get(id), body = node("body"); let raf, ms = 0; body.dataset = {};
   const document = { documentElement: node("html"), body, title: "t", getElementById: get, createElement: () => node("new"), querySelector: q => q === "body" ? body : get(q), addEventListener() {} };
-  const ctx = { document, innerWidth: 390, innerHeight: 844, addEventListener() {}, matchMedia: q => ({ matches: /reduce/.test(q) && !!o.rm, addEventListener() {} }), navigator: {}, requestAnimationFrame: f => { raf = f; }, fetch: (_, r) => { events.push(r.body); return Promise.resolve(); }, performance: { now: () => ms }, console };
+  const ctx = { document, innerWidth: 390, innerHeight: 844, addEventListener() {}, matchMedia: q => ({ matches: /reduce/.test(q) && !!o.rm, addEventListener() {} }), navigator: {}, requestAnimationFrame: f => { raf = f; }, fetch: (_, r) => { events.push(r.body); return Promise.resolve(); }, performance: { now: () => ms }, console, URLSearchParams, location: { search: o.search || "" } };
   ctx.window = ctx; ctx.PICK = d; vm.createContext(ctx); vm.runInContext(G.pickScript(), ctx);
   return { get, body, events, tick: (step = 50) => { ms += step; raf(ms); } };
 }
@@ -217,6 +215,10 @@ test("4: a shell is a round ball with no flame and no smoke; the other weapons k
   const at = w => { const d = duel([row("a", w, .1)]), S = frame(d, 0).S; return frame(d, S.SH[0].st + S.SH[0].dur * .6); };
   const s = at("shell"); assert.ok(s.has("#FFD24A")); for (const c of ["#b9bfce", "#ffd9a0", "#7c869a", "#e8ecf4"]) assert.ok(!s.has(c), c); assert.ok(!s.glow("#ffb060"));
   for (const [w, c] of [["rocket", "#9FD8FF"], ["tactical", "#FF7A1F"], ["cruise", "#B9A6FF"]]) { const f = at(w); assert.ok(f.has(c) && f.has("#b9bfce") && f.glow("#ffb060"), w); assert.ok(!f.has("#FFD24A"), w); }
+});
+test("cal-product-pick-door-v1: the page sends its door from the address, once", () => {
+  for (const [search, want] of [["?ref=home", "pick_view:home"], ["?p=a&ref=gh&utm_source=x", "pick_view:gh"], ["", "pick_view:"], ["?ref=" + "z".repeat(90), "pick_view:" + "z".repeat(20)]]) {
+    const p = page(duel([row("a", "shell", .1), row("b", "rocket", .2)]), { search }); p.tick(); assert.deepEqual(p.events, [want]); }
 });
 test("6: 11 seconds for each shot, one length for the film, its text and its last event", () => {
   assert.deepEqual([1, 2, 3, 4, 9].map(P.filmLen), [27, 38, 49, 60, 60]);
