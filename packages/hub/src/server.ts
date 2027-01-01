@@ -28,6 +28,7 @@ import { rekeyOld, ID_KEEP_DAYS } from "./rekey";
 import { isTestAddress } from "./own";
 import { signupLimit } from "./signuplimit";
 import { counted, ensureCountExcluded, excludeCreatedAt } from "./countexclude";
+import { excludeSelfVisits } from "./selfvisit";
 import * as C from "@caldera/core";
 import { github, cityForm } from "./github";
 import { connDots, type Conn } from "./settings";
@@ -2149,6 +2150,7 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
   const TIE = tie({ q, botUa: BOT_UA, ipOf, tooMany: (k, m) => tooMany(k, m), memberOf: r => memberOf(r), emailOf: memberEmail,
     founder: () => (opts.founder ? byHandle(String(opts.founder).toLowerCase())?.id : null) || null });
   (admin as any).countExclude = (times: string[], why: string) => excludeCreatedAt(q, times, why, id => { const e = memberEmail(id); return !!e && isTestAddress(e); });   // admin.js count-exclude
+  (admin as any).selfVisits = (lines: string[], write: boolean) => excludeSelfVisits(q, lines, FUNNEL.vidFor, write);   // admin.js self-visits
   (admin as any).worldWatch = (days?: number) => WORLD_WATCH.report(days);   // admin.js world-watch
   (admin as any).streetWatch = (days?: number) => STREET.report(days);   // admin.js street-watch
   (admin as any).pickWatch = (days?: number) => PICK.report(days);   // the day counts of /pick

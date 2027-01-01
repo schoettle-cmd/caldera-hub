@@ -103,6 +103,8 @@ try {
     const why = argv.includes("--why") ? argv[argv.indexOf("--why") + 1] || "" : "";
     if (argv[1] !== "add" || !why) { out({ error: "count-exclude add <created YYYY-MM-DDTHH:MM:SS UTC>... --why <reason>" }); process.exit(1); }
     const r = a.countExclude(argv.slice(2, argv.indexOf("--why")), why); out(r); process.exit(r.error ? 1 : 0); }
+  if (cmd === "self-visits") {   // selfvisit.ts: leave the stored one-hit home visits from our own other sites out of the counts; web server log on stdin; counts only, a dry run without --write
+    out(a.selfVisits((await import("node:fs")).readFileSync(0, "utf8").split("\n"), argv.includes("--write"))); process.exit(0); }
   if (cmd === "abuse-stats") { out(a.abuseStats(Number(argv[1]) || 4)); process.exit(0); }   // cal-product-abuse-caps-v1: engaged raw / without bursts, bursts, cap refusals per 7 days (counts only)
   if (cmd === "tie-stats") { out(a.tieStats(Number(argv[1]) || 30)); process.exit(0); }   // Caldera x Orpheus tie: {tie, tie_at} per LA day
   if (cmd === "growth-run") {   // the World's growth views: one tick now (poll GitHub, re-run the simulation); --polls N --backfills N; or one member: growth-run @handle [--backfill]
