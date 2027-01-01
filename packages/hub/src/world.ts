@@ -379,7 +379,10 @@ export function worldPage(w: World, o: { hub: string; nav: string; tools?: unkno
 ${G ? `<script>window.CALDERA_GROWTH=${safeJson(G)}</script><script>${WORLD_SEEN_JS}</script>` : ""}${BT ? `<script>window.CALDERA_BATTLE=${safeJson(BT)}</script>` : ""}
 <script>${CITY_JS}</script>${BT ? `<script>${BATTLE_CLIENT_JS}</script>` : ""}${G ? `<script>${GROWTH_CLIENT_JS}</script><script>${WORLD_DAY_JS}</script>${EMB ? "" : `<script>${WORLD_FILM_JS}</script>`}` : ""}<script>${CARD_CLEAR_JS}</script>${EMB ? "" : `<script>${STREET_CARD_JS}</script>`}<script>${WORLD_FIT_JS}</script>${o.frontier ? `<style>${WADD_CSS}</style><script>${WADD_JS}</script>` : ""}<script>${WORLD_UI_JS}</script>${FL.length ? `<script>${FLEET_WORLD_JS}</script>` : ""}`;
   // the scripts after the map engine are not needed for the first picture: they must not share the line with it
-  const preload = SP ? `<link rel="preload" as="fetch" href="${dataUrl}" crossorigin>` + jsUrls.map((u, i) => `<link rel="preload" as="script" href="${u}"${i > pieces.indexOf(CITY_JS) ? ' fetchpriority="low"' : ""}>`).join("") : "";
+  const late = (i: number) => i > pieces.indexOf(CITY_JS);
+  // with a still picture, the page asks for the data and scripts only when the picture is in, or after a short time (STILL_HEAD_START)
+  const preload = !SP ? "" : STILL ? `<script>${preloadAfterStill(dataUrl, jsUrls.map((u, i) => [u, late(i) ? 1 : 0]))}</script>`
+    : `<link rel="preload" as="fetch" href="${dataUrl}" crossorigin>` + jsUrls.map((u, i) => `<link rel="preload" as="script" href="${u}"${late(i) ? ' fetchpriority="low"' : ""}>`).join("");
   return `<!doctype html><html lang="en"${EMB ? ' class="w-embed"' : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>The Caldera world: every member's city on one map</title>${EMB ? `<meta name="robots" content="noindex"><script>window.CALDERA_EMBED=1</script><style>${EMBED_CSS}</style>` : ""}
 <meta name="description" content="Every Caldera member's GitHub and Obsidian city on one live map: ${n} neighborhoods, ${b} buildings, friendships as highways.">
@@ -428,7 +431,16 @@ try{var p={};new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',hou
 function worldStillHead(u: StillUrls): string {
   return `(function(){var U=${safeJson(u)},s='';try{s=localStorage.getItem('caldera-sky')||''}catch(e){}
 var R=document.documentElement,t=(${STILL_TONE_JS})(s,new Date());R.setAttribute('data-sky',t);R.classList.add('w-wait');
-var h=window.CALDERA_STILL=U[t][matchMedia('(max-width:500px)').matches?'p':'w'],l=document.createElement('link');l.rel='preload';l.as='image';l.setAttribute('fetchpriority','high');l.href=h;document.head.appendChild(l)})()`;
+var h=window.CALDERA_STILL=U[t][matchMedia('(max-width:500px)').matches?'p':'w'],l=document.createElement('link');l.rel='preload';l.as='image';l.setAttribute('fetchpriority','high');l.onload=l.onerror=function(){var f=window.CALDERA_STILL_IN;window.CALDERA_STILL_IN=1;if(typeof f==='function')f()};l.href=h;document.head.appendChild(l)})()`;
+}
+/** cal-product-world-still-round2-v1: the picture is small, so it gets the line alone for a moment; then the live map loads as before.
+ *  The loader at the end of the page asks for the same files, so the map also comes when this script does not run. */
+export const STILL_HEAD_START = 150;
+export function preloadAfterStill(dataUrl: string, js: [string, number][]): string {
+  return `(function(){var D=${safeJson(dataUrl)},S=${safeJson(js)},done=0;
+function add(as,u,low){var l=document.createElement('link');l.rel='preload';l.as=as;if(as==='fetch')l.crossOrigin='anonymous';if(low)l.setAttribute('fetchpriority','low');l.href=u;document.head.appendChild(l)}
+function go(){if(done++)return;add('fetch',D);S.forEach(function(s){add('script',s[0],s[1])})}
+if(window.CALDERA_STILL_IN===1)go();else{window.CALDERA_STILL_IN=go;setTimeout(go,${STILL_HEAD_START})}})();`;
 }
 const WORLD_STILL_HTML = `<div class="w-still" id="w-still" aria-hidden="true"><img id="w-still-img" alt="" decoding="async" fetchpriority="high"></div><script>document.getElementById('w-still-img').src=window.CALDERA_STILL</script>`;
 const WORLD_STILL_CAP = `<div class="w-sweep" aria-hidden="true"></div><div class="w-cap" id="w-cap" role="status">Still picture &middot; live map loading</div>`;

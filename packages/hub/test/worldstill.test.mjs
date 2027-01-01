@@ -24,11 +24,12 @@ test("/world has the four pictures as cached files, before the scripts; the embe
       assert.equal(r.status, 200); assert.equal(r.headers.get("content-type"), "image/webp"); assert.equal(r.headers.get("content-encoding"), null);
       assert.equal(r.headers.get("cache-control"), "public, max-age=31536000, immutable"); assert.equal(t.toString("latin1", 8, 12), "WEBP"); assert.ok(t.length <= 50 * 1024);
     }
-    assert.ok(html.indexOf("CALDERA_STILL=") < html.indexOf('rel="preload" as="script"'), "the picture is asked for before the scripts");
+    assert.ok(html.indexOf("CALDERA_STILL=") < html.indexOf("CALDERA_STILL_IN=go"), "the picture is asked for before the scripts");
+    assert.doesNotMatch(html, /<link rel="preload" as="(script|fetch)"/, "no script or data shares the line with the picture");
     const st = html.indexOf('class="c-stage" id="stage"'); assert.ok(html.indexOf('id="w-still"') > st && html.indexOf('id="w-still"') < html.indexOf("<canvas", st));
     assert.match(html, /Still picture &middot; live map loading/);
     assert.equal((await fetch(b.base + "/assets/w/0123456789abcdef.webp")).status, 404);
-    const e = await (await fetch(b.base + "/world?view=battle&embed=1&replay=1")).text(); assert.doesNotMatch(e, /\.webp|w-still|w-wait/); assert.match(e, /w-loading/);
+    const e = await (await fetch(b.base + "/world?view=battle&embed=1&replay=1")).text(); assert.doesNotMatch(e, /\.webp|w-still|w-wait/); assert.match(e, /w-loading/); assert.match(e, /<link rel="preload" as="fetch"/, "no picture: the embed asks for all at once");
   } finally { b.stop(); }
 });
 
@@ -79,4 +80,16 @@ test("while the map loads, the status line is at the top of the map and the tool
   assert.match(src, /\.w-cap\{position:absolute;left:10px;top:52px;/, "below the World | Battle switch, on the first screen");
   assert.match(src, /html\.w-fail \.w-cap\{top:10px;/, "the switch is hidden after a failure");
   assert.match(src, /html\.w-wait \.c-tools\{visibility:hidden\}/);
+});
+
+// cal-product-world-still-round2-v1
+test("the data and scripts are asked for when the picture is in, or after a short time; one time only", async () => {
+  const W = await mod("world.ts"), code = W.preloadAfterStill("/d.json", [["/map.js", 0], ["/c.js", 1]]);
+  const run = state => { const links = [], win = { ...state }; let t; const document = { createElement: () => ({ setAttribute(k, v) { this[k] = v; } }), head: { appendChild: l => links.push(l) } };
+    new Function("window", "document", "setTimeout", code)(win, document, (f, ms) => { t = { f, ms }; }); return { links, win, t }; };
+  const a = run({}); assert.equal(a.links.length, 0); assert.ok(a.t.ms > 0 && a.t.ms <= 400, "a slow picture does not hold the live map");
+  a.win.CALDERA_STILL_IN(); assert.deepEqual(a.links.map(l => [l.rel, l.as, l.href, l.fetchpriority, l.crossOrigin]), [["preload", "fetch", "/d.json", undefined, "anonymous"], ["preload", "script", "/map.js", undefined, undefined], ["preload", "script", "/c.js", "low", undefined]]);
+  a.t.f(); assert.equal(a.links.length, 3);
+  const b = run({}); b.t.f(); assert.equal(b.links.length, 3, "the time limit alone starts them");
+  assert.equal(run({ CALDERA_STILL_IN: 1 }).links.length, 3, "the picture was already in");
 });

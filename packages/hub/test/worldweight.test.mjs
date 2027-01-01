@@ -13,6 +13,8 @@ async function boot() {
   const h = createHub({ dataDir: d, siteDir: site, publicUrl: "http://hub.test", githubFetch: async () => new Response("{}", { status: 404 }), growthPoll: false, email: { send: async () => {} } });
   return { h, base: "http://127.0.0.1:" + await h.listen(0), stop() { h.server.closeAllConnections?.(); h.server.close(); } };
 }
+/** the files that the page asks for early: the script after the still picture holds the list (cal-product-world-still-round2-v1) */
+const preloads = html => { const m = /var D=("[^"]+"),S=(\[\[.*?\]\]),done=0;/.exec(html); assert.ok(m, "the early list"); return { data: JSON.parse(m[1]), js: JSON.parse(m[2]) }; };
 const mod = async f => { const r = await build({ entryPoints: [path.join(here, "../src", f)], bundle: true, format: "esm", platform: "node", write: false, packages: "external", loader: { ".css": "text" } }); return import("data:text/javascript;base64," + Buffer.from(r.outputFiles[0].text).toString("base64")); };
 
 test("/world: markup and meta in the HTML; script, style and data are cached files with the same content as the old inline page", async () => {
@@ -21,8 +23,9 @@ test("/world: markup and meta in the HTML; script, style and data are cached fil
     assert.equal(r.status, 200);
     assert.doesNotMatch(html, /id="city-data"/); assert.doesNotMatch(html, /window\.CALDERA_BATTLE=\{/); assert.doesNotMatch(html, /window\.CALDERA_GROWTH=\{/);
     assert.match(html, /<title>The Caldera world/); assert.match(html, /<meta name="description"/); assert.match(html, /href="\/agents\?ref=world">Let yours play/);
-    const js = [...html.matchAll(/<link rel="preload" as="script" href="(\/assets\/w\/[0-9a-f]{16}\.js)"(?: fetchpriority="low")?>/g)].map(m => m[1]);
-    const css = /<link rel="stylesheet" href="(\/assets\/w\/[0-9a-f]{16}\.css)">/.exec(html)?.[1], data = /<link rel="preload" as="fetch" href="(\/world\/d\/[0-9a-f]{16}\.json)" crossorigin>/.exec(html)?.[1];
+    const early = preloads(html), js = early.js.map(x => x[0]);
+    const css = /<link rel="stylesheet" href="(\/assets\/w\/[0-9a-f]{16}\.css)">/.exec(html)?.[1], data = early.data;
+    assert.match(data, /^\/world\/d\/[0-9a-f]{16}\.json$/); for (const u of js) assert.match(u, /^\/assets\/w\/[0-9a-f]{16}\.js$/);
     assert.ok(js.length >= 4 && css && data, "preloads for every part");
     for (const u of js) assert.ok(html.includes(JSON.stringify(u).slice(1, -1)), "the loader runs each script");
     assert.match(html, /classList\.add\('w-wait'\)/); assert.doesNotMatch(html, /w-loading/, "the still picture takes the place of the loading outline");
@@ -57,7 +60,7 @@ test("/world: markup and meta in the HTML; script, style and data are cached fil
 test("/world: small scripts and style from the build, map engine first, fonts do not block", async () => {
   const b = await boot(); try {
     const html = await (await fetch(b.base + "/world")).text(), W = await mod("world.ts");
-    const pre = [...html.matchAll(/<link rel="preload" as="script" href="([^"]+)"( fetchpriority="low")?>/g)].map(m => ({ u: m[1], low: !!m[2] }));
+    const pre = preloads(html).js.map(([u, low]) => ({ u, low: !!low }));
     const got = await Promise.all(pre.map(async p => ({ ...p, t: await (await fetch(b.base + p.u)).text() })));
     const eng = got.findIndex(p => /getElementById\(['"]city-data['"]\)/.test(p.t));
     assert.ok(eng >= 0 && eng <= 1); got.forEach((p, i) => assert.equal(p.low, i > eng, "only the scripts after the map engine wait"));

@@ -33,7 +33,7 @@ function worldMin(W) {
 /** The still pictures of /world. Each KB makes the live map later on a slow phone, so a picture over its limit stops the build. */
 function worldStills() {
   const out = {};
-  for (const tone of ["night", "day"]) for (const [form, w, h, max] of [["portrait", 744, 1248, 40], ["wide", 1824, 864, 50]]) {
+  for (const tone of ["night", "day"]) for (const [form, w, h, max] of [["portrait", 560, 940, 20], ["wide", 1824, 864, 50]]) {
     const f = `src/world-still/world-still-${tone}-${form}.webp`, b = fs.readFileSync(path.join(here, f));
     if (b.toString("latin1", 0, 4) !== "RIFF" || b.toString("latin1", 8, 16) !== "WEBPVP8 ") throw new Error(f + ": not a lossy WebP");
     const W = b.readUInt16LE(26) & 0x3fff, H = b.readUInt16LE(28) & 0x3fff;
