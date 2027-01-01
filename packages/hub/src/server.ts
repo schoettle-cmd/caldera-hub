@@ -3052,7 +3052,9 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
     return ghMembers.map.get(login.toLowerCase()) || null;
   };
   OPT.onForget(lc => { CH?.store.forget(lc); WORLD_FILES.dropData(); worldPng = null; });
-  const GHP = ghPreview({ pick: () => PICK.has(), googleFirst: (u) => !!EMP?.googleFirst(u), dataDir: opts.dataDir, hub: () => hubUrl(), fetch: opts.githubFetch || fetch, token: () => GH.anyToken(), header: HEADER_MARK, tooMany, ipOf,
+  /** the GitHub app's own sign-in: public reads that need no member key */
+  const appAuth = (): string | null => { try { const j = JSON.parse(fs.readFileSync(path.join(opts.dataDir, "github-oauth.json"), "utf8")); return j.client_id && j.client_secret ? "Basic " + Buffer.from(j.client_id + ":" + j.client_secret).toString("base64") : null; } catch { return null; } };
+  const GHP = ghPreview({ pick: () => PICK.has(), googleFirst: (u) => !!EMP?.googleFirst(u), dataDir: opts.dataDir, hub: () => hubUrl(), fetch: opts.githubFetch || fetch, token: () => GH.anyToken(), refused: t => GH.keyRefused(t), appAuth, header: HEADER_MARK, tooMany, ipOf,
     saveArm: (req) => { const v = FUNNEL.vid(req); return v ? saveArm(v) : null; }, track: (req, step) => FUNNEL.track(req, step, SAVE_TEST),
     careerArm: (req) => { const v = FUNNEL.vid(req); return v ? careerArm(v) : null; }, trackCareer: (req, step) => { FUNNEL.track(req, step, CAREER_TEST); if (humanClick(req)) FUNNEL.track(req, step === "cg-b" ? "cg-b-h" : "cg-a-h", CAREER_TEST); },
     memberOf: memberOfLogin, memberCity: (h: string) => { const pr = byHandle(h); return pr && !modOf(pr.handle, pr.id) ? publicCityOf(h) : null; }, pause: opts.githubFetch ? 0 : 150,
@@ -3064,7 +3066,7 @@ else if(s.state!=='waiting'){clearInterval(t);box.textContent='That code expired
   let noticeAt = 0, noticeOk = false;
   const noticeLive = () => { if (Date.now() - noticeAt < 60_000 && noticeAt) return noticeOk; noticeAt = Date.now(); try { noticeOk = !!opts.siteDir && fs.readFileSync(path.join(opts.siteDir, "privacy.html"), "utf8").includes(LANDLOG.notice); } catch { noticeOk = false; } return noticeOk; };
   const LANDS = landLog({ q, now: opts.now, fetch: (u, i) => (opts.githubFetch || fetch)(u, i), pause: opts.githubFetch ? 0 : 250, ready: () => process.env.CALDERA_LAND_POLL !== "0" && noticeLive(),
-    auth: () => { try { const j = JSON.parse(fs.readFileSync(path.join(opts.dataDir, "github-oauth.json"), "utf8")); return j.client_id && j.client_secret ? "Basic " + Buffer.from(j.client_id + ":" + j.client_secret).toString("base64") : null; } catch { return null; } },
+    auth: appAuth,
     lands: () => FR?.store.followed() || [], out: (l, id) => OPT.out(l, id) || !!memberOfLogin(l), refresh: (l, r) => FR?.refresh(l, r) });
   /** our own team and test accounts: their page views are not counted */
   const ownTeam = (r: http.IncomingMessage) => { const id = memberOf(r); if (!id) return false; if (q("SELECT 1 FROM count_excluded WHERE profile_id=?").get(id)) return true; const e = memberEmail(id); return !!e && isTestAddress(e); };

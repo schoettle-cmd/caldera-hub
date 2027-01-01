@@ -17,6 +17,8 @@ import { pickDoor } from "./pickdoor";
 export interface GhPreviewCtx {
   /** Google-first sign-up on, or previewed with ?gf=1 */ googleFirst?: (url?: URL | null) => boolean;
   dataDir: string; hub: () => string; fetch: typeof fetch; token: () => Promise<string | null>;
+  /** GitHub answered 401 to this key: token() gives another one next time */ refused?: (token: string) => void;
+  /** the app's own sign-in for public reads, when no member key works */ appAuth?: () => string | null;
   header: string; tooMany: (key: string, max: number, windowMs?: number) => boolean; ipOf: (req: http.IncomingMessage) => string;
   /** the member handle that owns this GitHub login, if any */
   memberOf: (login: string) => string | null;
@@ -103,8 +105,8 @@ export function ghPreview(c: GhPreviewCtx) {
   const removed = (login: string, ghId?: number) => !c.memberOf(login.toLowerCase()) && !!c.hidden?.(login, ghId);
   const inflight = new Map<string, Promise<Got>>(); let running = 0; const waiters: (() => void)[] = [];
 
-  async function gh(token: string | null, p: string): Promise<{ status: number; body: any; left: number }> {
-    const r = await c.fetch("https://api.github.com" + p, { headers: { accept: "application/vnd.github+json", "user-agent": "caldera-hub", ...(token ? { authorization: "Bearer " + token } : {}) }, signal: AbortSignal.timeout(8000) });
+  async function gh(auth: string | null, p: string): Promise<{ status: number; body: any; left: number }> {
+    const r = await c.fetch("https://api.github.com" + p, { headers: { accept: "application/vnd.github+json", "user-agent": "caldera-hub", ...(auth ? { authorization: auth } : {}) }, signal: AbortSignal.timeout(8000) });
     let body: any = null; try { body = await r.json(); } catch { /* 202 / empty */ }
     return { status: r.status, body, left: Number(r.headers?.get?.("x-ratelimit-remaining") ?? NaN) };
   }
@@ -113,8 +115,17 @@ export function ghPreview(c: GhPreviewCtx) {
   }
   async function build(login: string): Promise<Got> {
     if (removed(login)) return { ok: false, status: 404, why: "removed" };
-    const token = await c.token().catch(() => null);
-    const u = await gh(token, `/users/${encodeURIComponent(login)}`);
+    // a member's key first; one that GitHub refuses is put aside and the next one is tried, then the app's own sign-in
+    const who = `/users/${encodeURIComponent(login)}`;
+    let auth: string | null = null, u: Awaited<ReturnType<typeof gh>> | null = null;
+    for (let i = 0; i < 3; i++) {
+      const token = await c.token().catch(() => null); if (!token) break;
+      auth = "Bearer " + token; u = await gh(auth, who);
+      if (u.status !== 401) break;
+      c.refused?.(token);
+    }
+    if (!u || (u.status !== 200 && u.status !== 404)) { const app = c.appAuth?.() || null; if (app || !u) { auth = app; u = await gh(auth, who); } }
+    if (u.status !== 200 && u.status !== 404) console.error("gh preview: GitHub", u.status);
     if (u.status === 404) return { ok: false, status: 404, why: "missing" };
     if (u.status !== 200 || !u.body?.login) return { ok: false, status: 502, why: "github" };
     if (removed(u.body.login, Number(u.body.id))) return { ok: false, status: 404, why: "removed" };   // the same account under a new name
@@ -123,14 +134,14 @@ export function ghPreview(c: GhPreviewCtx) {
     if (u.body.type !== "User" && !org) return { ok: false, status: 422, why: "org" };
     const me = u.body, repos: any[] = [];
     const list = org ? `/orgs/${encodeURIComponent(me.login)}/repos?type=public&sort=pushed` : `/users/${encodeURIComponent(me.login)}/repos?type=owner&sort=pushed`;
-    for (let pg = 1; pg <= 1; pg++) { const r = await gh(token, `${list}&per_page=100&page=${pg}`); if (r.status !== 200 || !Array.isArray(r.body)) break; repos.push(...r.body); }
+    for (let pg = 1; pg <= 1; pg++) { const r = await gh(auth, `${list}&per_page=100&page=${pg}`); if (r.status !== 200 || !Array.isArray(r.body)) break; repos.push(...r.body); }
     const own = repos.filter(r => !r.fork && !r.private && !r.archived).slice(0, 100);
     const stats: Record<string, { weeks: number[]; commits: number; week: number }> = {};
     // commit stats for the 20 most recently pushed repos, 10 at a time with a short timeout (was one by one: 5-11s cold);
     // skipped when the API budget runs low so a traffic spike still draws a city (from sizes) instead of failing
     const want = Number.isFinite(u.left) && u.left < 600 ? [] : own.slice(0, 20);
     const one = async (r: any) => {
-      try { const w = await Promise.race([gh(token, `/repos/${r.full_name}/stats/commit_activity`), new Promise<null>(ok => setTimeout(() => ok(null), 4000))]);
+      try { const w = await Promise.race([gh(auth, `/repos/${r.full_name}/stats/commit_activity`), new Promise<null>(ok => setTimeout(() => ok(null), 4000))]);
         if (w && w.status === 200 && Array.isArray(w.body) && w.body.length) { const t52 = w.body.slice(-52).map((x: any) => Number(x.total) || 0); stats[r.full_name] = { weeks: t52.slice(-12), commits: t52.reduce((a: number, b: number) => a + b, 0), week: Number(w.body[w.body.length - 1].total) || 0 }; } } catch { /* fall back */ }
     };
     for (let i = 0; i < want.length; i += 10) { await Promise.all(want.slice(i, i + 10).map(one)); if (c.pause && i + 10 < want.length) await new Promise(r => setTimeout(r, c.pause)); }

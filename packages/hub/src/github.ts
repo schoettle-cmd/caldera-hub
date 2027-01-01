@@ -201,9 +201,14 @@ export function github(ctx: GhCtx) {
   };
 
   // ------------------------------------------------------------------ GitHub API
+  /** Keys GitHub answered with 401 (taken back by their owner): not handed out again for 6 hours. Hashes only, in memory. */
+  const refused = new Map<string, number>();
+  const keyRefused = (token: string) => { const now = Date.now(); for (const [k, until] of refused) if (until < now) refused.delete(k); refused.set(hashTok(token), now + 6 * 3600_000); };
+  const isRefused = (token: string) => (refused.get(hashTok(token)) || 0) > Date.now();
   const gh = async (token: string, p: string, init: RequestInit = {}) => {
     const r = await F(p.startsWith("http") ? p : "https://api.github.com" + p, { ...init, headers: { accept: "application/vnd.github+json", authorization: "Bearer " + token, "user-agent": "caldera-hub", ...(init.headers || {}) } });
     if (r.status === 202) return { pending: true };
+    if (r.status === 401) keyRefused(token);
     if (!r.ok) throw new Error(`GitHub ${r.status} on ${p}`);
     return r.status === 204 ? null : r.json();
   };
@@ -1103,15 +1108,15 @@ ${sug.length ? `<p style="margin:.8em 0 .3em">People you might know:</p>${sug.ma
   /** Any hosted member's GitHub token, for reading PUBLIC repo data (contributors) in background jobs; null if none works. */
   async function anyToken(): Promise<string | null> {
     if (!app()) return null;
-    for (const acct of q("SELECT * FROM gh_accounts WHERE claimed IS NULL AND reconnect IS NULL AND token_sealed<>'' ORDER BY refreshed DESC LIMIT 5").all() as any[]) {
-      try { return await tokenFor(acct); } catch { /* expired: try the next one */ }
+    for (const acct of q("SELECT * FROM gh_accounts WHERE claimed IS NULL AND reconnect IS NULL AND token_sealed<>'' ORDER BY refreshed DESC LIMIT 20").all() as any[]) {
+      try { const t = await tokenFor(acct); if (!isRefused(t)) return t; } catch { /* expired: try the next one */ }
     }
     return null;
   }
   /** a hosted member's own GitHub token (their own rate budget), or null for profiles whose key we don't hold */
   async function tokenOf(profileId: string): Promise<string | null> {
     const acct = q("SELECT * FROM gh_accounts WHERE profile_id=? AND claimed IS NULL AND token_sealed<>''").get(profileId) as any;
-    if (!acct) return null; try { return await tokenFor(acct); } catch { return null; }
+    if (!acct) return null; try { const t = await tokenFor(acct); return isRefused(t) ? null : t; } catch { return null; }
   }
-  return { route, privateRoute, build, freshen, account, ghLoginsOf, signOut, anyToken, tokenOf, appPrivateRepos, configured: () => !!app() };
+  return { route, privateRoute, build, freshen, account, ghLoginsOf, signOut, anyToken, tokenOf, keyRefused, appPrivateRepos, configured: () => !!app() };
 }

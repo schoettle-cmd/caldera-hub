@@ -178,3 +178,31 @@ test("email sign-up with a public GitHub: the city comes along, labeled unverifi
   } finally { delete process.env.TYPED_MIN_MS; S.hub.server.close(); }
 });
 
+
+test("a member key that GitHub refuses is put aside: the next key draws the city, then the app's own sign-in", async () => {
+  const d = __mkdtemp(path.join(os.tmpdir(), "caldera-ghp-")), seen = []; let bad = new Set(["key-dead"]), down = false;
+  const keyed = async (u, i) => { const a = i?.headers?.authorization || ""; if (/api\.github\.com/.test(String(u))) seen.push(a);
+    if (down) return J({ message: "no" }, 503);
+    if (bad.has(a.replace("Bearer ", ""))) return J({ message: "Bad credentials" }, 401);
+    return fake(u); };
+  fs.writeFileSync(path.join(d, "github-oauth.json"), JSON.stringify({ client_id: "app-id", client_secret: "app-secret" }));
+  fs.writeFileSync(path.join(d, "github-app.json"), JSON.stringify({ id: 1, slug: "t", client_id: "gh-app", client_secret: "x", pem: "" }));   // member keys are read only when this app is set up
+  const hub = createHub({ dataDir: d, publicUrl: "http://hub.test", githubFetch: keyed, limits: { newProfilesPerDay: 100 } });
+  try {
+    const base = "http://127.0.0.1:" + await hub.listen(0);
+    const add = (n, login, access, at) => hub.db.prepare("INSERT INTO gh_accounts (gh_id, login, profile_id, handle, key_sealed, token_sealed, edits, cache, created, refreshed) VALUES (?,?,?,?,?,?,?,?,?,?)").run(n, login, "p" + n, login, "", hub.admin.seal(JSON.stringify({ access })), "{}", "{}", at, at);
+    add(1, "older", "key-good", "2026-12-01T00:00:00Z"); add(2, "newest", "key-dead", "2026-12-31T00:00:00Z");
+    const open = async l => { seen.length = 0; return (await fetch(`${base}/gh/${l}`, { headers: UA, redirect: "follow" })).status; };
+    const forget = () => fs.rmSync(path.join(d, "gh-preview"), { recursive: true, force: true });
+    assert.equal(await open("octo"), 200, "the second key draws the city");
+    assert.equal(seen[0], "Bearer key-dead"); assert.ok(seen.slice(1).length && seen.slice(1).every(a => a === "Bearer key-good"), "all later reads use the good key");
+    forget(); assert.equal(await open("octo"), 200); assert.ok(!seen.includes("Bearer key-dead"), "the refused key is not handed out again");
+    bad = new Set(["key-dead", "key-good"]); forget();
+    const basic = "Basic " + Buffer.from("app-id:app-secret").toString("base64");
+    assert.equal(await open("octo"), 200, "no member key left: the app's own sign-in"); assert.equal(seen.at(-1), basic);
+    forget(); assert.equal(await open("octo"), 200); assert.ok(seen.every(a => a === basic));
+    assert.equal(await open("nobody-here"), 404, "an unknown name is still unknown");
+    assert.equal(hub.db.prepare("SELECT count(*) n FROM gh_accounts WHERE reconnect IS NOT NULL").get().n, 0, "no member is asked to reconnect by this");
+    down = true; forget(); assert.equal(await open("octo"), 502, "GitHub itself is down");
+  } finally { hub.server.close(); }
+});
