@@ -156,10 +156,11 @@ export type ArmoryStore = ReturnType<typeof armoryStore>;
 // ---------------------------------------------------------------- the player's Armory settings and alert bookkeeping
 /** one row per player: time zone, the two alert switches (both on by default), the last night each alert went out for, and
  *  the token for the one-click unsubscribe from Armory emails */
-export interface ArmoryPrefs { p: string; tz: string; open: boolean; remind: boolean; sentOpen: number; sentRemind: number; token: string }
+export interface ArmoryPrefs { p: string; tz: string; open: boolean; remind: boolean; sentOpen: number; sentRemind: number; held: number; token: string }
 export function armoryPrefs(q: Q, token: () => string) {
   q(`CREATE TABLE IF NOT EXISTS armory_prefs (p TEXT PRIMARY KEY, tz TEXT, open_on INTEGER DEFAULT 1, remind_on INTEGER DEFAULT 1, mail_on INTEGER DEFAULT 1, sent_open INTEGER DEFAULT 0, sent_remind INTEGER DEFAULT 0, token TEXT)`).run();
-  const of = (r: any): ArmoryPrefs & { mail: boolean } => ({ p: r.p, tz: r.tz || "America/Los_Angeles", open: !!r.open_on, remind: !!r.remind_on, mail: !!r.mail_on, sentOpen: r.sent_open || 0, sentRemind: r.sent_remind || 0, token: r.token });
+  try { q(`ALTER TABLE armory_prefs ADD COLUMN mail_held INTEGER DEFAULT 0`).run(); } catch { /* already there: the night whose "Armory open" EMAIL waits for the morning paper (0 = none) */ }
+  const of = (r: any): ArmoryPrefs & { mail: boolean } => ({ p: r.p, tz: r.tz || "America/Los_Angeles", open: !!r.open_on, remind: !!r.remind_on, mail: !!r.mail_on, sentOpen: r.sent_open || 0, sentRemind: r.sent_remind || 0, held: r.mail_held || 0, token: r.token });
   const ensure = (p: string) => { q("INSERT OR IGNORE INTO armory_prefs (p, tz, token) VALUES (?,?,?)").run(p, "America/Los_Angeles", token()); return of(q("SELECT * FROM armory_prefs WHERE p=?").get(p)); };
   return {
     ensure, get: (p: string) => { const r = q("SELECT * FROM armory_prefs WHERE p=?").get(p); return r ? of(r) : null; },
@@ -171,6 +172,8 @@ export function armoryPrefs(q: Q, token: () => string) {
       if (typeof o.mail === "boolean") q("UPDATE armory_prefs SET mail_on=? WHERE p=?").run(o.mail ? 1 : 0, p); },
     /** claim a send: true once per player per night per kind (the row update is the lock) */
     claim: (p: string, kind: "open" | "remind", night: number) => { ensure(p); const col = kind === "open" ? "sent_open" : "sent_remind"; return q(`UPDATE armory_prefs SET ${col}=? WHERE p=? AND ${col}<?`).run(night, p, night).changes > 0; },
+    /** keep the open email of this night back (0 = nothing waits any more); in the store, so a restart does not lose it */
+    hold: (p: string, night: number) => { q("UPDATE armory_prefs SET mail_held=? WHERE p=?").run(night, p); },
     byToken: (t: string) => { const r = q("SELECT * FROM armory_prefs WHERE token=?").get(t); return r ? of(r) : null; },
     erase: (p: string) => q("DELETE FROM armory_prefs WHERE p=?").run(p),
   };

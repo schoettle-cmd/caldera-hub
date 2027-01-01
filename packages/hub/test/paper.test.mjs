@@ -259,6 +259,46 @@ test("one morning mail: the daily summary waits for the paper, goes once when no
   } finally { delete process.env.CALDERA_BATTLE_EMAIL; S.done(); }
 });
 
+test("one morning mail: the Armory bell goes at its time; its email waits for the paper, never comes on top of it, and goes once when no paper came", async () => {
+  process.env.CALDERA_BATTLE_EMAIL = "1"; process.env.CALDERA_ARMORY_EMAIL = "1"; const S = await hubWith(["ana", "bo", "cy", "di"], pt("2027-01-06T08:02:00"));
+  try {
+    const n = B.lastNight(S.clock.t), T = w => S.ids[w]; S.BT.resolve(n);
+    for (const w of ["ana", "bo", "cy", "di"]) {
+      S.confirm(w, w + "@realmail.org");
+      S.h.db.prepare("INSERT INTO ledger VALUES (?,?,?,?,?)").run(T(w), 100, "test", "", new Date(S.clock.t).toISOString());
+      S.h.db.prepare("INSERT OR IGNORE INTO member_days (owner, day) VALUES (?,?)").run(T(w), "2027-01-06");
+    }
+    S.h.db.prepare("UPDATE armory_prefs SET tz='America/Los_Angeles'").run(); S.BT.store.setReport(T("cy"), "off");   // cy gets no paper
+    const arm = () => S.sent.filter(m => m.src === "armory-open").map(m => m.to[0]).sort().join(""), bells = () => S.h.db.prepare("SELECT COUNT(*) v FROM alerts WHERE dkey LIKE 'armory:%'").get().v;
+    const held = () => S.h.db.prepare("SELECT COUNT(*) v FROM armory_prefs WHERE mail_held>0").get().v;
+    S.sent.length = 0;
+    await S.BT.armoryAlerts(); assert.equal(bells(), 4, "every bell at its time"); assert.equal(arm(), "c", "cy has no paper: the email goes with the bell"); assert.equal(held(), 3);
+    await S.BT.armoryAlerts(); assert.equal(bells(), 4, "no second bell"); assert.equal(arm(), "c");
+    // ana gets the paper; no paper reaches bo and di
+    S.clock.t = pt("2027-01-06T08:12:00"); for (const w of ["bo", "di"]) S.BT.store.setReport(T(w), "off");
+    await S.BT.sendReports(); for (const w of ["bo", "di"]) S.BT.store.setReport(T(w), "daily");
+    assert.deepEqual(S.reports().map(m => m.to), ["ana@realmail.org"]);
+    await S.BT.armoryAlerts(); assert.equal(arm(), "c", "ana has the paper; bo and di may still get one"); assert.equal(held(), 2);
+    // di switches the Armory mail off while it waits
+    S.h.db.prepare("UPDATE armory_prefs SET mail_on=0 WHERE p=?").run(T("di"));
+    S.clock.t = pt("2027-01-06T08:55:00");
+    await S.BT.armoryAlerts(); assert.equal(arm(), "bc", "no paper came: bo gets the Armory email"); assert.equal(held(), 0);
+    await S.BT.armoryAlerts(); assert.equal(arm(), "bc", "once"); assert.equal(bells(), 4);
+  } finally { delete process.env.CALDERA_BATTLE_EMAIL; delete process.env.CALDERA_ARMORY_EMAIL; S.done(); }
+});
+
+test("one morning mail: a whole tick at 08:12 sends the paper first, so no Armory email comes with it", async () => {
+  process.env.CALDERA_BATTLE_EMAIL = "1"; process.env.CALDERA_ARMORY_EMAIL = "1"; const S = await hubWith(["ana", "bo"], pt("2027-01-06T08:12:00"));
+  try {
+    S.BT.resolve(B.lastNight(S.clock.t)); S.confirm("ana", "ana@realmail.org");
+    S.h.db.prepare("INSERT INTO ledger VALUES (?,?,?,?,?)").run(S.ids.ana, 100, "test", "", new Date(S.clock.t).toISOString());
+    S.h.db.prepare("INSERT OR IGNORE INTO member_days (owner, day) VALUES (?,?)").run(S.ids.ana, "2027-01-06");
+    S.sent.length = 0; await S.BT.tick(); await S.BT.tick();
+    assert.equal(S.reports().length, 1); assert.equal(S.sent.filter(m => m.src === "armory-open").length, 0);
+    assert.equal(S.h.db.prepare("SELECT COUNT(*) v FROM alerts WHERE dkey LIKE 'armory:%' AND target=?").get(S.ids.ana).v, 1, "the bell still goes");
+  } finally { delete process.env.CALDERA_BATTLE_EMAIL; delete process.env.CALDERA_ARMORY_EMAIL; S.done(); }
+});
+
 test("one morning mail: What's new waits for a member with today's paper, but not on its last day", async () => {
   const ed = fs.mkdtempSync(path.join(os.tmpdir(), "caldera-paper-ed-")); dirs.push(ed); process.env.CALDERA_FEATURE_MAIL_DIR = ed;
   process.env.CALDERA_BATTLE_EMAIL = "1"; const S = await hubWith(["ana", "bo"], pt("2027-01-06T08:12:00"));

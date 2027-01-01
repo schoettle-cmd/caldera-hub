@@ -313,9 +313,10 @@ export function battleHub(c: BattleHubCtx) {
     if (!S0.hasNight(n) && now() - battleAt(n) < 20 * 3600_000) { try { resolve(n); } catch (e: any) { console.error("[battle] resolve", e?.message); } }
     // bombs of a night that will never run (the hub was down, or it is long past) get their credits back
     try { for (const b of A.stale(S0.hasNight(n) || now() - battleAt(n) >= 20 * 3600_000 ? n : n - 1)) A.refund(b.id, "the night did not run", now()); } catch (e: any) { console.error("[armory] refund", e?.message); }
-    try { await armoryAlerts(); } catch (e: any) { console.error("[armory] alerts", e?.message); }
     // the battle mail: once a night, in the morning when the whole result is public (08:10 PT, mailAt)
     if (now() >= mailAt(n) && c.emailOn()) { try { await sendReports(); } catch (e: any) { console.error("[battle] email", e?.message); } }
+    // after the battle mail: a member who just got the paper gets no Armory email (paperMail)
+    try { await armoryAlerts(); } catch (e: any) { console.error("[armory] alerts", e?.message); }
     // the feed summary, 08:30 PT (summaryAt); nights before the clock: 20:30 PT; nights before the switch kept their time (18.5 h after the
     // 10:00 UTC battle, also 20:30 PT), so on the switch evening both the 11-24 and the 11-25 summaries post (each one time: sysposts key)
     if (c.systemPost) for (const k of [n - 1, n]) if (S.hasNight(k) && now() >= summaryAt(k) && now() - summaryAt(k) < 24 * 3600_000) { try { postSummary({ night: k }); } catch (e: any) { console.error("[battle] summary", e?.message); } }
@@ -721,24 +722,34 @@ export function battleHub(c: BattleHubCtx) {
       mine: mine.length ? { n: mine.length, hit: mine.filter(hit).length, top: top ? { k: top.x!.bk!, word: word(top), on: x.handle(top.d) } : null } : null,
       reward: A.rewarded(id, n) };
   }
-  /** "Armory open" alerts and the reminder, on the growth tick (about every 15 minutes) */
+  /** "Armory open" alerts and the reminder, on the growth tick (about every 15 minutes). The bell goes at its time. The open
+   *  EMAIL follows the one-morning-mail rule (paperMail): paper sent = no Armory email for that night; paper may still come =
+   *  the email waits (mail_held) and a later tick decides; no paper = the email goes with the bell. */
   async function armoryAlerts() {
-    const x = ctxFor(), on = warSet(Infinity, x), at = now(), n = pubNight(at), mailOn = !!c.armoryEmailOn?.();
+    const x = ctxFor(), on = warSet(Infinity, x), at = now(), n = pubNight(at), mailOn = !!c.armoryEmailOn?.(), w = armoryNow(at);
     if (!c.alertPost) return { sent: 0 };
     let sent = 0;
     for (const m of x.ms) {
       if (!on.has(m.id)) continue;
-      const pr = PR.ensure(m.id), w = armoryNow(at), bal = A.balance(m.id);
-      const due = alertDue({ now: at, tz: pr.tz, open: pr.open, remind: pr.remind, sentOpen: pr.sentOpen, sentRemind: pr.sentRemind, balance: bal, bought: A.held(w.night, m.id), war: true });
-      if (!due || !PR.claim(m.id, due.kind, due.night)) continue;
-      const reward = A.rewarded(m.id, n), t = alertText(due.kind, { lock: w.lock, tz: pr.tz, balance: bal, reward });
-      c.alertPost({ target: m.id, key: "armory:" + due.night, title: t.title, body: t.body, ctaLabel: t.ctaLabel, ctaUrl: t.ctaUrl, by: "armory" }); sent++;
-      if (due.kind === "open" && mailOn && pr.mail) {
-        if (!armoryMailDue({ night: due.night, idle: idleDays(c.lastSeen ? c.lastSeen(m.id) : undefined, at) })) continue;   // stop rule: no nightly mail to a member who stopped coming (armory.ts)
-        const to = c.emailOf(m.id); if (!to || !claimAddr(to, due.night)) continue;
-        const un = `${c.hub.replace(/\/$/, "")}/u/armory?t=${pr.token}`, mail = armoryEmail({ name: m.name || m.handle, lock: w.lock, tz: pr.tz, balance: bal, reward, hub: c.hub, unsubArmory: un, unsubAll: c.unsubAll?.(m.id) || un, postal: c.postal });
-        await c.send({ to, subject: mail.subject, html: mail.html, text: mail.text, src: "armory-open", kind: "armory", learnProgram: "caldera_armory_open", clickOwner: m.id, headers: { "List-Unsubscribe": `<${un}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } }).catch((e: any) => console.error("[armory] send", e?.message));
+      const pr = PR.ensure(m.id), bal = A.balance(m.id), bought = A.held(w.night, m.id), reward = A.rewarded(m.id, n);
+      const due = alertDue({ now: at, tz: pr.tz, open: pr.open, remind: pr.remind, sentOpen: pr.sentOpen, sentRemind: pr.sentRemind, balance: bal, bought, war: true });
+      const fresh = !!due && PR.claim(m.id, due.kind, due.night);
+      if (due && fresh) {
+        const t = alertText(due.kind, { lock: w.lock, tz: pr.tz, balance: bal, reward });
+        c.alertPost({ target: m.id, key: "armory:" + due.night, title: t.title, body: t.body, ctaLabel: t.ctaLabel, ctaUrl: t.ctaUrl, by: "armory" }); sent++;
       }
+      const held = pr.held === w.night;
+      if (!held && !(fresh && due!.kind === "open")) continue;
+      // a held email is asked again in full: the member may have bought, switched it off or unsubscribed since the bell
+      if (!mailOn || !pr.mail || !pr.open || at >= w.lock || bought > 0 || bal < ARMORY.minBuy) { if (held) PR.hold(m.id, 0); continue; }
+      const paper = paperMail(m.id);
+      if (paper === "wait") { if (!held) PR.hold(m.id, w.night); continue; }
+      if (held) PR.hold(m.id, 0);
+      if (paper === "sent") continue;
+      if (!armoryMailDue({ night: w.night, idle: idleDays(c.lastSeen ? c.lastSeen(m.id) : undefined, at) })) continue;   // stop rule: no nightly mail to a member who stopped coming (armory.ts)
+      const to = c.emailOf(m.id); if (!to || !claimAddr(to, w.night)) continue;
+      const un = `${c.hub.replace(/\/$/, "")}/u/armory?t=${pr.token}`, mail = armoryEmail({ name: m.name || m.handle, lock: w.lock, tz: pr.tz, balance: bal, reward, hub: c.hub, unsubArmory: un, unsubAll: c.unsubAll?.(m.id) || un, postal: c.postal });
+      await c.send({ to, subject: mail.subject, html: mail.html, text: mail.text, src: "armory-open", kind: "armory", learnProgram: "caldera_armory_open", clickOwner: m.id, headers: { "List-Unsubscribe": `<${un}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } }).catch((e: any) => console.error("[armory] send", e?.message));
     }
     return { sent };
   }

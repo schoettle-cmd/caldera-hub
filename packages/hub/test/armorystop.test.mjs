@@ -36,7 +36,7 @@ test("idleDays: whole Los Angeles days since the last visit", () => {
 
 test("the alert loop asks the rule before it claims the address, and the hub gives it the last signed-in day", () => {
   const hubSrc = fs.readFileSync(src("battlehub.ts"), "utf8"), srv = fs.readFileSync(src("server.ts"), "utf8");
-  const rule = hubSrc.indexOf("armoryMailDue({ night: due.night"), claim = hubSrc.indexOf("claimAddr(to, due.night)");
+  const rule = hubSrc.indexOf("armoryMailDue({ night: w.night"), claim = hubSrc.indexOf("claimAddr(to, w.night)");
   assert.ok(rule > 0 && claim > rule, "rule first: a skipped night does not use the member's one mail slot");
   assert.match(srv, /lastSeen: id => \{ try \{ return \(\(q\("SELECT MAX\(day\) d FROM member_days WHERE owner=\?"\)/);
 });
