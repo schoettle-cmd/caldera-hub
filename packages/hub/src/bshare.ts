@@ -21,7 +21,7 @@ export function towers(city: any, extra: Record<string, number> = {}): Tower[] {
 }
 const x = (v: string) => String(v).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 const nf = (n: number) => Math.round(n).toLocaleString("en-US");
-export const floorsLine = (t: Tower) => `${nf(t.floors)} ${t.floors === 1 ? "floor" : "floors"} from ${nf(t.commits)} ${t.commits === 1 ? "commit" : "commits"} this year`;
+export const floorsLine = (t: Tower) => `${nf(t.floors)} ${t.floors === 1 ? "floor" : "floors"} from ${nf(t.commits)} ${t.commits === 1 ? "commit" : "commits"} in the last 12 months`;
 const LANG: Record<string, string> = { TypeScript: "#3178C6", JavaScript: "#E8C547", Python: "#4FB89A", HTML: "#E07A4F", Swift: "#F05138", CSS: "#8B6CF6", Go: "#2DB6D6", Rust: "#D9825B", Ruby: "#E0445A", Java: "#C98A3B", Kotlin: "#A97BFF", "C++": "#F06292", C: "#8A9BA8", Shell: "#6CC24A" };
 const shade = (hex: string, f: number) => "#" + [1, 3, 5].map(i => Math.max(0, Math.min(255, Math.round(parseInt(hex.slice(i, i + 2), 16) * f)))).map(v => v.toString(16).padStart(2, "0")).join("");
 const cut = (s: string, n: number) => s.length > n ? s.slice(0, n) + "…" : s;
@@ -50,7 +50,7 @@ export function bsImage(o: { tower: Tower; handle: string; name: string; logo: s
     + `<g transform="translate(648,64)">${o.logo}</g><text x="700" y="94" font-family="'Source Serif 4',Georgia,serif" font-weight="600" font-size="30" fill="#F2F2F5">Caldera</text>`
     + `<text x="648" y="${ny}" font-family="${sans}" font-weight="600" font-size="${ns}" fill="#F2F2F5">${x(rs)}</text>`
     + `<text x="648" y="356" font-family="${sans}" font-weight="600" font-size="44" fill="#F2F2F5">${nf(t.floors)} ${t.floors === 1 ? "floor" : "floors"}</text>`
-    + `<text x="648" y="400" font-family="${sans}" font-weight="500" font-size="28" fill="#8A8A93">from ${nf(t.commits)} ${t.commits === 1 ? "commit" : "commits"} this year</text><path d="M648 478h488" stroke="#2A2A2E" stroke-width="2"/>`
+    + `<text x="648" y="400" font-family="${sans}" font-weight="500" font-size="28" fill="#8A8A93">from ${nf(t.commits)} ${t.commits === 1 ? "commit" : "commits"}</text><text x="648" y="436" font-family="${sans}" font-weight="500" font-size="28" fill="#8A8A93">in the last 12 months</text><path d="M648 478h488" stroke="#2A2A2E" stroke-width="2"/>`
     + `<text x="648" y="530" font-family="${sans}" font-weight="600" font-size="28" fill="#F2F2F5">${x(nm ? cut(nm, 26) : "@" + o.handle)}</text>`
     + (nm ? `<text x="648" y="566" font-family="${sans}" font-weight="500" font-size="24" fill="#8A8A93">@${x(o.handle)}</text>` : "")
     + `<text x="1136" y="566" text-anchor="end" font-family="${sans}" font-weight="500" font-size="24" fill="#8B6CF6">caldera.social</text></svg>`;
@@ -61,7 +61,7 @@ const SB_JS = `<script>(function(){var r=document.querySelector('.sb');if(!r)ret
 var t=r.querySelector('.sb-t'),p=r.querySelector('.sb-p'),m=r.querySelector('.sb-m'),img=r.querySelector('.sb-img'),sel=r.querySelector('.sb-sel'),f=r.querySelector('.sb-f'),inp=r.querySelector('.sb-in'),ok=r.querySelector('.sb-ok'),cp=r.querySelector('[data-a="copy"]'),sh=r.querySelector('[data-a="share"]'),dl=r.querySelector('[data-a="dl"]');
 var h=r.getAttribute('data-h'),api=r.getAttribute('data-api')||'https://caldera.social',tm=0;
 function nf(n){return String(n).replace(/\\B(?=(\\d{3})+(?!\\d))/g,',')}
-function cur(){var o=sel.options[sel.selectedIndex],fl=+o.getAttribute('data-f')||0,c=+o.getAttribute('data-c')||0;return{repo:o.value,line:nf(fl)+(fl===1?' floor':' floors')+' from '+nf(c)+(c===1?' commit':' commits')+' this year'}}
+function cur(){var o=sel.options[sel.selectedIndex],fl=+o.getAttribute('data-f')||0,c=+o.getAttribute('data-c')||0;return{repo:o.value,line:nf(fl)+(fl===1?' floor':' floors')+' from '+nf(c)+(c===1?' commit':' commits')+' in the last 12 months'}}
 function link(x){return 'https://caldera.social/@'+h+'/city.html'+(r.getAttribute('data-ref')||'')+'#b='+encodeURIComponent(x.repo)+'&src=bshare'}
 function png(x){return api+'/@'+h+'/b/'+encodeURIComponent(x.repo)+'.png'}
 function say(s){ok.textContent=s;clearTimeout(tm);if(s==='Link copied')tm=setTimeout(function(){ok.textContent=''},4000)}
@@ -82,7 +82,7 @@ if(!q.b)return;var b={};try{b=JSON.parse(c.getAttribute('data-b')||'{}')}catch(e
 var d=b[q.b],h=c.getAttribute('data-h'),v=c.getAttribute('data-v'),api=c.getAttribute('data-api')||'https://caldera.social',a=c.querySelector('.sbl-a');
 function nf(n){return String(n).replace(/\\B(?=(\\d{3})+(?!\\d))/g,',')}
 c.querySelector('.sbl-h').textContent=(v==='own'?'Your ':'@'+h+"'s ")+q.b;
-c.querySelector('.sbl-p').textContent=nf(d[0])+(d[0]===1?' floor':' floors')+' from '+nf(d[1])+(d[1]===1?' commit':' commits')+' this year';
+c.querySelector('.sbl-p').textContent=nf(d[0])+(d[0]===1?' floor':' floors')+' from '+nf(d[1])+(d[1]===1?' commit':' commits')+' in the last 12 months';
 if(v==='out'){a.href='https://caldera.social/join?tp=bshare&from='+encodeURIComponent(h);a.hidden=false}
 c.hidden=false;
 c.querySelector('.sbl-x').addEventListener('click',function(){c.hidden=true});

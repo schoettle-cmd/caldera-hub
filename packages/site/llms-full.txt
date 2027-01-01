@@ -247,7 +247,7 @@ The simplest view of GitHub activity is the contribution graph on your profile, 
 View Shows Best for Contribution graph (built into GitHub) Contributions per day, last year Consistency at a glance README stats cards Totals, top languages, streaks A quick summary on your profile 3D contribution models A year of contributions as a shape A one-off keepsake A GitHub city (Caldera) Every repo as a building, grouped into districts, live activity Seeing what you build and where you are active now
 
 ### Try the city view in 10 seconds
-Open caldera.social/gh . Enter your GitHub username. Read the city: tall buildings are your most committed repos this year, lit windows are this week, cranes are being built right now.
+Open caldera.social/gh . Enter your GitHub username. Read the city: tall buildings are your repos with the most commits in the last 12 months, lit windows are this week, cranes are being built right now.
 
 ### Go further: make it live
 Sign up with GitHub and your city becomes a page that updates itself. Add a one-line script to your websites and visitors parachute into the district for that site. Add the Claude Code hook and your coding agents fly over the repos they are editing. See Visualize your AI coding agents .
@@ -352,7 +352,7 @@ A good GitHub profile README says who you are in one line, what you are building
 One line: what you build and for whom. Now: two or three things you are working on this month. Best work: links to the repos or products you want judged by. A visual: your activity as an image that opens somewhere useful. Contact: one channel you actually check.
 
 ### Add your GitHub city
-[![My GitHub city on Caldera](https://caldera.social/gh/you/badge.svg?style=card)](https://caldera.social/gh/you) The card shows public repos and commits this year and opens your city. See GitHub README badge .
+[![My GitHub city on Caldera](https://caldera.social/gh/you/badge.svg?style=card)](https://caldera.social/gh/you) The card shows public repos and commits in the last 12 months and opens your city. See GitHub README badge .
 
 ### Keep it current without effort
 A README goes stale when it depends on you remembering to edit it. Link to something that updates itself: a Caldera page rebuilds from GitHub every 6 hours, and with Obsidian it also carries a daily journal written from your notes.
@@ -373,7 +373,7 @@ A: Yes.
 ## Show your GitHub stats on a portfolio
 URL: https://caldera.social/github-stats-for-portfolio
 
-The GitHub stats that help a portfolio are the ones that point to real work: active repos, commits this year, languages and what you shipped recently. Caldera turns those into a page and a city that update themselves, so your portfolio links to something current instead of a screenshot.
+The GitHub stats that help a portfolio are the ones that point to real work: active repos, commits in the last 12 months, languages and what you shipped recently. Caldera turns those into a page and a city that update themselves, so your portfolio links to something current instead of a screenshot.
 
 ### What to include
 Commits in the last year and how many repos they went into. Your top languages. Which projects are active this week. Links to the repos and live products behind the numbers.
@@ -475,7 +475,7 @@ To find AI engineers, look at what they build rather than what they call themsel
 People: open caldera.social/people and search a tag such as AI agents, RAG or MCP. Feed: post "I need someone who..." on the Feed ; Caldera sends it to members whose tags match. World: browse everyone's cities on the World map and open the ones that look busy.
 
 ### What to look at
-Repos and commits this year in their city and Code section. Which projects are active this week (lit windows, cranes). AI usage by model, for members who show it. Their posts and recommendations on the profile's activity card.
+Repos and commits in the last 12 months in their city and Code section. Which projects are active this week (lit windows, cranes). AI usage by model, for members who show it. Their posts and recommendations on the profile's activity card.
 
 ### Reach out
 Tap Message on their page or post. If you don't follow each other yet, they receive one request and can accept, ignore or block it.
@@ -493,13 +493,13 @@ A: Yes.
 ## Find a technical cofounder
 URL: https://caldera.social/find-a-technical-cofounder
 
-The best signal for a technical cofounder is recent, sustained building in your area. On Caldera, post "I need a technical cofounder for..." on the Feed and it reaches members whose work matches; then judge each person by their GitHub city, commits this year and the projects active this week.
+The best signal for a technical cofounder is recent, sustained building in your area. On Caldera, post "I need a technical cofounder for..." on the Feed and it reaches members whose work matches; then judge each person by their GitHub city, commits in the last 12 months and the projects active this week.
 
 ### Steps
 Sign up and fill in your headline so people know what you are building. On the Feed , tap I need... , pick someone and describe the role in a sentence. Read the matches: open their cities and Code sections. Follow and message the people who fit. Non-friends receive a single request.
 
 ### What to check before a first call
-Do they ship regularly? Look at commits this year and lit windows this week. Do they finish? Look for projects with live links. Do they work in your stack? Check their tags and languages.
+Do they ship regularly? Look at commits in the last 12 months and lit windows this week. Do they finish? Look for projects with live links. Do they work in your stack? Check their tags and languages.
 
 ### Also try
 Search People by tag, and see Find AI engineers .
@@ -664,7 +664,7 @@ URL: https://caldera.social/vibe-coding-portfolio
 A vibe coding portfolio should show what you shipped with AI and how you built it. Caldera builds one from your GitHub: projects with live links, commits and languages, a city of your repos, and (with the Obsidian plugin) AI token usage by model plus your coding agents shown live.
 
 ### What to show
-Live links to what you built, not just repos. How active you are: commits this year and this week. Your AI stack: tokens by model and provider. Your process: agents on your city while you work.
+Live links to what you built, not just repos. How active you are: commits in the last 12 months and this week. Your AI stack: tokens by model and provider. Your process: agents on your city while you work.
 
 ### Build it
 Sign up with GitHub ; your page and city are ready in about 30 seconds. Add project links and a headline in Settings. Optional: install the Obsidian plugin for AI usage and a daily journal. Share caldera.social/@you or add the README badge.

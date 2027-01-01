@@ -187,7 +187,7 @@ export function ghPreview(c: GhPreviewCtx) {
   function landing(): string {
     const ex = ["torvalds", "sindresorhus", "karpathy", "simonw", "antirez", "tj"];
     return sitePage("See any GitHub as a city - Caldera", `<h1>See any GitHub as a city</h1>
-<p class="lede">Type a GitHub username. Every public repo becomes a building: taller means more commits this year, lit windows mean work this week. Built from public data only.</p>
+<p class="lede">Type a GitHub username. Every public repo becomes a building: taller means more commits in the last 12 months, lit windows mean work this week. Built from public data only.</p>
 ${seeForm("", true)}<p class="ghp-ex">Try: ${ex.map(l => `<a href="/gh/${l}">@${l}</a>`).join(" &middot; ")}</p><p class="ghp-ex">Or a company: ${["vercel", "supabase", "huggingface", "anthropics"].map(l => `<a href="/gh/${l}">@${l}</a>`).join(" &middot; ")}</p>
 <p class="ghp-small">Want yours to come alive, with live visitors, your AI agents flying over the repos they're working in, and people who build the same things? <a rel="nofollow" href="/auth/github?back=/me">Sign up with GitHub</a>.</p>`,
       ogTags({ url: `${c.hub()}/gh`, image: `${c.hub()}/world/preview.png`, title: "See any GitHub as a city", description: "Type a GitHub username and walk their public repos as a living city. Caldera, the social network for GitHub and Obsidian." }));
@@ -205,7 +205,7 @@ ${seeForm("", true)}<p class="ghp-ex">Try: ${ex.map(l => `<a href="/gh/${l}">@${
     const tail = member ? "" : `<div class="ce-end"><h2>Is this you?</h2><p>A free Caldera profile shows this work to people who can find and message you.</p>${go}<a class="ce-alt" href="${cityUrl}">See the city first</a></div>`;
     const body = !e.repos ? `<h1>No public work to read yet</h1><p class="ce-lead">@${esc(login)} has no public repos. Try another username below.</p>` : `<h1>${esc(first)} builds like ${art} ${esc(e.style.name)}.</h1><p class="ce-lead">${esc(e.style.line)}</p>
 <a class="ce-sky" href="${cityUrl}" aria-label="See the city"><img src="/gh/${esc(login)}/skyline.svg" alt="" width="780" height="200"></a>
-<div class="ce-nums">${num(fmt(e.repos), "public repos")}${num(fmt(e.commits), "commits this year")}${e.span && e.activeWeeks >= Math.max(3, e.span / 4) ? num(`${e.activeWeeks} of ${e.span}`, "recent weeks active") : e.languages.length ? num(fmt(e.languages.length), e.languages.length === 1 ? "language" : "languages") : ""}</div>
+<div class="ce-nums">${num(fmt(e.repos), "public repos")}${num(fmt(e.commits), "commits in the last 12 months")}${e.span && e.activeWeeks >= Math.max(3, e.span / 4) ? num(`${e.activeWeeks} of ${e.span}`, "recent weeks active") : e.languages.length ? num(fmt(e.languages.length), e.languages.length === 1 ? "language" : "languages") : ""}</div>
 ${share}
 ${gated ? (gf ? `<p style="margin:18px 0 8px"><a rel="nofollow" class="ghp-gbtn" href="/auth/google?gh=${esc(login)}">${GOOGLE_ICON}Save your scan with Google</a></p><p class="ce-sub">Your account is made in one step and shows the whole read. Or get it by email:</p>` : "") + careerGate(login) : `${go}
 ${e.roles.length ? sec("Jobs this work fits", `<div class="ce-roles">${e.roles.map(r => `<div><b>${esc(r.role)}</b><span>${esc(r.why)}</span></div>`).join("")}</div>`) : ""}
@@ -307,7 +307,7 @@ ${tail}`}`;
     if (m[2] === "/card.png") {
       if (!g.ok) { res.writeHead(302, { location: "/world/preview.png" }); res.end(); return true; }
       const f = file(login, ".png");
-      try { if (!fs.existsSync(f)) { const png = await toPng(cardSvg({ handle: g.p.login, name: g.p.name, headline: `GitHub city: ${fmt(g.p.repos)} public repos, ${fmt(g.p.commits)} commits this year`, host: c.hub().replace(/^https?:\/\//, ""), path: `/gh/${g.p.login}`, city: cityArt(citySnapshot(g.p.city, { name: g.p.name })) })); if (removed(login)) { res.writeHead(302, { location: "/world/preview.png", "cache-control": "no-store" }); res.end(); return true; } fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(f, png); }
+      try { if (!fs.existsSync(f)) { const png = await toPng(cardSvg({ handle: g.p.login, name: g.p.name, headline: `GitHub city: ${fmt(g.p.repos)} public repos, ${fmt(g.p.commits)} commits in the last 12 months`, host: c.hub().replace(/^https?:\/\//, ""), path: `/gh/${g.p.login}`, city: cityArt(citySnapshot(g.p.city, { name: g.p.name })) })); if (removed(login)) { res.writeHead(302, { location: "/world/preview.png", "cache-control": "no-store" }); res.end(); return true; } fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(f, png); }
         send(res, 200, "image/png", fs.readFileSync(f), PREVIEW_CACHE); }
       catch (e: any) { console.error("gh card", e?.message); res.writeHead(302, { location: "/world/preview.png" }); res.end(); }
       return true;

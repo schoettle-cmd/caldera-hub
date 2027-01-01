@@ -45,7 +45,7 @@ export function careerEval(city: CityData, now = Date.now()): CareerEval {
   const described = R.filter(r => r.description).length, sites = R.filter(r => r.sites?.length).length;
   const n = (x: number, w: string) => `${x.toLocaleString("en-US")} ${w}${x === 1 ? "" : "s"}`;
   const proof: string[] = [], next: string[] = [];
-  if (top && (top.commits || 0) >= 20) proof.push(`${n(top.commits, "commit")} on ${top.name} this year`);
+  if (top && (top.commits || 0) >= 20) proof.push(`${n(top.commits, "commit")} on ${top.name} in the last 12 months`);
   if (recent) proof.push(`${n(recent, "repo")} pushed in the last 90 days`);
   if (languages.length >= 2) proof.push(`Work in ${n(languages.length, "language")}`);
   if (sites) proof.push(`${n(sites, "repo")} linked to a live site`);

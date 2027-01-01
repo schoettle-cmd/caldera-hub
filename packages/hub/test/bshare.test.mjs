@@ -38,8 +38,8 @@ test("towers: public repos only, tallest first, claimed floors added; image and 
   const t = B.towers(cityData);
   assert.deepEqual(t.map(x => x.repo), ["caldera-hub", "tiny"]);
   assert.equal(B.towers(cityData, { "caldera-hub": 2 })[0].floors, t[0].floors + 2);
-  assert.equal(B.floorsLine({ ...t[1], floors: 1, commits: 1 }), "1 floor from 1 commit this year");
-  assert.match(B.floorsLine(t[0]), /^\d+ floors from 1,204 commits this year$/);
+  assert.equal(B.floorsLine({ ...t[1], floors: 1, commits: 1 }), "1 floor from 1 commit in the last 12 months");
+  assert.match(B.floorsLine(t[0]), /^\d+ floors from 1,204 commits in the last 12 months$/);
   const svg = B.bsImage({ tower: { ...t[0], repo: "a<b>" }, handle: "ana", name: "Ana Lee", logo: "<g/>" });
   assert.ok(svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630"') && svg.includes(">a&lt;b&gt;</text>") && svg.includes(">@ana</text>") && svg.includes(">caldera.social</text>"));
   assert.equal(B.sbBox({ handle: "ana", name: "", api: "", towers: [] }), "", "no public tower: no box");
