@@ -61,8 +61,8 @@ test("a removal on any list takes the land off the map and deletes its stored da
   const { d, go, g, FR, OPT, db } = await hub(), row = lc => db.prepare("SELECT * FROM frontier_lands WHERE lc=?").get(lc), live = () => FR.store.live().map(l => l.lc);
   assert.equal(await FR.seedSome(["ada", "bea", "cyd"], 5), 3);
   for (const lc of ["ada", "bea", "cyd"]) { const r = await go("/gh/" + lc); assert.equal(r.status, 200); assert.match(r.html, new RegExp(`href="/claim/${lc}/remove">Take me off</a>`)); await go(`/gh/${lc}/card.png`); assert.ok(fs.existsSync(path.join(d, "gh-preview", lc + ".json"))); }
-  const world = async () => (await go(/href="(\/world\/d\/[0-9a-f]+\.json)"/.exec((await go("/world")).html)[1])).html;
-  assert.match(await world(), /@ada/); const old = /href="(\/world\/d\/[0-9a-f]+\.json)"/.exec((await go("/world")).html)[1];
+  const world = async () => (await go(/var D="(\/world\/d\/[0-9a-f]+\.json)"/.exec((await go("/world")).html)[1])).html;
+  assert.match(await world(), /@ada/); const old = /var D="(\/world\/d\/[0-9a-f]+\.json)"/.exec((await go("/world")).html)[1];
   FR.takeOff("ada", "please"); OPT.takeByFile("bea", row("bea").gh_id);
   assert.deepEqual(live(), ["cyd"]); assert.equal(row("ada").city, "[]"); assert.equal(row("ada").name, "ada", "no real name is kept");
   for (const lc of ["ada", "bea"]) { assert.equal(fs.readdirSync(path.join(d, "gh-preview")).some(f => f.startsWith(lc + ".")), false, lc); assert.equal((await go("/claim/" + lc)).status, 404); }
@@ -239,7 +239,7 @@ test("the map page: the nearest 130 lands and each land a member added in the fi
   const { h, go, FR } = await hub(), city = [{ name: "alpha", language: "Go", commits: 9, week: 0, today: 0, weeks: [], pushed: "2020-05-05T00:00:00Z" }], me = C.newIdentity().id;
   for (let i = 0; i < 140; i++) FR.store.add({ login: "land" + i, gh_id: 90000 + i, name: "x", repos: 1, adder: i === 139 ? me : "caldera", city }, Date.now());
   h.db.prepare("INSERT INTO profiles (id, handle, updated) VALUES (?,?,?)").run(me, "adder", new Date().toISOString());
-  const at = async () => JSON.parse((await go(/href="(\/world\/d\/[0-9a-f]+\.json)"/.exec((await go("/world")).html)[1])).html).c, keys = c => c.districts.filter(d => d.uc).map(d => d.nb);
+  const at = async () => JSON.parse((await go(/var D="(\/world\/d\/[0-9a-f]+\.json)"/.exec((await go("/world")).html)[1])).html).c, keys = c => c.districts.filter(d => d.uc).map(d => d.nb);
   let c = await at(); const a = keys(c); assert.equal(a.length, 131); assert.ok(a.includes("@land0") && a.includes("@land139") && !a.includes("@land135")); assert.equal(c.world.fn, 9); assert.deepEqual(Object.keys(c.world.uc).sort(), [...a].sort());
   const far = JSON.parse((await go(c.world.fu)).html).l; assert.deepEqual(far.map(x => x[0].nb), Array.from({ length: 9 }, (_, i) => "@land" + (130 + i))); assert.equal(far[0][1].name, "land130"); assert.equal(far[0][0].repos[0].pushed, "2020-01-01");
   const old = c.world.fu; FR.takeOff("land133", null); assert.doesNotMatch((await go(old)).html, /land133/); c = await at(); assert.doesNotMatch((await go(c.world.fu)).html, /land133/); assert.equal(c.world.fn, 8);
