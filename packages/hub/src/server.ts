@@ -2140,7 +2140,7 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
       fleet: fleetPublic(), viewer, pick: !embed && PICK.has(), split: (k, b) => WORLD_FILES.put(k, b), still: embed ? null : WORLD_FILES.still });
   }
   const WORLD_FILES = worldAssets({ current: () => { worldRender(true, null); worldRender(false, null); STREET.asset(); PICK.asset(); } });
-  const WORLD_WATCH = worldWatch({ q, ipOf });   // how long people watch /world: counts only (cal-day-night-v1)
+  const WORLD_WATCH = worldWatch({ q, ipOf, now: opts.now });   // how long people watch /world: counts only (cal-day-night-v1)
   const OPT = optOuts({ q, dataDir: opts.dataDir, now: opts.now, alarm: t => opts.onAlarm?.(t, false) });   // the one "may we show or fetch this login?" check (cal-product-public-cities-v1)
   const CAMP = campaigns({ q, now: opts.now, vid: (r, d) => FUNNEL.vidOn(r, d), pageVid: (r, d) => FUNNEL.pageVidOn(r, d),
     team: (r, owner) => { const id = owner || memberOf(r); if (!id) return false; if (q("SELECT 1 FROM count_excluded WHERE profile_id=?").get(id)) return true; const e = memberEmail(id); return !!e && isTestAddress(e); } });

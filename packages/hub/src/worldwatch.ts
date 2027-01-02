@@ -10,10 +10,11 @@
  * (reduced motion: still frames instead, so filmstart counts too), filmslow (it started, then stopped on slow frames).
  * The daily paper (cal-product-daily-paper-v1): paperview (half of the block in view for 1 s), paperl1 to paperl3 (a tap on the link
  * of a line), papermore (the phone strip opened), paperretry (Try again).
- * Stored: a number per Pacific day, version and event. No cookie, no visitor id, no address.
+ * Stored: a number per Pacific day, version and event. No cookie, no visitor id, no address. Robots have their own number (watchrobot.ts).
  */
 import http from "node:http";
 import { BOT_UA, funnelDay } from "./funnel";
+import { robotRule, watchRobot } from "./watchrobot";
 
 /** 1 = before the new show (12-29), 2 = the Pacific clock and its time-lapse */
 export const WATCH_V = 2;
@@ -25,7 +26,8 @@ const CAP = 100;
 
 export function worldWatch(c: { q: (sql: string) => any; ipOf: (req: http.IncomingMessage) => string; now?: () => number }) {
   c.q("CREATE TABLE IF NOT EXISTS world_watch (day TEXT, v INTEGER, ev TEXT, n INTEGER NOT NULL, PRIMARY KEY (day, v, ev))").run();
-  const now = () => (c.now ? c.now() : Date.now()); let capDay = "", seen = new Map<string, number>();
+  c.q("CREATE TABLE IF NOT EXISTS world_watch_robots (day TEXT, v INTEGER, ev TEXT, n INTEGER NOT NULL, PRIMARY KEY (day, v, ev))").run();
+  const now = () => (c.now ? c.now() : Date.now()), rule = robotRule(c.q, now); let capDay = "", seen = new Map<string, number>();
   /** true: this was a /world event (counted or left out on purpose) */
   function take(req: http.IncomingMessage, body: string): boolean {
     const m = /^world_v(\d):([a-z0-9]{1,12})$/.exec(body.trim()); if (!m) return false;
@@ -33,16 +35,17 @@ export function worldWatch(c: { q: (sql: string) => any; ipOf: (req: http.Incomi
     if (!VERSIONS.includes(v) || !(EVS as readonly string[]).includes(ev) || !ua || BOT_UA.test(ua) || (site && site !== "same-origin")) return true;
     try {
       const day = funnelDay(now()); if (day !== capDay) { capDay = day; seen = new Map(); }
-      const k = c.ipOf(req) + "|" + ua + "|" + v + ev, n = (seen.get(k) || 0) + 1; if (n > CAP || (n === 1 && seen.size >= 50_000)) return true; seen.set(k, n);
-      c.q("INSERT INTO world_watch VALUES (?,?,?,1) ON CONFLICT(day, v, ev) DO UPDATE SET n=n+1").run(day, v, ev);
+      const robot = watchRobot(req), k = (robot ? "r|" : "") + c.ipOf(req) + "|" + ua + "|" + v + ev, n = (seen.get(k) || 0) + 1; if (n > CAP || (n === 1 && seen.size >= 50_000)) return true; seen.set(k, n);
+      c.q("INSERT INTO " + (robot ? "world_watch_robots" : "world_watch") + " VALUES (?,?,?,1) ON CONFLICT(day, v, ev) DO UPDATE SET n=n+1").run(day, v, ev);
     } catch { /* counting never breaks a page */ }
     return true;
   }
-  /** per Pacific day and version, newest first */
+  /** per Pacific day and version, newest first. robots: the events of robots, not in the other numbers (null on a day before the rule) */
   function report(days = 14) {
-    const by = new Map<string, any>();
-    for (const r of c.q("SELECT day, v, ev, n FROM world_watch WHERE day>=? ORDER BY day DESC, v DESC").all(funnelDay(now() - (days - 1) * 86_400_000)) as any[]) {
-      const k = r.day + "|" + r.v, o = by.get(k) || { day: r.day, v: r.v, ...Object.fromEntries(EVS.map(e => [e, 0])) }; o[r.ev] = r.n; by.set(k, o); }
+    const by = new Map<string, any>(), from = funnelDay(now() - (days - 1) * 86_400_000);
+    for (const r of c.q("SELECT day, v, ev, n, 0 robot FROM world_watch WHERE day>=? UNION ALL SELECT day, v, ev, n, 1 FROM world_watch_robots WHERE day>=? ORDER BY day DESC, v DESC").all(from, from) as any[]) {
+      const k = r.day + "|" + r.v, robotRule = rule(r.day), o = by.get(k) || { day: r.day, v: r.v, robotRule, robots: robotRule === "before" ? null : { view: 0, watch20: 0, watch60: 0 }, ...Object.fromEntries(EVS.map(e => [e, 0])) };
+      if (r.robot) (o.robots ||= { view: 0, watch20: 0, watch60: 0 })[r.ev] = r.n; else o[r.ev] = r.n; by.set(k, o); }
     const pct = (a: number, b: number) => b ? Math.round(1000 * a / b) / 10 : null;
     return [...by.values()].map(o => ({ ...o, watch20Pct: pct(o.watch20, o.view), watch60Pct: pct(o.watch60, o.view) }));
   }

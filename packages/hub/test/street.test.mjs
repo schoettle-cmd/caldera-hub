@@ -129,6 +129,9 @@ test("street: counts are numbers per day; bots, other sites and our own accounts
     s.db.prepare("INSERT INTO count_excluded VALUES (?,?,?)").run(s.ids.kim.id, "team", "2026-12-31"); await ev("street_view", { cookie: s.cookies.kim }); await ev("world_v1:view");
     const [r] = s.h.admin.streetWatch(2); assert.deepEqual([r.street_view, r.street_watch20, r.street_watch60, r.watch20Pct], [2, 1, 1, 50]);
     assert.deepEqual(s.db.prepare("PRAGMA table_info(street_watch)").all().map(x => x.name), ["day", "ev", "n"], "no visitor, no device"); assert.equal(s.h.admin.worldWatch(2)[0].view, 1, "the World's own count still works");
+    // robots have their own number, for us only: no street page or street data shows it
+    await ev("street_view", { "user-agent": UA["user-agent"].replace("145", "99") }); assert.deepEqual([s.h.admin.streetWatch(1)[0].street_view, s.h.admin.streetWatch(1)[0].robots.street_view], [2, 1]);
+    for (const p of ["/street/@rae", "/v1/street/@rae", "/v1/streets"]) assert.doesNotMatch((await s.get(p)).text, /robotRule|robots"|watch_robots/);
     // the page's own clock: visible time only, one of each, nothing on our picture runs
     const js = [...(await s.get("/street/@rae")).text.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).filter(x => x.includes("watch20")); assert.equal(js.length, 1);
     const run = (vis, search = "") => { let now = 5, tick = null; const sent = [], doc = { visibilityState: vis, addEventListener() {}, removeEventListener() {} };

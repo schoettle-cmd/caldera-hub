@@ -22,12 +22,12 @@ test("world watch: the page counts visible time only, the hub stores numbers onl
     p = run("hidden"); p.pass(100); assert.deepEqual(p.sent(), [], "a tab that never showed is no view"); p.set("visible"); assert.deepEqual(p.sent(), ["view"]);
     p = run("visible"); p.jump(3600_000); assert.deepEqual(p.sent(), ["view"], "an hour of sleep is not an hour of watching");
 
-    const ev = (body, h = {}) => go("/v1/gate/ev", { "content-type": "text/plain", ...h }, "POST", body);
+    const ev = (body, h = {}) => go("/v1/gate/ev", { "content-type": "text/plain", "sec-fetch-mode": "cors", ...h }, "POST", body);   // as the page's own fetch sends it
     let r = await ev("world_v1:view"); assert.equal(r.status, 204); assert.equal(r.headers["set-cookie"], undefined, "no cookie");
     await ev("world_v1:view"); await ev("world_v1:watch20", { "sec-fetch-site": "same-origin" }); await ev("world_v2:watch60"); await ev("world_v2:filmstart"); await ev("world_v2:replaynight"); await ev("world_v2:replaynight");
     await ev("world_v1:watch20", { "user-agent": "Mozilla/5.0 (compatible; Googlebot/2.1)" }); await ev("world_v1:watch20", { "sec-fetch-site": "cross-site" }); await ev("world_v1:other"); await ev("world_v9:view");
     for (const e of WHY) await ev("world_v2:" + e); await ev("world_v2:filmweak");
-    const rep = hub.admin.worldWatch(2).map(({ day, ...x }) => x);
+    const rep = hub.admin.worldWatch(2).map(({ day, robotRule, robots, ...x }) => { assert.deepEqual([robotRule, robots], ["mixed", { view: 0, watch20: 0, watch60: 0 }]); return x; });
     assert.deepEqual(rep, [{ v: 2, view: 0, watch20: 0, watch60: 1, filmstart: 1, filmskip: 0, filmdone: 0, replaybuild: 0, replaynight: 2, filmweak: 2, filmseen: 1, filmnodata: 1, filmreduced: 1, filmslow: 1, paperview: 0, paperl1: 0, paperl2: 0, paperl3: 0, papermore: 0, paperretry: 0, watch20Pct: null, watch60Pct: null }, { v: 1, view: 2, watch20: 1, watch60: 0, filmstart: 0, filmskip: 0, filmdone: 0, replaybuild: 0, replaynight: 0, filmweak: 0, filmseen: 0, filmnodata: 0, filmreduced: 0, filmslow: 0, paperview: 0, paperl1: 0, paperl2: 0, paperl3: 0, papermore: 0, paperretry: 0, watch20Pct: 50, watch60Pct: 0 }]);
     assert.deepEqual(hub.db.prepare("PRAGMA table_info(world_watch)").all().map(x => x.name), ["day", "v", "ev", "n"], "numbers only: no visitor, no address");
     assert.equal(hub.db.prepare("SELECT COUNT(*) n FROM gate_events WHERE tp LIKE 'world_v%'").get().n, 0);

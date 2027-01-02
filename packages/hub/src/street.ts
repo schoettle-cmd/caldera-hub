@@ -18,6 +18,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { battleAt, wholeAt, lastNight, nextEdge, ptOff } from "./battle";
 import { BOT_UA, funnelDay } from "./funnel";
+import { robotRule, watchRobot } from "./watchrobot";
 import { streetPage, streetScript } from "./streetpage";
 import { crewViews, waited, type CrewData, type CrewPlan } from "./crew";
 import type { Shot } from "./battle";
@@ -59,6 +60,7 @@ const WEAPONS = new Set(["shell", "rocket", "tactical", "cruise"]);
 export function streetHub(c: StreetCtx) {
   const { q, now } = c;
   q("CREATE TABLE IF NOT EXISTS street_watch (day TEXT, ev TEXT, n INTEGER NOT NULL, PRIMARY KEY (day, ev))").run();
+  q("CREATE TABLE IF NOT EXISTS street_watch_robots (day TEXT, ev TEXT, n INTEGER NOT NULL, PRIMARY KEY (day, ev))").run();
   const cache = new Map<string, { until: number; d: StreetData | null }>(); let act: { until: number; v: { m: string[]; l: string[] } } | null = null;
   const drop = () => { cache.clear(); act = null; };
 
@@ -187,8 +189,8 @@ export function streetHub(c: StreetCtx) {
   }
   const has = (who: string) => { try { return !!data(who); } catch (e: any) { console.error("street", e?.message); return false; } };
 
-  // ---- counts: a number per Pacific day and event. No cookie, no visitor id, no device data.
-  let capDay = "", seen = new Map<string, number>();
+  // ---- counts: a number per Pacific day and event. No cookie, no visitor id, no device data. Robots have their own number (watchrobot.ts).
+  const rule = robotRule(q, now); let capDay = "", seen = new Map<string, number>();
   /** true: this was a street event (counted or left out on purpose) */
   function take(req: http.IncomingMessage, body: string): boolean {
     const m = /^street_(view|watch20|watch60|crew_(?:panel_seen|plan_seen(?:_(?:plan|lock|battle|good|bad|noshot|result|morning|norival|quiet|off|own))?|take_command_tap|watch60))$/.exec(String(body).trim()); if (!m) return false;
@@ -196,15 +198,17 @@ export function streetHub(c: StreetCtx) {
     try {
       if (!ua || BOT_UA.test(ua) || (site && site !== "same-origin") || c.team(req)) return true;
       const day = funnelDay(now()); if (day !== capDay) { capDay = day; seen = new Map(); }
-      const k = c.ipOf(req) + "|" + ua + "|" + ev, n = (seen.get(k) || 0) + 1; if (n > CAP || (n === 1 && seen.size >= 50_000)) return true; seen.set(k, n);
-      q("INSERT INTO street_watch VALUES (?,?,1) ON CONFLICT(day, ev) DO UPDATE SET n=n+1").run(day, ev);
+      const robot = watchRobot(req), k = (robot ? "r|" : "") + c.ipOf(req) + "|" + ua + "|" + ev, n = (seen.get(k) || 0) + 1; if (n > CAP || (n === 1 && seen.size >= 50_000)) return true; seen.set(k, n);
+      q("INSERT INTO " + (robot ? "street_watch_robots" : "street_watch") + " VALUES (?,?,1) ON CONFLICT(day, ev) DO UPDATE SET n=n+1").run(day, ev);
     } catch { /* counting never breaks a page */ }
     return true;
   }
+  /** robots: the events of robots, not in the other numbers (null on a day before the rule) */
   function report(days = 14) {
-    const by = new Map<string, any>(), pct = (a: number, b: number) => b ? Math.round(1000 * a / b) / 10 : null;
-    for (const r of q("SELECT day, ev, n FROM street_watch WHERE day>=? ORDER BY day DESC").all(funnelDay(now() - (days - 1) * 86_400_000)) as any[]) {
-      const o = by.get(r.day) || { day: r.day, street_view: 0, street_watch20: 0, street_watch60: 0 }; o[String(r.ev).replace(/^street_crew_(panel|plan|take)/, "crew_$1")] = r.n; by.set(r.day, o); }
+    const by = new Map<string, any>(), from = funnelDay(now() - (days - 1) * 86_400_000), pct = (a: number, b: number) => b ? Math.round(1000 * a / b) / 10 : null;
+    for (const r of q("SELECT day, ev, n, 0 robot FROM street_watch WHERE day>=? UNION ALL SELECT day, ev, n, 1 FROM street_watch_robots WHERE day>=? ORDER BY day DESC").all(from, from) as any[]) {
+      const robotRule = rule(r.day), zero = () => ({ street_view: 0, street_watch20: 0, street_watch60: 0 }), o = by.get(r.day) || { day: r.day, robotRule, robots: robotRule === "before" ? null : zero(), ...zero() };
+      (r.robot ? (o.robots ||= zero()) : o)[String(r.ev).replace(/^street_crew_(panel|plan|take)/, "crew_$1")] = r.n; by.set(r.day, o); }
     return [...by.values()].map(o => ({ ...o, watch20Pct: pct(o.street_watch20, o.street_view), watch60Pct: pct(o.street_watch60, o.street_view),
       // the crew's read: 60 seconds with the plan seen, beside all other views (a comparison, not a split test)
       crewWatch60Pct: pct(o.street_crew_watch60 || 0, o.crew_plan_seen || 0), otherWatch60Pct: pct(o.street_watch60 - (o.street_crew_watch60 || 0), o.street_view - (o.crew_plan_seen || 0)) }));
