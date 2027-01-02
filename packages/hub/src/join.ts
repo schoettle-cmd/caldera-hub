@@ -236,7 +236,7 @@ var h=((pg.getAttribute('href')||'').match(/\\/@([a-z0-9-]+)/)||[])[1]||'',nm=(c
 var a=el('a','','Create your profile to follow '+nm);a.href=C.hub+'/join?tp=world-card'+(h?'&from='+encodeURIComponent(h):'');a.rel='nofollow';a.style.cssText='font-weight:600';d.appendChild(a);cd.appendChild(d);ev('world-card','shown')}
 try{new MutationObserver(go).observe(cd,{childList:true,attributes:true,attributeFilter:['hidden']})}catch(x){}}
 // the first-screen buttons count as shown only when they are in view
-function first(){var m=document.getElementById('cal-mf');if(!m||!('IntersectionObserver' in window))return !!m;var io=new IntersectionObserver(function(x){if(x.some(function(i){return i.isIntersecting})){io.disconnect();ev('member-first','shown')}},{threshold:.5});io.observe(m);return true}
+function first(){var m=document.getElementById('cmf');if(!m||!('IntersectionObserver' in window))return !!m;var io=new IntersectionObserver(function(x){if(x.some(function(i){return i.isIntersecting})){io.disconnect();ev('member-first','shown')}},{threshold:.5});io.observe(m);return true}
 function start(){var mf=first();if(C.kind==='profile')profile();else if(C.kind==='people'){people();bar('bar-people','Make your own page and get found by what you build.')}
 else if(C.kind==='feed')bar('bar-feed','Join the conversation: post, comment and follow people.');else if(C.kind==='world'){bar('bar-world','Put your own city on the world map.');worldCard()}
 else if(C.kind==='city'){if(!mf)bar('bar-city','Get a living city like this one, built from your work.')}else if(C.kind==='gardens')bar('bar-gardens','Plant your own garden of notes.');else if(C.kind==='group')bar('bar-group','Create your profile to join this group.')}

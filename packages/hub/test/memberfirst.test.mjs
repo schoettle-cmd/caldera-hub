@@ -16,7 +16,7 @@ const post = (p, body, token) => fetch(base + p, { method: "POST", headers: { "c
 const page = (p, headers = {}) => fetch(base + p, { redirect: "manual", headers: { ...NAV, ...headers } });
 const go = (q, headers = {}) => page("/join/go?" + q, headers);
 const details = step => hub.db.prepare("SELECT detail FROM funnel_events WHERE step=?").all(step).map(r => r.detail);
-const MF = 'id="cal-mf"';
+const MF = 'id="cmf"';
 
 before(async () => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "caldera-mf-"));
@@ -35,11 +35,21 @@ test("signed out: one group on the profile and on the city, with the page owner 
     const r = await page(p), t = await r.text();
     assert.equal(r.status, 200, p);
     assert.equal(t.split(MF).length - 1, 1, p + ": one group");
-    const sec = t.slice(t.indexOf(MF), t.indexOf("</section>", t.indexOf(MF)));
+    const sec = t.slice(t.indexOf(MF), t.indexOf("</aside>", t.indexOf(MF)));
     for (const d of ["google", "code"]) assert.ok(sec.includes(`/join/go?door=${d}&#38;tp=member-first&#38;from=mike"`), `${p}: ${d}`);
     assert.ok(!/<form/i.test(sec), "plain links only");
+    const city = p.endsWith("city.html");
+    assert.ok(sec.includes(`data-cmf="${city ? "city" : "profile"}"`), p + ": page type");
+    assert.ok(sec.includes("Make your own page") && sec.includes("Sign up with Google") && sec.includes("Sign up with GitHub"), p + ": words");
+    assert.equal(sec.includes("GitHub adds your city"), city, p + ": the city promise is on city pages only");
+    assert.match(t, /<\/header><aside class="cmf" id="cmf"/, p + ": directly after the site header");
+    assert.ok(t.includes(".cmf{--ch-bg"), p + ": styles are on the page");
     assert.match(r.headers.get("vary") || "", /Cookie/, p + ": the cache keeps signed-in and signed-out apart");
   }
+});
+
+test("inside the Facebook and Instagram browsers GitHub is the one button", async () => {
+  for (const x of [" Instagram 361.0.0.35.82", " [FBAN/FBIOS;FBAV/490.0.0.1]"]) assert.ok((await (await page("/@mike/", { "user-agent": CHROME + x })).text()).includes('class="cmf cmf-inapp"'), x);
 });
 
 test("no group: crawlers, other pages, unknown members, the owner view", async () => {

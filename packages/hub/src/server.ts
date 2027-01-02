@@ -114,7 +114,7 @@ import { landLog, LANDLOG } from "./landlog";
 import { streetHub } from "./street";
 import { pickHub } from "./pick";
 import { pickDoor } from "./pickdoor";
-import { memberFirst, memberFirstPage } from "./memberfirst";
+import { inAppBrowser, memberFirst, memberFirstPage } from "./memberfirst";
 import { landSeeder, type LandSeeder } from "./landseed";
 export { profileMeta } from "./seometa";
 
@@ -2441,8 +2441,8 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
     const a2 = me && viewer && !pm && a2hsDue(me) ? A2_HTML + `<style>${A2_CSS}</style><script>${A2_JS}</script>` : "";
     // signed-out people on a member's page or city: sign-up buttons on the first screen (never crawlers, members or the owner)
     const mfPage = !me && !viewer && h && req.method === "GET" ? memberFirstPage(pathname) : "", ua = String(req.headers["user-agent"] || "");
-    const mf = mfPage && ua && !BOT_UA.test(ua) && !/[?&]caldera=owner(&|$)/.test(req.url || "") && byHandle(h) ? memberFirst({ hub: PUB(), handle: h, page: mfPage }) : "";
-    return { header: header + a2 + mf, signedIn: !!viewer };
+    const mf = mfPage && ua && !BOT_UA.test(ua) && !/[?&]caldera=owner(&|$)/.test(req.url || "") && byHandle(h) ? memberFirst({ hub: PUB(), handle: h, page: mfPage, inApp: inAppBrowser(ua) }) : "";
+    return { header: (mf ? header.replace("</header>", () => "</header>" + mf) : header) + a2, signedIn: !!viewer };
   }
   function a2hsDue(id: string): boolean {
     try { const v = q("SELECT prev FROM home_visits WHERE profile_id=?").get(id) as any; if (!v || v.prev == null) return false;
