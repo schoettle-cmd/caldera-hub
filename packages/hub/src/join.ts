@@ -12,10 +12,11 @@
 import type http from "node:http";
 import crypto from "node:crypto";
 import { BOT_UA, funnelDay } from "./funnel";
+import { MF_TAG, MF_TP } from "./memberfirst";
 
 /** every touchpoint we place; anything else is ignored */
 export const TOUCHPOINTS = ["bshare", "header", "home-designer", "home-business", "home", "profile-blur", "follow", "message", "kudos", "comment", "reply", "help", "post", "join",
-  "gift", "invite", "people-blur", "bar-feed", "bar-people", "bar-world", "bar-city", "bar-gardens", "bar-group", "world-card", "people-cta", "link-messages", "link-install", "link-github", "messages", "signin-page", "battle", "replay_end", "home_battle", "home_battle_end", "colleague", "profile-page", "city-page", "world", "badge", "direct"] as const;   // battle: the home battle block; replay_end: the end of the battle replay (11-27); world: /world itself (visit = a signed-out page view, the base for its join rate, 12-03)
+  "gift", "invite", "people-blur", "bar-feed", "bar-people", "bar-world", "bar-city", "bar-gardens", "bar-group", "world-card", "people-cta", "link-messages", "link-install", "link-github", "messages", "signin-page", "battle", "replay_end", "home_battle", "home_battle_end", "colleague", "profile-page", "city-page", "world", "badge", "member-first", "direct"] as const;   // battle: the home battle block; replay_end: the end of the battle replay (11-27); world: /world itself (visit = a signed-out page view, the base for its join rate, 12-03)
 const END_TAG = "cal-growth-home-replay-end-v1";   // event_tag of the home replay end card
 export const okTp = (v: unknown) => (TOUCHPOINTS as readonly string[]).includes(String(v)) ? String(v) : "";
 export const EVENTS = ["shown", "click", "door", "signup", "visit"] as const;   // visit: counted by the server only (never from /v1/gate/ev)
@@ -170,13 +171,14 @@ ${door("business", "I build companies", "Your companies become your city. Show w
         if (tp === "invite" || tp === "colleague") c.track?.(req, "cal_invite_join_click", tp); else if (tp === "profile-page") c.track?.(req, "public_profile_join_click", okHandle(url.searchParams.get("pp")));
         if (tp === "home_battle") c.track?.(req, "cal_home_battle_v1_cta", "v=2");
         if (tp === "home_battle_end" && url.searchParams.get("seen") === "1" && !req.headers["sec-purpose"]) c.track?.(req, "home_battle_end_click", END_TAG);   // only from a card that showed: its script adds seen=1. Scanners read the hidden card's link from the HTML (12-20: 8 of 8 clicks); a prefetch (Sec-Purpose) is not a tap   // the end card's sign-up tap (cal-growth-home-replay-end-v1)
-        if ((tp === "invite" || tp === "colleague" || tp === "profile-page" || tp === "bshare" || tp === "home_battle" || tp === "home_battle_end") && !c.memberOf(req)) hd["set-cookie"] = [`${TP_COOKIE}=${tp}; Path=/; Max-Age=${30 * 86400}; SameSite=Lax; Secure`, ...(from && tp !== "profile-page" && tp !== "bshare" && tp !== "home_battle" && tp !== "home_battle_end" ? [`cal_inv=${from}; Path=/; Max-Age=${30 * 86400}; HttpOnly; SameSite=Lax; Secure`] : [])]; }
+        if (tp === MF_TP && (door === "google" || door === "code") && !req.headers["sec-purpose"]) c.track?.(req, "member_first_click", door);   // the first-screen buttons on a member page (MF_TAG); a prefetch is not a tap
+        if ((tp === MF_TP || tp === "invite" || tp === "colleague" || tp === "profile-page" || tp === "bshare" || tp === "home_battle" || tp === "home_battle_end") && !c.memberOf(req)) hd["set-cookie"] = [`${TP_COOKIE}=${tp}; Path=/; Max-Age=${30 * 86400}; SameSite=Lax; Secure`, ...(from && tp !== "profile-page" && tp !== "bshare" && tp !== "home_battle" && tp !== "home_battle_end" ? [`cal_inv=${from}; Path=/; Max-Age=${30 * 86400}; HttpOnly; SameSite=Lax; Secure`] : [])]; }
       res.writeHead(302, hd); res.end(); return true;
     }
     // touchpoint events from pages (gate shown): "tp:ev", any origin (hosted pages are sandboxed: Origin null), no cookie
     if (p === "/v1/gate/ev" && req.method === "POST") {
       let s = ""; for await (const x of req) { s += x; if (s.length > 60) break; }
-      const [tp, ev] = s.trim().split(":"); if (c.world?.(req, s)) { /* counted there */ } else if (ev === "shown") { record(req, tp, "shown"); if (tp === "home_battle_end") c.track?.(req, "home_battle_end_shown", END_TAG); } else if (tp === "home_battle" && ev === "play") c.track?.(req, "cal_home_battle_v1_play", "v=2");   // Play on the home battle card
+      const [tp, ev] = s.trim().split(":"); if (c.world?.(req, s)) { /* counted there */ } else if (ev === "shown") { record(req, tp, "shown"); if (tp === "home_battle_end") c.track?.(req, "home_battle_end_shown", END_TAG); else if (tp === MF_TP) c.track?.(req, "member_first_shown", MF_TAG); } else if (tp === "home_battle" && ev === "play") c.track?.(req, "cal_home_battle_v1_play", "v=2");   // Play on the home battle card
       res.writeHead(204, { "access-control-allow-origin": "*", "cache-control": "no-store" }); res.end(); return true;
     }
     return false;
@@ -233,8 +235,10 @@ function worldCard(){var cd=document.getElementById('card');if(!cd)return;functi
 var h=((pg.getAttribute('href')||'').match(/\\/@([a-z0-9-]+)/)||[])[1]||'',nm=(cd.querySelector('h3')||{}).textContent||('@'+h);var d=el('p','cal-wc');d.style.cssText='margin:10px 0 0';
 var a=el('a','','Create your profile to follow '+nm);a.href=C.hub+'/join?tp=world-card'+(h?'&from='+encodeURIComponent(h):'');a.rel='nofollow';a.style.cssText='font-weight:600';d.appendChild(a);cd.appendChild(d);ev('world-card','shown')}
 try{new MutationObserver(go).observe(cd,{childList:true,attributes:true,attributeFilter:['hidden']})}catch(x){}}
-function start(){if(C.kind==='profile')profile();else if(C.kind==='people'){people();bar('bar-people','Make your own page and get found by what you build.')}
+// the first-screen buttons count as shown only when they are in view
+function first(){var m=document.getElementById('cal-mf');if(!m||!('IntersectionObserver' in window))return !!m;var io=new IntersectionObserver(function(x){if(x.some(function(i){return i.isIntersecting})){io.disconnect();ev('member-first','shown')}},{threshold:.5});io.observe(m);return true}
+function start(){var mf=first();if(C.kind==='profile')profile();else if(C.kind==='people'){people();bar('bar-people','Make your own page and get found by what you build.')}
 else if(C.kind==='feed')bar('bar-feed','Join the conversation: post, comment and follow people.');else if(C.kind==='world'){bar('bar-world','Put your own city on the world map.');worldCard()}
-else if(C.kind==='city')bar('bar-city','Get a living city like this one, built from your work.');else if(C.kind==='gardens')bar('bar-gardens','Plant your own garden of notes.');else if(C.kind==='group')bar('bar-group','Create your profile to join this group.')}
+else if(C.kind==='city'){if(!mf)bar('bar-city','Get a living city like this one, built from your work.')}else if(C.kind==='gardens')bar('bar-gardens','Plant your own garden of notes.');else if(C.kind==='group')bar('bar-group','Create your profile to join this group.')}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start()})();</script>`;
 }

@@ -114,6 +114,7 @@ import { landLog, LANDLOG } from "./landlog";
 import { streetHub } from "./street";
 import { pickHub } from "./pick";
 import { pickDoor } from "./pickdoor";
+import { memberFirst, memberFirstPage } from "./memberfirst";
 import { landSeeder, type LandSeeder } from "./landseed";
 export { profileMeta } from "./seometa";
 
@@ -2438,7 +2439,10 @@ setInterval(check,60000);setInterval(go,5000);document.addEventListener('visibil
     // Add Caldera to your home screen (order caldera-add-to-home-screen, 12-04): a member's 2nd visit or later, hub pages only
     // (member pages under /@ may be sandboxed), once: a dismiss or an install ends it for good
     const a2 = me && viewer && !pm && a2hsDue(me) ? A2_HTML + `<style>${A2_CSS}</style><script>${A2_JS}</script>` : "";
-    return { header: header + a2, signedIn: !!viewer };
+    // signed-out people on a member's page or city: sign-up buttons on the first screen (never crawlers, members or the owner)
+    const mfPage = !me && !viewer && h && req.method === "GET" ? memberFirstPage(pathname) : "", ua = String(req.headers["user-agent"] || "");
+    const mf = mfPage && ua && !BOT_UA.test(ua) && !/[?&]caldera=owner(&|$)/.test(req.url || "") && byHandle(h) ? memberFirst({ hub: PUB(), handle: h, page: mfPage }) : "";
+    return { header: header + a2 + mf, signedIn: !!viewer };
   }
   function a2hsDue(id: string): boolean {
     try { const v = q("SELECT prev FROM home_visits WHERE profile_id=?").get(id) as any; if (!v || v.prev == null) return false;
