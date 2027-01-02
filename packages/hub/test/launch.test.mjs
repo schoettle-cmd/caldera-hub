@@ -28,13 +28,16 @@ test("new profiles from one address: a room can sign up together; a burst over 2
   const d = __mkdtemp(path.join(os.tmpdir(), "caldera-launch-"));
   const h = createHub({ dataDir: d, publicUrl: "http://hub.test" });
   const base = "http://127.0.0.1:" + await h.listen(0);
+  // the limit counts by clock minute: start with at least 20 s left in it, and close the server on a failure too (else the run hangs)
+  const left = 60_000 - Date.now() % 60_000; if (left < 20_000) await new Promise(r => setTimeout(r, left + 50));
+  try {
   const post = async (i) => { const id = C.newIdentity(); const env = C.sign(id, "profile.manifest", { handle: "room" + i, name: "R" + i, boxKey: id.boxPublic });
     return (await fetch(base + "/v1/envelopes", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(env) })).status; };
   const codes = []; for (let i = 0; i < 22; i++) codes.push(await post(i));
   assert.equal(codes.slice(0, 20).every(c => c === 200), true, "20 people from the same Wi-Fi in a minute all get in (old limit: 5 a day)");
   assert.equal(codes[20], 429, "the 21st within the minute waits");
   const r = await fetch(base + "/v1/envelopes", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
-  h.server.close();
+  } finally { h.server.close(); h.server.closeAllConnections?.(); }
 });
 
 test("sign-out and sign-in forms work from pages that send Origin: null (no-referrer), but not from other sites", async () => {

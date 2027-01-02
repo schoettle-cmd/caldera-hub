@@ -109,6 +109,18 @@ test("street: a raider or a stranger in the battle result is counted, not named"
   const d = S.data("@rae", "battle"); assert.deepEqual(d.shots.map(x => [x.out, x.who]), [[false, "sam"], [true, "sam"]]); assert.equal(d.omit, 2); assert.doesNotMatch(JSON.stringify(d), /storm|ghost/i);
 });
 
+test("street: a shared link shows this city's own picture as a large card, and keeps its tags", async () => {
+  await withHub(AFTERNOON, async s => {
+    for (const [path, pic] of [["/street/@rae", "/@rae/card.png"], ["/street/orla", "/gh/orla/card.png"]]) {
+      const p = await s.get(path), og = k => p.text.match(new RegExp(`<meta (?:property|name)="${k}" content="([^"]*)">`))?.[1]; assert.equal(p.status, 200);
+      assert.ok(og("og:image").endsWith(pic), og("og:image")); assert.equal(og("twitter:image"), og("og:image")); assert.equal(og("twitter:card"), "summary_large_image"); assert.ok(og("og:url").endsWith(path));
+      assert.equal(p.text.split('property="og:image"').length, 2, "one picture only"); assert.match(p.hd.get("x-robots-tag"), /noindex/);
+      const c = await s.get(pic); assert.equal(c.status, 200); assert.match(c.hd.get("content-type"), /^image\//);
+    }
+    assert.match((await s.get("/street/orla")).text, /og:description" content="A city drawn from public GitHub activity\./); assert.doesNotMatch((await s.get("/street/orla")).text.match(/og:description" content="([^"]*)/)[1], /member/i);
+  });
+});
+
 test("street: counts are numbers per day; bots, other sites and our own accounts are left out", async () => {
   await withHub(AFTERNOON, async s => {
     const ev = (body, hd = {}) => fetch(s.base + "/v1/gate/ev", { method: "POST", headers: { "content-type": "text/plain", ...UA, ...hd }, body }).then(r => r.status);

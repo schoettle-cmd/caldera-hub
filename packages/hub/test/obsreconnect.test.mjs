@@ -34,3 +34,8 @@ test("sweep: once per member ever, unreachable members marked too, event logged 
   assert.deepEqual(s.counts, [["a", "ret_cal_obsidian_reconnect", "8"]]);
   assert.equal(await s.m.sweep(), 0, "never twice"); assert.equal(s.q("SELECT COUNT(*) n FROM obs_reconnect").get().n, 2);
 });
+
+test("the mail is released (2027-01-01): not on hold; the ended hello mail stays on hold", async () => {
+  const { HELD } = await import("../dist/server.js"); const was = process.env.CALDERA_HOLD_OFF; delete process.env.CALDERA_HOLD_OFF;
+  try { assert.equal(HELD("obsidian-reconnect-mail"), false); assert.equal(HELD("first-hello-mail"), true); } finally { if (was !== undefined) process.env.CALDERA_HOLD_OFF = was; }
+});

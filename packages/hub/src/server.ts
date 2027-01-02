@@ -474,7 +474,15 @@ document.getElementById('back').onclick=function(){if(pw)pw.close()}})();</scrip
 
 /** Sends on hold (Growth Reengage 12-07 ret-caldera-hold-read-routed-mails, rule 13 f: at most 2 live growth changes per
  *  product). Held until the 2026-12-14 read; take a name out of this list only on the retention owner's word. */
-const HOLD = new Set(["obsidian-reconnect-mail", "say-hi-reply-ping", "kudos-received-mail", "first-hello-mail", "friend-suggest"]);   // Caldera Lead 12-14: hello mail + friend suggestions ended (code and data kept)
+/** City pages built before plugin 85f6a45 call the 12-month counts "this year". Correct our own fixed phrases when the page is served; a member's own words stay. */
+const YEAR_WORDS: [string, string][] = [
+  ["<span>commits this year</span>", "<span>commits in the last 12 months</span>"], ["<span>notes edited this year</span>", "<span>notes edited in the last 12 months</span>"],
+  ["taller means more commits this year, lit windows", "taller means more commits in the last 12 months, lit windows"], ["taller means more notes written this year, lit windows", "taller means more notes written in the last 12 months, lit windows"],
+  ["<th>Commits this year</th>", "<th>Commits, last 12 months</th>"], ["<span>Commits this year</span><b>'+", "<span>Commits, last 12 months</span><b>'+"], ["[365,'this year'],[2000,'older']", "[365,'last 12 months'],[2000,'older']"],
+];
+export function twelveMonths(html: string): string { return html.includes("this year") ? YEAR_WORDS.reduce((h, [a, b]) => h.replaceAll(a, b), html) : html; }
+
+const HOLD = new Set(["say-hi-reply-ping", "kudos-received-mail", "first-hello-mail", "friend-suggest"]);   // Caldera Lead 12-14: hello mail + friend suggestions ended (code and data kept). 2027-01-01: obsidian-reconnect-mail released (rule 13 f: one change per step; cal-ret-obsidian-reconnect-release-v1)
 export const HELD = (name: string) => HOLD.has(name) && process.env.CALDERA_HOLD_OFF !== "1";   // tests of the held sends set CALDERA_HOLD_OFF=1
 export function createHub(opts: HubOptions) {
   C.FLAGS.garden = !!opts.garden;   // paused unless this hub turns it on
@@ -1620,6 +1628,7 @@ p{color:var(--muted)}ul{padding-left:18px}li{margin:6px 0}.card{border:1px solid
 
   /** Hub-side live blocks on hosted pages: links from other gardens, the garden home, layout fixes for old builds. */
   function liveBlocks(handle: string, rel: string, html: string): string {
+    if (rel === "city.html") html = twelveMonths(html);
     // the network Feed is the first tab on every page, before the person's own .md tabs
     if (html.includes('<div class="tabs">') && !html.includes('class="tab tab-feed"')) html = html.replace('<div class="tabs">', `<div class="tabs"><a class="tab tab-feed" href="${(opts.publicUrl || "https://caldera.social").replace(/\/$/, "")}/feed" title="What's happening across Caldera">&#x1F4E1; Feed</a>`);
     // every page's nav gets World just above City (pages built before plugin 0.19.x don't have it): one click up to the map

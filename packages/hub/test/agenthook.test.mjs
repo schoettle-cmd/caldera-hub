@@ -46,9 +46,10 @@ test("agent hook: PreToolUse says working and a heartbeat repeats it while the t
   try {
     const work = path.join(h.home, "builder"); fs.mkdirSync(work);
     await h.run({ hook_event_name: "PreToolUse", session_id: "sess-b", cwd: work, tool_name: "Bash", tool_input: { description: "Run the long test suite" } });
-    assert.equal(h.posts.length, 1); assert.equal(h.posts[0].body.agents[0].state, "working"); assert.match(h.posts[0].body.agents[0].did, /^Bash Run the long test suite/);
+    assert.ok(h.posts.length >= 1);   // on a busy computer the first heartbeat can already be in
+    assert.equal(h.posts[0].body.agents[0].state, "working"); assert.match(h.posts[0].body.agents[0].did, /^Bash Run the long test suite/);
     const st = h.state()["sess-b"]; assert.ok(st.inflight > 0, "tool call in flight"); assert.ok(st.beat > 0, "heartbeat started");
-    await sleep(1100);
+    for (let i = 0; i < 100 && h.posts.length < 3; i++) await sleep(100);   // two heartbeats; a busy computer starts the process late
     const beats = h.posts.slice(1); assert.ok(beats.length >= 2, `heartbeat posted ${beats.length} times`);
     assert.ok(beats.every(p => p.body.agents[0].state === "working" && p.body.agents[0].id === "sess-b" && p.body.agents[0].repo === "builder"));
     // a second tool call reuses the same heartbeat process

@@ -5,6 +5,7 @@
 import { streetScene } from "./streetscene";
 import { oldBuildings } from "./oldcity";
 import type { StreetData } from "./street";
+import { ogTags } from "./cards";
 
 const esc = (s: string) => s.replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]!));
 const safeJson = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
@@ -246,8 +247,11 @@ export const streetScript = () => js ||= `(${streetScene.toString()})(window.STR
 
 export function streetPage(d: StreetData, o: { city: string; js: string; hub: string; pick?: boolean }): string {
   const t = `@${d.handle}: ${d.v === "battle" ? d.battleLabel.replace(/^L/, "l") : "the build day"} on Caldera`;
+  // link preview (cal-growth-street-link-v1): this city's own card, as on its city page. A public GitHub city is never called a member.
+  const og = ogTags({ url: `${o.hub}/street/${d.land ? "" : "@"}${d.handle}`, image: `${o.hub}${d.land ? `/gh/${d.handle}` : `/@${d.handle}`}/card.png`, title: t,
+    description: d.land ? "A city drawn from public GitHub activity. Built by day, defended at night." : "A city that grows with real work. Built by day, defended at night." });
   return `<!doctype html><html lang="en"${d.crew ? ' data-theme="dark"' : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="dark">
-<title>${esc(t)}</title><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="preload" as="script" href="${esc(o.js)}"><meta property="og:title" content="${esc(t)}"><meta property="og:image" content="${esc(o.hub)}/og.jpg">
+<title>${esc(t)}</title><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="preload" as="script" href="${esc(o.js)}">${og}
 <style>${CSS}${d.crew ? CREW_CSS : ""}</style>${d.crew ? `<script>${THEME_JS}</script>` : ""}</head><body data-ph="${d.v === "battle" ? "battle" : "build"}">
 <canvas id="c" role="img" aria-label="A pixel city block, built by day and defended at night"></canvas>
 <main id="hud">
